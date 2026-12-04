@@ -1,0 +1,15 @@
+[package]
+name = "symrs-stats"
+version = "0.1.0"
+edition = "2024"
+description = "Symbolic probability distributions, conjugate Bayesian inference, KL divergence, and Fisher information"
+license = "MIT"
+autobenches = false
+
+[dependencies]
+num-bigint = "0.4"
+num-rational = "0.4"
+num-traits = "0.2"
+symrs = { path = "../../symrs" }
+symrs-core = { path = "../../core" }
+thiserror = "2"

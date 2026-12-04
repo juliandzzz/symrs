@@ -1,0 +1,604 @@
+use std::cmp::Ordering;
+
+use num_rational::BigRational;
+
+use crate::math::solving::real_algebraic::{RealAlgebraic, real_roots};
+use crate::{Expr, Polynomial, PolynomialError, Symbol};
+
+use super::cad::{CadCellKind, cylindrical_algebraic_decomposition};
+use super::formula::{Quantifier, RealFormula, RelationOp};
+use super::limits::{CadLimits, GeometryError, GeometryResource};
+use super::qe::{decide_real_sentence, eliminate_quantifiers};
+use super::sos::{SosCertificate, SosDecomposition, try_decompose_sos, verify_sos_certificate};
+use super::sturm_habicht::{SturmEndpoint, count_real_roots, sturm_habicht_sequence, tarski_query};
+use super::wu::{WuProofResult, characteristic_set, pseudo_rem, wu_prove_theorem};
+
+#[test]
+fn formula_dsl_flattens_boolean_chains_and_decides_exactly() {
+    let x = p(v("x"));
+    let zero = Polynomial::zero();
+    let one = Polynomial::one();
+    let eq = RealFormula::eq(&x, &one);
+    let le = RealFormula::le(&zero, &x);
+    let gt = RealFormula::gt(&x, &zero);
+    let conjunction = eq.clone() & le.clone() & gt.clone();
+    assert_eq!(
+        conjunction,
+        RealFormula::And(vec![eq.clone(), le.clone(), gt.clone()])
+    );
+    assert_eq!(
+        eq.clone() | le.clone() | !gt.clone(),
+        RealFormula::Or(vec![eq.clone(), le, RealFormula::Not(Box::new(gt))])
+    );
+    assert_eq!(!(!eq.clone()), eq);
+    assert_eq!(RealFormula::and_all([]), RealFormula::True);
+    assert_eq!(RealFormula::or_all([]), RealFormula::False);
+    assert_eq!(
+        RealFormula::eq_zero(x),
+        RealFormula::expr_eq(&v("x"), &int(0)).unwrap()
+    );
+
+    let variable = Symbol::new("x");
+    let sentence = RealFormula::exists(variable.clone(), conjunction.clone());
+    let decision = sentence.decide().unwrap();
+    assert!(decision.is_true());
+    assert!(!decision.is_false());
+    let evidence = decision.evidence().unwrap();
+    assert_eq!(evidence[0].0, variable);
+    assert!(
+        conjunction
+            .evaluate(evidence, CadLimits::default())
+            .unwrap()
+    );
+
+    let universal = RealFormula::forall(variable, conjunction.clone())
+        .decide()
+        .unwrap();
+    assert!(universal.is_false());
+    assert!(
+        !conjunction
+            .evaluate(universal.evidence().unwrap(), CadLimits::default())
+            .unwrap()
+    );
+    assert!(matches!(
+        conjunction.decide(),
+        Err(GeometryError::OpenFormula)
+    ));
+    assert!(matches!(
+        sentence.decide_with_limits(CadLimits::default().with_max_steps(0)),
+        Err(GeometryError::ResourceLimit { .. })
+    ));
+}
+
+#[test]
+fn formula_dsl_eliminates_quantifiers_without_closing_free_variables() {
+    let square = pow(v("x"), 2);
+    let formula = RealFormula::exists(
+        Symbol::new("x"),
+        RealFormula::expr_eq(&square, &v("y")).unwrap(),
+    );
+    let reduced = formula.eliminate_quantifiers().unwrap();
+    assert_eq!(reduced.free_variables(), [Symbol::new("y")].into());
+    assert_at(&reduced, &[("y", -1)], false);
+    assert_at(&reduced, &[("y", 0)], true);
+    assert_at(&reduced, &[("y", 1)], true);
+    assert!(matches!(
+        formula.eliminate_quantifiers_with_limits(CadLimits::default().with_max_steps(0)),
+        Err(GeometryError::ResourceLimit { .. })
+    ));
+}
+
+#[test]
+fn expression_relations_reject_guarded_and_non_polynomial_operands() {
+    let x = v("x");
+    let quotient = mul([x.clone(), Expr::pow(x.clone(), -1).unwrap()]);
+    assert!(matches!(
+        RealFormula::expr_eq(&quotient, &quotient),
+        Err(GeometryError::Polynomial(PolynomialError::DomainRestricted))
+    ));
+    let unsupported = Expr::apply("unknown", [x]);
+    assert!(matches!(
+        RealFormula::expr_eq(&unsupported, &unsupported),
+        Err(GeometryError::Polynomial(
+            PolynomialError::UnsupportedExpression(_)
+        ))
+    ));
+}
+
+#[test]
+fn formula_prenex_avoids_capture_and_dualizes_implication() {
+    let x = Symbol::new("x");
+    let x_poly = p(v("x"));
+    let formula = RealFormula::Implies(
+        Box::new(exists("x", atom(sub(v("x"), int(1)), RelationOp::Eq))),
+        Box::new(RealFormula::atom(x_poly, RelationOp::Gt)),
+    );
+    assert!(formula.free_variables().iter().eq(std::iter::once(&x)));
+    let (prefix, matrix) = formula.prenex_normal_form(CadLimits::default()).unwrap();
+    let [Quantifier::ForAll(bound)] = prefix.as_slice() else {
+        panic!("expected a dualized existential")
+    };
+    assert_ne!(bound, &x);
+    assert!(matrix.free_variables().contains(bound));
+    let result = eliminate_quantifiers(&formula, CadLimits::default()).unwrap();
+    assert_at(&result, &[("x", -1)], false);
+    assert_at(&result, &[("x", 0)], false);
+    assert_at(&result, &[("x", 1)], true);
+}
+
+#[test]
+fn exact_formula_sign_at_dependent_algebraic_coordinates() {
+    let x = real_roots(&p(sub(pow(v("x"), 2), int(2))))
+        .unwrap()
+        .pop()
+        .unwrap();
+    let y = real_roots(&p(sub(pow(v("y"), 4), int(2))))
+        .unwrap()
+        .pop()
+        .unwrap();
+    let formula = atom(sub(v("x"), pow(v("y"), 2)), RelationOp::Eq);
+    let sample = [(Symbol::new("x"), x), (Symbol::new("y"), y)];
+    assert!(formula.evaluate(&sample, CadLimits::default()).unwrap());
+    assert!(matches!(
+        formula.evaluate(&sample[..1], CadLimits::default()),
+        Err(GeometryError::MissingVariable(_))
+    ));
+}
+
+#[test]
+fn habicht_coefficients_and_one_sided_variations() {
+    let x = Symbol::new("x");
+    let polynomial = p(sub(pow(v("x"), 3), v("x")));
+    let limits = CadLimits::default();
+    let sequence = sturm_habicht_sequence(&polynomial, &x, limits).unwrap();
+    assert_eq!(sequence.member(3), Some(&polynomial));
+    assert_eq!(
+        sequence.member(2),
+        Some(&p(sub(mul([int(3), pow(v("x"), 2)]), int(1))))
+    );
+    assert_eq!(sequence.member(1), Some(&p(mul([int(6), v("x")]))));
+    assert_eq!(sequence.member(0), Some(&p(int(4))));
+    let left = sequence
+        .variations(&SturmEndpoint::Below(q(0)), limits)
+        .unwrap();
+    let right = sequence
+        .variations(&SturmEndpoint::Above(q(0)), limits)
+        .unwrap();
+    assert_eq!(left - right, 1);
+    assert_eq!(count_real_roots(&polynomial, &x, limits).unwrap(), 3);
+}
+
+#[test]
+fn tarski_counts_distinct_roots_and_ignores_zero_queries() {
+    let x = Symbol::new("x");
+    let polynomial = p(mul([
+        pow(sub(v("x"), int(1)), 2),
+        add([v("x"), int(2)]),
+        v("x"),
+    ]));
+    let limits = CadLimits::default();
+    assert_eq!(
+        tarski_query(&polynomial, &p(v("x")), &x, limits).unwrap(),
+        0
+    );
+    assert_eq!(
+        tarski_query(&polynomial, &p(add([v("x"), int(1)])), &x, limits).unwrap(),
+        1
+    );
+    assert_eq!(
+        tarski_query(&polynomial, &polynomial, &x, limits).unwrap(),
+        0
+    );
+    assert_eq!(count_real_roots(&polynomial, &x, limits).unwrap(), 3);
+}
+
+#[test]
+fn cad_circle_has_thirteen_cells_with_exact_dimensions_and_signs() {
+    let polynomial = p(sub(add([pow(v("x"), 2), pow(v("y"), 2)]), int(1)));
+    let tree = cylindrical_algebraic_decomposition(
+        &[polynomial],
+        &order(&["x", "y"]),
+        CadLimits::default(),
+    )
+    .unwrap();
+    assert_eq!(tree.cells_at(1).count(), 5);
+    let counts = tree.cells_at(2).fold([0; 3], |mut counts, cell| {
+        counts[cell.dimension()] += 1;
+        counts
+    });
+    assert_eq!(counts, [2, 6, 5]);
+    assert_eq!(
+        tree.cells_at(2)
+            .filter(|c| c.sign_table() == [Some(Ordering::Equal)])
+            .count(),
+        4
+    );
+    assert_eq!(
+        tree.cells_at(2)
+            .filter(|c| c.sign_table() == [Some(Ordering::Less)])
+            .count(),
+        1
+    );
+    assert!(tree.cells_at(2).all(|c| c.kind() != CadCellKind::Root));
+}
+
+#[test]
+fn cad_tangent_circles_and_umbrella_nullification() {
+    let circle = |x: Expr| p(sub(add([pow(x, 2), pow(v("y"), 2)]), int(1)));
+    let circles = [circle(v("x")), circle(sub(v("x"), int(2)))];
+    let tree =
+        cylindrical_algebraic_decomposition(&circles, &order(&["x", "y"]), CadLimits::default())
+            .unwrap();
+    assert_eq!(tree.cells_at(2).count(), 21);
+    assert_eq!(
+        tree.cells_at(2)
+            .filter(|c| c.sign_table() == [Some(Ordering::Equal); 2])
+            .count(),
+        1
+    );
+    let umbrella = p(sub(pow(v("x"), 2), mul([pow(v("y"), 2), v("z")])));
+    let decomposition = cylindrical_algebraic_decomposition(
+        &[umbrella],
+        &order(&["y", "z", "x"]),
+        CadLimits::default(),
+    )
+    .unwrap();
+    // The projected coordinate factor z still separates its fiber at y = 0.
+    assert_eq!(decomposition.cells_at(3).count(), 27);
+    assert_eq!(
+        decomposition
+            .cells_at(3)
+            .filter(|c| c.sign_table() == [Some(Ordering::Equal)])
+            .count(),
+        9
+    );
+}
+
+#[test]
+fn cad_handles_degree_drop_and_discards_wrong_algebraic_conjugates() {
+    let dropping = p(sub(add([mul([v("x"), pow(v("y"), 2)]), v("y")]), int(1)));
+    let limits = CadLimits::default();
+    let tree =
+        cylindrical_algebraic_decomposition(&[dropping], &order(&["x", "y"]), limits).unwrap();
+    assert_eq!(tree.cells_at(2).count(), 17);
+    let base = p(sub(pow(v("x"), 2), int(2)));
+    let line = p(sub(v("y"), v("x")));
+    let tree =
+        cylindrical_algebraic_decomposition(&[base, line], &order(&["x", "y"]), limits).unwrap();
+    for base in tree.cells_at(1) {
+        assert_eq!(base.children().len(), 3);
+        assert_eq!(base.children()[1].sign_table()[1], Some(Ordering::Equal));
+    }
+}
+
+#[test]
+fn cad_ignores_identically_zero_other_conjugate_fibers() {
+    let base = p(sub(pow(v("x"), 2), int(2)));
+    let line = p(sub(v("y"), v("x")));
+    let fiber = p(mul([add([v("x"), v("y")]), sub(v("z"), int(1))]));
+    let input = [base, line, fiber];
+    let tree =
+        cylindrical_algebraic_decomposition(&input, &order(&["x", "y", "z"]), CadLimits::default())
+            .unwrap();
+    let dependent_sections: Vec<_> = tree
+        .cells_at(2)
+        .filter(|c| c.sign_table()[..2] == [Some(Ordering::Equal); 2])
+        .collect();
+    assert_eq!(dependent_sections.len(), 2);
+    for cell in dependent_sections {
+        assert_eq!(cell.children().len(), 3);
+        assert_eq!(cell.children()[1].sign_table()[2], Some(Ordering::Equal));
+    }
+}
+
+#[test]
+fn cad_limits_fail_explicitly() {
+    let polynomial = p(sub(pow(v("x"), 2), int(2)));
+    let result = cylindrical_algebraic_decomposition(
+        &[polynomial],
+        &order(&["x"]),
+        CadLimits::default().with_max_cells(2),
+    );
+    assert!(matches!(
+        result,
+        Err(GeometryError::ResourceLimit {
+            resource: GeometryResource::Cells,
+            limit: 2
+        })
+    ));
+}
+
+#[test]
+fn quadratic_qe_includes_linear_and_constant_strata() {
+    let polynomial = add([mul([v("a"), pow(v("x"), 2)]), mul([v("b"), v("x")]), v("c")]);
+    let result = eliminate_quantifiers(
+        &exists("x", atom(polynomial, RelationOp::Eq)),
+        CadLimits::default().with_max_cells(0),
+    )
+    .unwrap();
+    for (a, b, c, want) in [
+        (1, 0, 1, false),
+        (-1, 0, 1, true),
+        (1, 2, 1, true),
+        (0, 1, 4, true),
+        (0, 0, 0, true),
+        (0, 0, 1, false),
+    ] {
+        assert_at(&result, &[("a", a), ("b", b), ("c", c)], want);
+    }
+}
+
+#[test]
+fn guarded_linear_and_quadratic_virtual_substitution() {
+    let limits = CadLimits::default().with_max_cells(0);
+    let linear = exists(
+        "x",
+        RealFormula::And(vec![
+            atom(sub(mul([int(-2), v("x")]), v("a")), RelationOp::Eq),
+            atom(v("x"), RelationOp::Gt),
+        ]),
+    );
+    let linear = eliminate_quantifiers(&linear, limits).unwrap();
+    assert_at(&linear, &[("a", -1)], true);
+    assert_at(&linear, &[("a", 0)], false);
+    assert_at(&linear, &[("a", 1)], false);
+    let quadratic = exists(
+        "x",
+        RealFormula::And(vec![
+            atom(sub(v("a"), pow(v("x"), 2)), RelationOp::Eq),
+            atom(sub(v("x"), int(1)), RelationOp::Gt),
+        ]),
+    );
+    let quadratic = eliminate_quantifiers(&quadratic, limits).unwrap();
+    for (a, expected) in [(-1, false), (0, false), (1, false), (2, true), (4, true)] {
+        assert_at(&quadratic, &[("a", a)], expected);
+    }
+}
+
+#[test]
+fn general_cad_qe_describes_one_and_two_free_coordinates() {
+    let limits = CadLimits::default();
+    let region = add([pow(v("y"), 4), pow(v("x"), 2), int(-1)]);
+    let sentence = exists(
+        "y",
+        RealFormula::And(vec![
+            atom(region, RelationOp::Eq),
+            atom(v("x"), RelationOp::Gt),
+        ]),
+    );
+    let result = eliminate_quantifiers(&sentence, limits).unwrap();
+    let RealFormula::And(interval) = &result else {
+        panic!("expected a single interval")
+    };
+    assert_eq!(interval.len(), 2);
+    for (x, expected) in [(-2, false), (-1, false), (0, false), (1, true), (2, false)] {
+        assert_at(&result, &[("x", x)], expected);
+    }
+    let region = add([pow(v("z"), 4), pow(v("x"), 2), pow(v("y"), 2), int(-1)]);
+    let result = eliminate_quantifiers(&exists("z", atom(region, RelationOp::Eq)), limits).unwrap();
+    for (x, y, expected) in [
+        (0, 0, true),
+        (0, 1, true),
+        (0, -1, true),
+        (1, 1, false),
+        (2, 0, false),
+    ] {
+        assert_at(&result, &[("x", x), ("y", y)], expected);
+    }
+}
+
+#[test]
+fn decides_alternating_sentences_with_counterexamples() {
+    let limits = CadLimits::default();
+    let cube = forall(
+        "x",
+        exists("y", atom(sub(pow(v("y"), 3), v("x")), RelationOp::Eq)),
+    );
+    assert!(decide_real_sentence(&cube, limits).unwrap().is_true());
+    let inverse = forall(
+        "x",
+        exists(
+            "y",
+            atom(sub(mul([v("x"), v("y")]), int(1)), RelationOp::Eq),
+        ),
+    );
+    let result = decide_real_sentence(&inverse, limits).unwrap();
+    assert!(!result.is_true());
+    assert!(result.evidence().unwrap()[0].1.is_zero());
+    let exists = exists("x", atom(sub(pow(v("x"), 2), int(2)), RelationOp::Eq));
+    let result = decide_real_sentence(&exists, limits).unwrap();
+    assert!(result.is_true());
+    let (_, matrix) = exists.prenex_normal_form(limits).unwrap();
+    assert!(matrix.evaluate(result.evidence().unwrap(), limits).unwrap());
+}
+
+#[test]
+fn sos_certificates_reproduce_the_polynomial_and_require_psd() {
+    let limits = CadLimits::default();
+    let x = order(&["x"]);
+    let basis = vec![vec![0], vec![1]];
+    let square = p(pow(add([v("x"), int(1)]), 2));
+    let certificate = SosCertificate::from_gram(
+        x.clone(),
+        basis.clone(),
+        vec![vec![q(1), q(1)], vec![q(1), q(1)]],
+        limits,
+    )
+    .unwrap();
+    assert!(verify_sos_certificate(&square, &certificate, limits).unwrap());
+    assert!(certificate.verify(&square).unwrap());
+    assert_eq!(
+        certificate.weighted_squares(limits).unwrap().unwrap(),
+        [(q(1), p(add([v("x"), int(1)])))]
+    );
+    assert!(!verify_sos_certificate(&p(v("x")), &certificate, limits).unwrap());
+    assert!(!certificate.verify(&p(v("x"))).unwrap());
+    let bad = SosCertificate::from_gram(x, basis, vec![vec![q(0), q(1)], vec![q(1), q(1)]], limits)
+        .unwrap();
+    assert!(
+        !verify_sos_certificate(
+            &p(add([pow(v("x"), 2), mul([int(2), v("x")])])),
+            &bad,
+            limits
+        )
+        .unwrap()
+    );
+}
+
+#[test]
+fn sos_univariate_factors_and_multivariate_gram_search() {
+    let limits = CadLimits::default();
+    let repeated = mul([pow(sub(v("x"), int(2)), 4), add([pow(v("x"), 2), int(3)])]);
+    let quartic = add([
+        pow(v("x"), 4),
+        pow(v("y"), 4),
+        mul([int(-1), pow(v("x"), 2), pow(v("y"), 2)]),
+    ]);
+    for polynomial in [p(repeated), p(quartic), p(int(0))] {
+        let SosDecomposition::Certified(certificate) =
+            try_decompose_sos(&polynomial, limits).unwrap()
+        else {
+            panic!("expected an SOS certificate for {}", polynomial.to_expr())
+        };
+        assert!(verify_sos_certificate(&polynomial, &certificate, limits).unwrap());
+    }
+    assert_eq!(
+        try_decompose_sos(&p(sub(pow(v("x"), 2), int(2))), limits).unwrap(),
+        SosDecomposition::NotSos
+    );
+    let nondominant = p(add([
+        mul([int(8), pow(v("x"), 4)]),
+        mul([int(24), pow(v("x"), 3)]),
+        mul([int(35), pow(v("x"), 2)]),
+        mul([int(24), v("x")]),
+        int(8),
+    ]));
+    assert_eq!(
+        try_decompose_sos(&nondominant, limits.with_sos_search(0, 0)).unwrap(),
+        SosDecomposition::Undetermined
+    );
+    let SosDecomposition::Certified(certificate) = try_decompose_sos(&nondominant, limits).unwrap()
+    else {
+        panic!("the affine Gram search must move the conservative initial diagonal");
+    };
+    assert!(verify_sos_certificate(&nondominant, &certificate, limits).unwrap());
+}
+
+#[test]
+fn motzkin_is_nonnegative_but_not_sos() {
+    let motzkin = p(add([
+        mul([pow(v("x"), 4), pow(v("y"), 2)]),
+        mul([pow(v("x"), 2), pow(v("y"), 4)]),
+        mul([int(-3), pow(v("x"), 2), pow(v("y"), 2)]),
+        int(1),
+    ]));
+    assert_eq!(
+        try_decompose_sos(&motzkin, CadLimits::default()).unwrap(),
+        SosDecomposition::NotSos
+    );
+}
+
+#[test]
+fn wu_pseudo_remainder_uses_full_initial_power_and_builds_new_equations() {
+    let polynomial = p(add([pow(v("x"), 4), int(1)]));
+    let divisor = p(add([mul([v("a"), pow(v("x"), 2)]), int(1)]));
+    let limits = CadLimits::default();
+    let remainder = pseudo_rem(&polynomial, &divisor, &Symbol::new("x"), limits).unwrap();
+    assert_eq!(remainder, p(add([pow(v("a"), 3), v("a")])));
+    let hypotheses = [p(sub(v("y"), v("x"))), p(sub(v("y"), int(1)))];
+    let set = characteristic_set(&hypotheses, &order(&["x", "y"]), limits).unwrap();
+    assert_eq!(set.equations().count(), 2);
+    asserted_proved(&hypotheses, &p(sub(v("x"), int(1))), &["x", "y"]);
+}
+
+#[test]
+fn wu_proves_the_midpoint_and_thales_theorems() {
+    let midpoint = |mid, endpoint| p(sub(mul([int(2), v(mid)]), v(endpoint)));
+    let hypotheses = [
+        midpoint("mx", "bx"),
+        midpoint("my", "by"),
+        midpoint("nx", "cx"),
+        midpoint("ny", "cy"),
+    ];
+    let parallel = p(sub(
+        mul([sub(v("nx"), v("mx")), sub(v("cy"), v("by"))]),
+        mul([sub(v("ny"), v("my")), sub(v("cx"), v("bx"))]),
+    ));
+    asserted_proved(
+        &hypotheses,
+        &parallel,
+        &["bx", "by", "cx", "cy", "mx", "my", "nx", "ny"],
+    );
+    let on_circle = p(sub(
+        add([pow(sub(v("x"), v("m")), 2), pow(v("y"), 2)]),
+        pow(v("m"), 2),
+    ));
+    let right_angle = p(add([mul([v("x"), sub(v("x"), v("b"))]), pow(v("y"), 2)]));
+    asserted_proved(
+        &[midpoint("m", "b"), on_circle],
+        &right_angle,
+        &["b", "x", "y", "m"],
+    );
+}
+
+#[path = "tests_extended.rs"]
+mod extended;
+
+fn p(expression: Expr) -> Polynomial {
+    Polynomial::from_expr(&expression).unwrap()
+}
+fn v(name: &str) -> Expr {
+    Expr::symbol(name)
+}
+fn int(value: i64) -> Expr {
+    Expr::integer(value)
+}
+fn q(value: i64) -> BigRational {
+    BigRational::from_integer(value.into())
+}
+fn pow(base: Expr, exponent: u32) -> Expr {
+    Expr::pow(base, exponent).unwrap()
+}
+fn add(terms: impl IntoIterator<Item = Expr>) -> Expr {
+    Expr::add(terms)
+}
+fn mul(terms: impl IntoIterator<Item = Expr>) -> Expr {
+    Expr::mul(terms)
+}
+fn sub(left: Expr, right: Expr) -> Expr {
+    add([left, mul([int(-1), right])])
+}
+fn order(variables: &[&str]) -> Vec<Symbol> {
+    variables.iter().map(Symbol::new).collect()
+}
+fn atom(expression: Expr, op: RelationOp) -> RealFormula {
+    RealFormula::atom(p(expression), op)
+}
+fn exists(variable: &str, body: RealFormula) -> RealFormula {
+    RealFormula::Exists(Symbol::new(variable), Box::new(body))
+}
+fn forall(variable: &str, body: RealFormula) -> RealFormula {
+    RealFormula::ForAll(Symbol::new(variable), Box::new(body))
+}
+fn assert_at(formula: &RealFormula, point: &[(&str, i64)], expected: bool) {
+    let sample: Vec<_> = point
+        .iter()
+        .map(|(variable, coordinate)| {
+            (
+                Symbol::new(variable),
+                RealAlgebraic::from_rational(q(*coordinate)).unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        formula.evaluate(&sample, CadLimits::default()).unwrap(),
+        expected,
+        "at {point:?}: {formula:?}"
+    );
+}
+fn asserted_proved(hypotheses: &[Polynomial], conclusion: &Polynomial, variables: &[&str]) {
+    assert!(matches!(
+        wu_prove_theorem(hypotheses, conclusion, &order(variables)).unwrap(),
+        WuProofResult::Proved { .. }
+    ));
+}

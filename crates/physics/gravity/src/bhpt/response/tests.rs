@@ -1,0 +1,300 @@
+use symrs_core::{ExactConstant, Expr, ExprView, int};
+
+use super::coefficient::Coefficient;
+use super::*;
+
+#[test]
+fn schwarzschild_recovers_shifted_legendre_and_lowest_spin_modes() -> Result<(), ResponseError> {
+    let scalar = static_response(&KerrMode::schwarzschild(Spin::Scalar, 4)?);
+    assert_eq!(
+        scalar.polynomial_coefficients().collect::<Vec<_>>(),
+        [1, 20, 90, 140, 70].map(int)
+    );
+    for (spin, ell) in [
+        (Spin::Scalar, 0),
+        (Spin::Electromagnetic, 1),
+        (Spin::Gravitational, 2),
+    ] {
+        let radial = static_response(&KerrMode::schwarzschild(spin, ell)?);
+        assert!(radial.certifies_horizon_polynomial());
+        assert_eq!(
+            radial.polynomial_coefficients().collect::<Vec<_>>(),
+            [int(1)]
+        );
+        assert_eq!(radial.connection_coefficient(), int(0));
+    }
+    assert!(scalar.certifies_horizon_polynomial());
+    Ok(())
+}
+
+#[test]
+fn kerr_polynomial_does_not_remove_the_imaginary_connection() -> Result<(), ResponseError> {
+    let direct = static_response(&KerrMode::new(Spin::Scalar, 1, 1, rat(3, 5))?);
+    let reversed = static_response(&KerrMode::new(Spin::Scalar, 1, -1, rat(3, 5))?);
+    assert_eq!(direct.horizon_drag(), exact(rat(3, 8)));
+    assert_eq!(
+        direct.polynomial_coefficients().collect::<Vec<_>>(),
+        [int(1), complex(32, -24, 25)]
+    );
+    assert_eq!(direct.connection_coefficient(), complex(0, -25, 512));
+    assert_eq!(reversed.connection_coefficient(), complex(0, 25, 512));
+    assert!(direct.conservative_love().is_zero());
+    assert!(direct.certifies_horizon_polynomial() && reversed.certifies_horizon_polynomial());
+    for spin in [Spin::Electromagnetic, Spin::Gravitational] {
+        let radial = static_response(&KerrMode::new(spin, 5, 3, rat(1, 2))?);
+        assert!(radial.certifies_horizon_polynomial());
+        assert!(radial.conservative_love().is_zero());
+        assert_eq!(radial.polynomial_coefficients().len(), 6 - spin as usize);
+        assert_ne!(radial.connection_coefficient(), int(0));
+    }
+    let axisymmetric = static_response(&KerrMode::new(Spin::Gravitational, 5, 0, rat(1, 2))?);
+    assert!(axisymmetric.certifies_horizon_polynomial());
+    assert_eq!(axisymmetric.connection_coefficient(), int(0));
+    Ok(())
+}
+
+#[test]
+fn tangherlini_separates_termination_running_and_finite_response() -> Result<(), ResponseError> {
+    assert_eq!(
+        tangherlini_scalar_response(4, 3)?,
+        TangherliniResponse::Vanishing
+    );
+    assert_eq!(
+        tangherlini_scalar_response(7, 8)?,
+        TangherliniResponse::Vanishing
+    );
+    assert_eq!(
+        tangherlini_scalar_response(5, 1)?,
+        TangherliniResponse::Logarithmic(rat(-1, 32))
+    );
+    assert_eq!(
+        tangherlini_scalar_response(7, 6)?,
+        TangherliniResponse::Logarithmic(rat(-9, 4096))
+    );
+    // For h=1/3 the Gauss connection on ₂F₁(-h,-h;1;1-X)
+    // has A=Γ(5/3)/Γ(4/3)^2, B=Γ(-5/3)/Γ(-1/3)^2.
+    // The following decimal comparison is an independent numeric spot check.
+    let TangherliniResponse::Finite(coefficient) = tangherlini_scalar_response(6, 1)? else {
+        panic!("h=1/3 is nonresonant");
+    };
+    let result = evaluate_finite(&coefficient);
+    assert!((result - 0.129_052_826_992_023_2).abs() < 1e-14, "{result}");
+    Ok(())
+}
+
+#[test]
+fn tensor_type_response_uses_the_metric_amplitude_falloffs() -> Result<(), ResponseError> {
+    assert!(matches!(
+        tangherlini_tensor_response(4, 2),
+        Err(ResponseError::TensorSpacetimeDimension(4))
+    ));
+    assert!(matches!(
+        tangherlini_tensor_response(6, 1),
+        Err(ResponseError::SpinMultipole { .. })
+    ));
+    assert_eq!(
+        tangherlini_tensor_response(5, 2)?,
+        TangherliniResponse::Vanishing
+    );
+    assert_eq!(
+        tangherlini_tensor_response(7, 2)?,
+        TangherliniResponse::Logarithmic(rat(-1, 32))
+    );
+    let TangherliniResponse::Finite(coefficient) = tangherlini_tensor_response(6, 2)? else {
+        panic!("the D=6 tensor quadrupole is nonresonant");
+    };
+    let result = evaluate_finite(&coefficient);
+    assert!((result + 0.055_348_319_826_412_3).abs() < 1e-14, "{result}");
+    Ok(())
+}
+
+#[test]
+fn mst_schwarzschild_quadrupole_matches_known_weights() -> Result<(), ResponseError> {
+    let mst = mst_low_frequency(&KerrMode::schwarzschild(Spin::Gravitational, 2)?)?;
+    assert_eq!(mst.nu2(), &rat(-107, 210));
+    let weights: Vec<_> = mst.weights().collect();
+    assert_eq!(
+        weights,
+        vec![
+            (-2, [int(0), int(0), int(0)]),
+            (-1, [int(0), int(0), int(0)]),
+            (0, [int(1), int(0), int(0)]),
+            (1, [int(0), complex(0, 5, 6), exact(rat(5, 18))]),
+            (2, [int(0), int(0), exact(rat(-15, 49))]),
+        ]
+    );
+    let static_terms: Vec<_> = mst
+        .horizon_series(4)
+        .into_iter()
+        .map(|[value, _, _]| value)
+        .collect();
+    assert_eq!(static_terms, [1, 2, 1, 0, 0].map(int));
+    Ok(())
+}
+
+#[test]
+fn mst_kerr_quadrupole_solves_independent_radial_ode_through_second_order()
+-> Result<(), ResponseError> {
+    let mst = mst_low_frequency(&KerrMode::new(Spin::Gravitational, 2, 2, rat(3, 5))?)?;
+    let p: Vec<_> = mst
+        .horizon_series(9)
+        .iter()
+        .map(|jet| jet.each_ref().map(gaussian))
+        .collect();
+    // Factored radial Teukolsky equation at χ=3/5, m=2, w=-2:
+    // x(1+x)pʺ + (c+b1*x+b2*x²)pʹ + (v0+v1*x)p = 0.
+    // In this case κ=4/5 and λ=4-2ε+ε²/42. Constants result from
+    // substituting the ingoing prefactor directly in the radial ODE.
+    let c = [g(6, 3, 2), g(0, -9, 4), g(0, 0, 1)];
+    let b1 = [g(2, 3, 1), g(0, -41, 10), g(0, 0, 1)];
+    let b2 = [g(0, 0, 1), g(0, -8, 5), g(0, 0, 1)];
+    let v0 = [g(-33, 6, 4), g(23, -21, 4), g(-197, 0, 336)];
+    let v1 = [g(0, 0, 1), g(12, -24, 5), g(-2, 0, 5)];
+    for (j, current) in p.iter().enumerate().take(9) {
+        let plus = &p[j + 1];
+        let j_q = q(j);
+        let mut next = c.clone().map(|z| z.scale(&q(j + 1)));
+        next[0].re += &j_q * q(j + 1);
+        let mut diag = b1.clone().map(|z| z.scale(&j_q));
+        diag[0].re += &j_q * (&j_q - q(1));
+        for k in 0..3 {
+            diag[k].add_assign(&v0[k]);
+        }
+        for k in 0..3 {
+            let mut residual = product_order(&next, plus, k);
+            residual.add_assign(&product_order(&diag, current, k));
+            if j > 0 {
+                let mut prev = b2.clone().map(|z| z.scale(&q(j - 1)));
+                for k in 0..3 {
+                    prev[k].add_assign(&v1[k]);
+                }
+                residual.add_assign(&product_order(&prev, &p[j - 1], k));
+            }
+            assert!(
+                residual.is_zero(),
+                "x^{j} ε^{k}: {residual:?}, p0={:?}, p1={:?}",
+                p[0],
+                p[1]
+            );
+        }
+    }
+    assert_eq!(mst.nu2(), &rat(-107, 210));
+    Ok(())
+}
+
+#[test]
+fn mst_irrational_kappa_keeps_the_bare_imaginary_frequency_term() -> Result<(), ResponseError> {
+    let mode = KerrMode::new(Spin::Scalar, 3, 2, rat(1, 2))?;
+    let p = mst_low_frequency(&mode)?.horizon_series(1);
+    let kappa = Expr::pow_rational(exact(rat(3, 4)), rat(1, 2))?;
+    let imaginary = |factor| {
+        Expr::mul([
+            kappa.clone(),
+            exact(factor),
+            Expr::exact_constant(ExactConstant::ImaginaryUnit),
+        ])
+    };
+    // From (1-iε-iτ)p₁ + V₀ p₀ = 0 at the horizon, where
+    // V₀ = -λ - iτ - τ² + ε² - iεκ, λ = 12 - ε + O(ε²).
+    assert_eq!(
+        p[1][0],
+        Expr::add([exact(rat(36, 7)), imaginary(rat(-172, 21))])
+    );
+    assert_eq!(p[0][1], imaginary(rat(1, 2)));
+    assert_eq!(
+        p[1][1],
+        Expr::add([
+            exact(rat(877, 98)),
+            imaginary(rat(577, 147)),
+            Expr::mul([
+                kappa.clone(),
+                Expr::add([exact(rat(316, 49)), imaginary(rat(-256, 147))])
+            ]),
+        ])
+    );
+    Ok(())
+}
+
+#[test]
+fn invalid_inputs_are_rejected() -> Result<(), ResponseError> {
+    assert!(matches!(
+        KerrMode::schwarzschild(Spin::Gravitational, 1),
+        Err(ResponseError::SpinMultipole { .. })
+    ));
+    assert!(matches!(
+        KerrMode::new(Spin::Scalar, 2, 3, q(0)),
+        Err(ResponseError::AzimuthalIndex { .. })
+    ));
+    assert!(matches!(
+        KerrMode::new(Spin::Scalar, 2, 0, q(1)),
+        Err(ResponseError::NotSubextremal)
+    ));
+    assert!(matches!(
+        mst_low_frequency(&KerrMode::schwarzschild(Spin::Electromagnetic, 1)?),
+        Err(ResponseError::MstLowMultipole)
+    ));
+    assert!(matches!(
+        tangherlini_scalar_response(3, 2),
+        Err(ResponseError::SpacetimeDimension(3))
+    ));
+    Ok(())
+}
+
+fn evaluate_finite(coefficient: &Expr) -> f64 {
+    use std::collections::BTreeMap;
+    use symrs::math::{BinaryPrecision, evaluate_real};
+    let precision = BinaryPrecision::new(53).expect("valid precision");
+    evaluate_real(coefficient, &BTreeMap::new(), precision)
+        .expect("finite real connection coefficient")
+        .to_f64()
+        .expect("binary64 result")
+}
+
+fn complex(re: i64, im: i64, denom: i64) -> Expr {
+    Expr::add([
+        exact(rat(re, denom)),
+        Expr::mul([
+            exact(rat(im, denom)),
+            Expr::exact_constant(ExactConstant::ImaginaryUnit),
+        ]),
+    ])
+}
+
+fn rat(num: i64, denom: i64) -> BigRational {
+    BigRational::new(num.into(), denom.into())
+}
+
+fn g(re: i64, im: i64, denom: i64) -> Coefficient {
+    Coefficient {
+        re: rat(re, denom),
+        im_over_kappa: rat(im, denom),
+    }
+}
+
+fn gaussian(expr: &Expr) -> Coefficient {
+    if expr == &Expr::exact_constant(ExactConstant::ImaginaryUnit) {
+        return g(0, 1, 1);
+    }
+    match expr.view() {
+        ExprView::Rational(r) => Coefficient::real(r.clone()),
+        ExprView::Add(terms) => terms
+            .iter()
+            .map(gaussian)
+            .fold(g(0, 0, 1), |mut acc, term| {
+                acc.add_assign(&term);
+                acc
+            }),
+        ExprView::Mul(factors) => factors
+            .iter()
+            .map(gaussian)
+            .fold(g(1, 0, 1), |acc, term| acc.product(&term, &q(1))),
+        _ => panic!("not a Gaussian rational: {expr:?}"),
+    }
+}
+
+fn product_order(a: &[Coefficient; 3], b: &[Coefficient; 3], order: usize) -> Coefficient {
+    (0..=order).fold(g(0, 0, 1), |mut acc, n| {
+        acc.add_assign(&a[n].product(&b[order - n], &q(1)));
+        acc
+    })
+}

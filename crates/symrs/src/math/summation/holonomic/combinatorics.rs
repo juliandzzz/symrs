@@ -1,0 +1,669 @@
+//! Symbolic specifications and ordinary or exponential generating series.
+
+pub use asymptotics::{CoefficientAsymptotic, rational_asymptotic, square_root_asymptotic};
+
+use num_bigint::BigInt;
+use num_rational::BigRational;
+use num_traits::{One, Signed, Zero};
+use thiserror::Error;
+
+use crate::math::real_algebraic::RealAlgebraicError;
+use crate::{Expr, Symbol};
+
+use super::closure::convolution;
+use super::support::{HolonomicError, HolonomicLimits, integer};
+
+/// A combinatorial specification. References bind to the outer recursive class.
+#[derive(Clone, Debug)]
+pub enum Class {
+    Neutral,
+    Atom,
+    Union(Box<Self>, Box<Self>),
+    Product(Box<Self>, Box<Self>),
+    Sequence(Box<Self>),
+    Set(Box<Self>),
+    Cycle(Box<Self>),
+    RecursiveClass { empty_count: usize, rule: Box<Self> },
+    Reference,
+}
+
+/// Ordinary or exponential interpretation of a specification.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GeneratingKind {
+    Ordinary,
+    Exponential,
+}
+
+/// Exact symbolic generating function or an implicit equation `lhs = rhs`.
+#[derive(Clone, Debug)]
+pub struct GeneratingEquation {
+    lhs: Option<Expr>,
+    rhs: Expr,
+}
+
+impl GeneratingEquation {
+    /// The bound symbol if the equation is recursive.
+    pub fn lhs(&self) -> Option<&Expr> {
+        self.lhs.as_ref()
+    }
+
+    pub fn rhs(&self) -> &Expr {
+        &self.rhs
+    }
+}
+
+/// Unsupported or ill-founded generating specifications and singularities.
+#[derive(Debug, Error)]
+#[non_exhaustive]
+pub enum CombinatoricsError {
+    #[error("set and cycle require the labelled exponential interpretation")]
+    RequiresLabels,
+    #[error("sequence, set, or cycle construction requires a class with no empty structure")]
+    NonzeroEmptyClass,
+    #[error("recursive reference is unbound or recursion is nested")]
+    InvalidReference,
+    #[error("recursive equation is not contractive at its specified constant term")]
+    NonProductiveRecursion,
+    #[error("class exceeds the depth or node budget")]
+    SpecificationLimit,
+    #[error("no unique positive dominant singularity could be certified")]
+    UncertifiedDominance,
+    #[error("the function is not regular at the origin")]
+    NonRegularOrigin,
+    #[error("a nondegenerate square-root branch at the dominant singularity is required")]
+    InvalidSquareRoot,
+    #[error(transparent)]
+    Algebraic(#[from] RealAlgebraicError),
+    #[error(transparent)]
+    Holonomic(#[from] HolonomicError),
+}
+
+impl Class {
+    /// Derives the symbolic OGF or EGF expression, with an explicit recursive binder.
+    pub fn equation(
+        &self,
+        variable: &Symbol,
+        kind: GeneratingKind,
+        limits: HolonomicLimits,
+    ) -> Result<GeneratingEquation, CombinatoricsError> {
+        let compiled = CompiledClass::new(self, kind, limits)?;
+        let x = Expr::symbol(variable.name());
+        let lhs = compiled
+            .constant
+            .map(|_| Expr::symbol(if variable.name() == "Y" { "Y_0" } else { "Y" }));
+        let rhs = expression(compiled.rule, &x, lhs.as_ref());
+        Ok(GeneratingEquation { lhs, rhs })
+    }
+
+    /// Extracts ordinary Taylor coefficients, i.e. `a_n / n!` for an EGF.
+    pub fn coefficients(
+        &self,
+        kind: GeneratingKind,
+        count: usize,
+        limits: HolonomicLimits,
+    ) -> Result<Vec<BigRational>, CombinatoricsError> {
+        let compiled = CompiledClass::new(self, kind, limits)?;
+        limits.check_terms(count)?;
+        limits.check_matrix(count, count)?;
+        if count == 0 {
+            return Ok(Vec::new());
+        }
+        match compiled.constant {
+            None => evaluate(compiled.rule, &[], count, limits),
+            Some(constant) => {
+                let mut approximation = vec![integer(constant)];
+                for precision in 2..=count {
+                    approximation = evaluate(compiled.rule, &approximation, precision, limits)?;
+                }
+                Ok(approximation)
+            }
+        }
+    }
+
+    /// Extracts actual structure counts, restoring the factorial for labelled classes.
+    pub fn counts(
+        &self,
+        kind: GeneratingKind,
+        count: usize,
+        limits: HolonomicLimits,
+    ) -> Result<Vec<BigInt>, CombinatoricsError> {
+        let mut factorial = BigInt::one();
+        self.coefficients(kind, count, limits)?
+            .into_iter()
+            .enumerate()
+            .map(|(i, a)| {
+                if kind == GeneratingKind::Exponential && i != 0 {
+                    factorial *= i;
+                }
+                let a = a * &factorial;
+                limits.check_rational(&a)?;
+                assert!(
+                    a.is_integer() && !a.is_negative(),
+                    "class constructions preserve nonnegative integer counts"
+                );
+                Ok(a.to_integer())
+            })
+            .collect()
+    }
+}
+
+struct CompiledClass<'a> {
+    rule: &'a Class,
+    constant: Option<usize>,
+}
+
+impl<'a> CompiledClass<'a> {
+    fn new(
+        class: &'a Class,
+        kind: GeneratingKind,
+        limits: HolonomicLimits,
+    ) -> Result<Self, CombinatoricsError> {
+        let (rule, constant) = match class {
+            Class::RecursiveClass { empty_count, rule } => (&**rule, Some(*empty_count)),
+            _ => (class, None),
+        };
+        let jet = constant.map(|a| (integer(a), BigRational::one()));
+        let (c, derivative) = constant_jet(rule, kind, jet.as_ref(), limits, 0, &mut 256)?;
+        if constant.is_some_and(|a| c != integer(a) || !derivative.is_zero()) {
+            return Err(CombinatoricsError::NonProductiveRecursion);
+        }
+        Ok(Self { rule, constant })
+    }
+}
+
+fn constant_jet(
+    class: &Class,
+    kind: GeneratingKind,
+    reference: Option<&(BigRational, BigRational)>,
+    limits: HolonomicLimits,
+    depth: usize,
+    remaining: &mut usize,
+) -> Result<(BigRational, BigRational), CombinatoricsError> {
+    if depth > 64 || *remaining == 0 {
+        return Err(CombinatoricsError::SpecificationLimit);
+    }
+    *remaining -= 1;
+    let zero = BigRational::zero;
+    let one = BigRational::one;
+    let mut visit = |child| constant_jet(child, kind, reference, limits, depth + 1, remaining);
+    let result = match class {
+        Class::Neutral => (one(), zero()),
+        Class::Atom => (zero(), zero()),
+        Class::Reference => reference
+            .cloned()
+            .ok_or(CombinatoricsError::InvalidReference)?,
+        Class::RecursiveClass { .. } => return Err(CombinatoricsError::InvalidReference),
+        Class::Union(a, b) => {
+            let (a, da) = visit(a)?;
+            let (b, db) = visit(b)?;
+            (a + b, da + db)
+        }
+        Class::Product(a, b) => {
+            let (a, da) = visit(a)?;
+            let (b, db) = visit(b)?;
+            (&a * &b, da * b + a * db)
+        }
+        Class::Sequence(a) | Class::Set(a) | Class::Cycle(a) => {
+            if !matches!(class, Class::Sequence(_)) && kind != GeneratingKind::Exponential {
+                return Err(CombinatoricsError::RequiresLabels);
+            }
+            let (a, da) = visit(a)?;
+            if !a.is_zero() {
+                return Err(CombinatoricsError::NonzeroEmptyClass);
+            }
+            (
+                if matches!(class, Class::Cycle(_)) {
+                    zero()
+                } else {
+                    one()
+                },
+                da,
+            )
+        }
+    };
+    limits.check_rational(&result.0)?;
+    limits.check_rational(&result.1)?;
+    Ok(result)
+}
+
+fn expression(class: &Class, x: &Expr, reference: Option<&Expr>) -> Expr {
+    let visit = |child| expression(child, x, reference);
+    let one_minus = |child| {
+        Expr::add([
+            Expr::integer(1),
+            Expr::mul([Expr::integer(-1), visit(child)]),
+        ])
+    };
+    match class {
+        Class::Neutral => Expr::integer(1),
+        Class::Atom => x.clone(),
+        Class::Union(a, b) => Expr::add([visit(a), visit(b)]),
+        Class::Product(a, b) => Expr::mul([visit(a), visit(b)]),
+        Class::Sequence(a) => Expr::pow(one_minus(a), -1).expect("symbolic nonzero denominator"),
+        Class::Set(a) => Expr::apply("Exp", [visit(a)]),
+        Class::Cycle(a) => Expr::mul([Expr::integer(-1), Expr::apply("Log", [one_minus(a)])]),
+        Class::Reference => reference.expect("validated reference").clone(),
+        Class::RecursiveClass { .. } => unreachable!("binder removed by validation"),
+    }
+}
+
+fn evaluate(
+    class: &Class,
+    reference: &[BigRational],
+    count: usize,
+    limits: HolonomicLimits,
+) -> Result<Vec<BigRational>, CombinatoricsError> {
+    let visit = |child| evaluate(child, reference, count, limits);
+    let empty = || vec![BigRational::zero(); count];
+    let result = match class {
+        Class::Neutral | Class::Atom => {
+            let mut out = empty();
+            let i = usize::from(matches!(class, Class::Atom));
+            if i < count {
+                out[i] = BigRational::one();
+            }
+            out
+        }
+        Class::Reference => {
+            let mut out = reference.to_vec();
+            out.resize(count, BigRational::zero());
+            out
+        }
+        Class::Union(a, b) => visit(a)?
+            .into_iter()
+            .zip(visit(b)?)
+            .map(|(a, b)| a + b)
+            .collect(),
+        Class::Product(a, b) => convolution(&visit(a)?, &visit(b)?, count),
+        Class::Sequence(a) => sequence_series(&visit(a)?),
+        Class::Set(a) => set_series(&visit(a)?),
+        Class::Cycle(a) => {
+            let a = visit(a)?;
+            let derivative: Vec<_> = a
+                .iter()
+                .enumerate()
+                .skip(1)
+                .map(|(i, x)| x * integer(i))
+                .collect();
+            std::iter::once(BigRational::zero())
+                .chain(
+                    convolution(&derivative, &sequence_series(&a), count - 1)
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, value)| value / integer(i + 1)),
+                )
+                .collect()
+        }
+        Class::RecursiveClass { .. } => unreachable!("binder removed by validation"),
+    };
+    for term in &result {
+        limits.check_rational(term)?;
+    }
+    Ok(result)
+}
+
+fn sequence_series(a: &[BigRational]) -> Vec<BigRational> {
+    let mut result = vec![BigRational::one()];
+    for n in 1..a.len() {
+        let value = a[1..=n]
+            .iter()
+            .zip(result.iter().rev())
+            .map(|(a, b)| a * b)
+            .sum();
+        result.push(value);
+    }
+    result
+}
+
+fn set_series(a: &[BigRational]) -> Vec<BigRational> {
+    let mut result = vec![BigRational::one()];
+    for n in 1..a.len() {
+        let sum: BigRational = a[1..=n]
+            .iter()
+            .zip(result.iter().rev())
+            .enumerate()
+            .map(|(i, (a, b))| a * b * integer(i + 1))
+            .sum();
+        result.push(sum / integer(n));
+    }
+    result
+}
+
+/// Certified positive dominant singularities and coefficient transfer.
+mod asymptotics {
+    use std::cmp::Ordering;
+
+    use num_rational::BigRational;
+    use num_traits::{One, Signed, Zero};
+    use symrs_algebra::UniPolynomial;
+
+    use crate::Symbol;
+    use crate::math::rational_function::RationalFunction;
+    use crate::math::real_algebraic::{RealAlgebraic, real_roots};
+
+    use super::super::support::{HolonomicError, HolonomicLimits, integer};
+    use super::CombinatoricsError;
+
+    /// `a_n = c rho^(-n) n^beta (1+O(1/n))` with a certified dominant singularity.
+    #[derive(Clone, Debug)]
+    pub struct CoefficientAsymptotic {
+        singularity: RealAlgebraic,
+        exponent: BigRational,
+        amplitude: RealAlgebraic,
+        inverse_sqrt_pi: bool,
+    }
+
+    impl CoefficientAsymptotic {
+        pub fn singularity(&self) -> &RealAlgebraic {
+            &self.singularity
+        }
+        pub fn exponent(&self) -> &BigRational {
+            &self.exponent
+        }
+
+        /// The algebraic factor of `c`, before any inverse square root of pi.
+        pub fn algebraic_factor(&self) -> &RealAlgebraic {
+            &self.amplitude
+        }
+
+        /// Whether `c` includes the universal factor `1/sqrt(pi)`.
+        pub fn has_inverse_sqrt_pi(&self) -> bool {
+            self.inverse_sqrt_pi
+        }
+    }
+
+    /// Transfers a uniquely dominant positive pole of a rational generating function.
+    /// Dominance is checked by real-root isolation or the aperiodic triangle criterion.
+    pub fn rational_asymptotic(
+        value: &RationalFunction,
+        variable: &Symbol,
+        limits: HolonomicLimits,
+    ) -> Result<CoefficientAsymptotic, CombinatoricsError> {
+        let (numerator, denominator) = limits.univariate(value, variable)?;
+        if denominator.coefficient(0).is_zero() {
+            return Err(CombinatoricsError::NonRegularOrigin);
+        }
+        let rho = dominant_root(&denominator, variable)?;
+        let mut derivative = denominator;
+        let mut pole = 0;
+        let leading = loop {
+            let value = evaluate(&derivative, &rho)?;
+            if !value.is_zero() {
+                break value;
+            }
+            derivative = derivative.derivative();
+            pole += 1;
+        };
+        let mut scaling = evaluate(&numerator, &rho)?.scale_rational(&integer(pole))?;
+        let negative_rho = rho.negate()?;
+        for _ in 0..pole {
+            scaling = scaling.divide(&negative_rho)?;
+        }
+        let amplitude = scaling.divide(&leading)?;
+        Ok(CoefficientAsymptotic {
+            singularity: rho,
+            exponent: integer(pole - 1),
+            amplitude,
+            inverse_sqrt_pi: false,
+        })
+    }
+
+    /// Transfers the positive branch of `(A + B sqrt(C)) / D`, where `C(0)=1`.
+    /// The origin may be removable; the dominant zero of `C` must be simple.
+    pub fn square_root_asymptotic(
+        a: &UniPolynomial,
+        b: &UniPolynomial,
+        c: &UniPolynomial,
+        d: &UniPolynomial,
+        variable: &Symbol,
+        limits: HolonomicLimits,
+    ) -> Result<CoefficientAsymptotic, CombinatoricsError> {
+        for p in [a, b, c, d] {
+            limits.check_polynomial(p)?;
+        }
+        if c.coefficient(0) != BigRational::one() {
+            return Err(CombinatoricsError::InvalidSquareRoot);
+        }
+        let valuation = (0..=d.degree().ok_or(CombinatoricsError::NonRegularOrigin)?)
+            .find(|&i| !d.coefficient(i).is_zero())
+            .expect("nonzero denominator");
+        validate_origin(a, b, c, valuation, limits)?;
+        let d_without_origin = UniPolynomial::from_coefficients(
+            (valuation..=d.degree().expect("nonzero denominator")).map(|i| d.coefficient(i)),
+        );
+        let rho = dominant_root(c, variable)?;
+        certify_zero_free(&d_without_origin, variable, &rho)?;
+        let factor = evaluate(&b.neg(), &rho)?.divide(&evaluate(d, &rho)?)?;
+        let radicand = evaluate(&c.derivative(), &rho)?.multiply(&rho)?.negate()?;
+        if factor.is_zero()
+            || radicand.compare(&RealAlgebraic::from_rational(BigRational::zero())?)?
+                != Ordering::Greater
+        {
+            return Err(CombinatoricsError::InvalidSquareRoot);
+        }
+        let amplitude = factor
+            .multiply(&positive_sqrt(&radicand, variable, limits)?)?
+            .scale_rational(&BigRational::new(1.into(), 2.into()))?;
+        Ok(CoefficientAsymptotic {
+            singularity: rho,
+            exponent: BigRational::new((-3).into(), 2.into()),
+            amplitude,
+            inverse_sqrt_pi: true,
+        })
+    }
+
+    fn dominant_root(
+        polynomial: &UniPolynomial,
+        variable: &Symbol,
+    ) -> Result<RealAlgebraic, CombinatoricsError> {
+        let roots = real_roots(&polynomial.to_polynomial(variable))?;
+        let zero = RealAlgebraic::from_rational(BigRational::zero())?;
+        let mut least = None::<RealAlgebraic>;
+        for root in &roots {
+            if root.compare(&zero)? != Ordering::Greater {
+                continue;
+            }
+            if least
+                .as_ref()
+                .map(|old| root.compare(old))
+                .transpose()?
+                .is_none_or(|c| c == Ordering::Less)
+            {
+                least = Some(root.clone());
+            }
+        }
+        let root = least.ok_or(CombinatoricsError::UncertifiedDominance)?;
+        let root = rationalize_quadratic(root, polynomial)?;
+        if aperiodic_triangle(polynomial) {
+            return Ok(root);
+        }
+        if roots.len() != square_free_degree(polynomial) {
+            return Err(CombinatoricsError::UncertifiedDominance);
+        }
+        let negative = root.negate()?;
+        for other in roots {
+            if other.compare(&zero)? == Ordering::Less
+                && other.compare(&negative)? != Ordering::Less
+            {
+                return Err(CombinatoricsError::UncertifiedDominance);
+            }
+        }
+        Ok(root)
+    }
+
+    fn aperiodic_triangle(p: &UniPolynomial) -> bool {
+        let mut divisor = 0;
+        let constant = p.coefficient(0);
+        for i in 1..=p.degree().unwrap_or(0) {
+            let c = p.coefficient(i);
+            if c.is_zero() {
+                continue;
+            }
+            if c.is_positive() == constant.is_positive() {
+                return false;
+            }
+            divisor = gcd(divisor, i);
+        }
+        divisor == 1
+    }
+
+    fn certify_zero_free(
+        p: &UniPolynomial,
+        variable: &Symbol,
+        rho: &RealAlgebraic,
+    ) -> Result<(), CombinatoricsError> {
+        let degree = p.degree().expect("nonzero denominator");
+        if degree == 0 {
+            return Ok(());
+        }
+        let majorant = UniPolynomial::from_coefficients((0..=degree).map(|i| {
+            let c = p.coefficient(i).abs();
+            if i == 0 { c } else { -c }
+        }));
+        if evaluate(&majorant, rho)?.compare(&RealAlgebraic::from_rational(BigRational::zero())?)?
+            == Ordering::Greater
+        {
+            return Ok(());
+        }
+        let roots = real_roots(&p.to_polynomial(variable))?;
+        if roots.len() != square_free_degree(p) {
+            return Err(CombinatoricsError::UncertifiedDominance);
+        }
+        let negative = rho.negate()?;
+        for root in roots {
+            if root.compare(&negative)? != Ordering::Less && root.compare(rho)? != Ordering::Greater
+            {
+                return Err(CombinatoricsError::UncertifiedDominance);
+            }
+        }
+        Ok(())
+    }
+
+    fn square_free_degree(p: &UniPolynomial) -> usize {
+        p.degree().expect("nonzero polynomial")
+            - p.gcd(&p.derivative()).degree().expect("nonzero gcd")
+    }
+
+    fn validate_origin(
+        a: &UniPolynomial,
+        b: &UniPolynomial,
+        c: &UniPolynomial,
+        count: usize,
+        limits: HolonomicLimits,
+    ) -> Result<(), CombinatoricsError> {
+        limits.check_terms(count)?;
+        let mut radical = vec![BigRational::one()];
+        for i in 0..count {
+            if i > 0 {
+                let middle: BigRational = (1..i).map(|j| &radical[j] * &radical[i - j]).sum();
+                radical.push((c.coefficient(i) - middle) / integer(2));
+                limits.check_rational(&radical[i])?;
+            }
+            let numerator = a.coefficient(i)
+                + (0..=i)
+                    .map(|j| b.coefficient(j) * &radical[i - j])
+                    .sum::<BigRational>();
+            if !numerator.is_zero() {
+                return Err(CombinatoricsError::NonRegularOrigin);
+            }
+        }
+        Ok(())
+    }
+
+    fn evaluate(
+        p: &UniPolynomial,
+        point: &RealAlgebraic,
+    ) -> Result<RealAlgebraic, CombinatoricsError> {
+        let defining = point.defining_polynomial();
+        let variable = defining
+            .variables()
+            .first()
+            .expect("algebraic defining polynomial has positive degree");
+        let defining = UniPolynomial::from_polynomial(defining, variable, 128)
+            .map_err(HolonomicError::from)?;
+        let (_, remainder) = p.div_rem(&defining).expect("nonzero defining polynomial");
+        let constant = RealAlgebraic::from_rational(remainder.coefficient(0))?;
+        match remainder.degree() {
+            None | Some(0) => Ok(constant),
+            Some(1) => Ok(point
+                .scale_rational(&remainder.coefficient(1))?
+                .add(&constant)?),
+            Some(degree) => {
+                let mut result = RealAlgebraic::from_rational(remainder.coefficient(degree))?;
+                for i in (0..degree).rev() {
+                    result = result
+                        .multiply(point)?
+                        .add(&RealAlgebraic::from_rational(remainder.coefficient(i))?)?;
+                }
+                Ok(result)
+            }
+        }
+    }
+
+    fn rationalize_quadratic(
+        root: RealAlgebraic,
+        polynomial: &UniPolynomial,
+    ) -> Result<RealAlgebraic, CombinatoricsError> {
+        if polynomial.degree() != Some(2) {
+            return Ok(root);
+        }
+        let a = polynomial.coefficient(2);
+        let b = polynomial.coefficient(1);
+        let c = polynomial.coefficient(0);
+        let discriminant = &b * &b - integer(4) * &a * c;
+        if discriminant.is_negative() {
+            return Ok(root);
+        }
+        let n = discriminant.numer().sqrt();
+        let d = discriminant.denom().sqrt();
+        if &n * &n != *discriminant.numer() || &d * &d != *discriminant.denom() {
+            return Ok(root);
+        }
+        let square_root = BigRational::new(n, d);
+        let denominator = integer(2) * a;
+        for sign in [square_root.clone(), -square_root] {
+            let candidate = RealAlgebraic::from_rational((sign - &b) / &denominator)?;
+            if candidate.equals(&root)? {
+                return Ok(candidate);
+            }
+        }
+        unreachable!("isolated root of a split quadratic equals one of its exact roots")
+    }
+
+    fn positive_sqrt(
+        value: &RealAlgebraic,
+        variable: &Symbol,
+        limits: HolonomicLimits,
+    ) -> Result<RealAlgebraic, CombinatoricsError> {
+        let polynomial = value.defining_polynomial();
+        let original = polynomial
+            .variables()
+            .first()
+            .ok_or(CombinatoricsError::InvalidSquareRoot)?;
+        let p = UniPolynomial::from_polynomial(polynomial, original, 64)
+            .map_err(HolonomicError::from)?;
+        let degree = 2 * p.degree().expect("nonconstant defining polynomial");
+        limits.check_degree(degree)?;
+        let squared = UniPolynomial::from_coefficients((0..=degree).map(|i| {
+            if i % 2 == 0 {
+                p.coefficient(i / 2)
+            } else {
+                BigRational::zero()
+            }
+        }));
+        let zero = RealAlgebraic::from_rational(BigRational::zero())?;
+        for root in real_roots(&squared.to_polynomial(variable))? {
+            if root.compare(&zero)? == Ordering::Greater && root.multiply(&root)?.equals(value)? {
+                return Ok(root);
+            }
+        }
+        Err(CombinatoricsError::InvalidSquareRoot)
+    }
+
+    fn gcd(mut a: usize, mut b: usize) -> usize {
+        while b != 0 {
+            (a, b) = (b, a % b);
+        }
+        a
+    }
+}

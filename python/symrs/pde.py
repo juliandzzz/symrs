@@ -1,0 +1,563 @@
+"""Analyze and discretize partial differential equations with exact arithmetic.
+
+Use characteristics or separation of variables on supported PDE families,
+or check conservation laws and similarity reductions in formal jet coordinates.
+Construct Noether currents and bilinear solitons, exact stencils, and local
+finite-element matrices.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from fractions import Fraction
+from typing import TYPE_CHECKING, Any, Literal, Union, overload
+
+from . import _symrs
+from ._symrs import PdeSolution, _linear_de_coefficients, solve_transport_pde
+from .algebra import Polynomial
+from .core import E, Expr, ExprLike
+from .formula import Eq
+from .ode import (
+    _constant_multiple,
+    _dependent_symbol,
+    _exact_rational,
+    _initial_arguments,
+    _initial_items,
+)
+from .special import exp
+
+if TYPE_CHECKING:
+    from ._domain_stubs import (
+        CharacteristicSolution,
+        ExponentialTerm,
+        FemAffineMap,
+        FemElement,
+        FiniteDifferenceStencil,
+        JetSpace,
+        LiePointSymmetry,
+        NoetherCurrent,
+        SeparatedEquation,
+        SimilarityAnsatz,
+        SimilarityReduction,
+        SolvedJetEquation,
+        _PdeDiscretizeModule,
+    )
+    from ._symrs import SymbolLike
+
+    _native: _PdeDiscretizeModule = _symrs._pde
+else:
+    _native = _symrs._pde
+    CharacteristicSolution = _native.CharacteristicSolution
+    ExponentialTerm = _native.ExponentialTerm
+    FemAffineMap = _native.FemAffineMap
+    FemElement = _native.FemElement
+    FiniteDifferenceStencil = _native.FiniteDifferenceStencil
+    JetSpace = _native.JetSpace
+    LiePointSymmetry = _native.LiePointSymmetry
+    NoetherCurrent = _native.NoetherCurrent
+    SeparatedEquation = _native.SeparatedEquation
+    SimilarityAnsatz = _native.SimilarityAnsatz
+    SimilarityReduction = _native.SimilarityReduction
+    SolvedJetEquation = _native.SolvedJetEquation
+
+__all__ = [
+    "CharacteristicSolution",
+    "ExponentialTerm",
+    "FemAffineMap",
+    "FemElement",
+    "FiniteDifferenceStencil",
+    "JetSpace",
+    "LiePointSymmetry",
+    "NoetherCurrent",
+    "PdeSolution",
+    "SeparatedEquation",
+    "SimilarityAnsatz",
+    "SimilarityReduction",
+    "SolvedJetEquation",
+    "fd_stencil",
+    "fem_element",
+    "hirota_d",
+    "noether_conservation_law",
+    "pdsolve",
+    "polynomial_point_symmetries",
+    "separate_pde",
+    "similarity_reduction",
+    "soliton_bilinear_residual",
+    "soliton_one",
+    "soliton_two",
+    "solve_characteristics",
+    "solve_transport_pde",
+    "verify_conservation_law",
+]
+
+
+_SymbolLike = Union[str, Expr]
+_Exact = Union[Expr, str, int, Fraction]
+_Element = Literal["interval_p1", "interval_p2", "triangle_p1", "triangle_p2", "quadrilateral_q1"]
+_SolitonEquation = Literal["kdv", "boussinesq"]
+
+
+def noether_conservation_law(
+    jet_space: JetSpace,
+    lagrangian: _Exact,
+    symmetry: LiePointSymmetry,
+    boundary_flux: Sequence[_Exact] | None = None,
+) -> NoetherCurrent:
+    """Construct the certified Noether current of a first-jet Lagrangian.
+
+    Pass ``boundary_flux=(B_t, B_x)`` for a divergence symmetry or omit it
+    for strict invariance. The returned current satisfies the off-shell
+    identity ``D_t(density) + D_x(flux) = -characteristic * euler_lagrange``
+    on its reported domain.
+    """
+    return _native.noether_conservation_law(jet_space, lagrangian, symmetry, boundary_flux)
+
+
+def hirota_d(f: _Exact, g: _Exact, t: _SymbolLike, x: _SymbolLike, m: int, n: int) -> Expr:
+    """Apply the exact bilinear derivative ``D_t**m D_x**n(f · g)``."""
+    return _native.hirota_d(f, g, t, x, m, n)
+
+
+def soliton_one(equation: _SolitonEquation, term: ExponentialTerm) -> list[ExponentialTerm]:
+    """Construct the unit and wave terms of a regular one-soliton tau function."""
+    return _native.soliton_one(equation, term)
+
+
+def soliton_two(
+    equation: _SolitonEquation, term1: ExponentialTerm, term2: ExponentialTerm
+) -> list[ExponentialTerm]:
+    """Construct the unit, two wave, and interaction terms of a two-soliton tau function."""
+    return _native.soliton_two(equation, term1, term2)
+
+
+def soliton_bilinear_residual(
+    equation: _SolitonEquation, terms: Sequence[ExponentialTerm]
+) -> list[ExponentialTerm]:
+    """Return the nonzero terms of the exact bilinear residual.
+
+    An empty list certifies the bilinear identity, not that tau is nonvanishing.
+    """
+    return _native.soliton_bilinear_residual(equation, terms)
+
+
+def solve_characteristics(
+    velocity: Sequence[_Exact],
+    profile: _Exact,
+    *,
+    coordinates: Sequence[_SymbolLike] = ("x", "t", "u"),
+) -> CharacteristicSolution:
+    """Solve a supported first-order PDE by characteristics.
+
+    The equation is ``b*u_x + a*u_t = c``. The solver handles constant-speed
+    transport, linear damping, and inviscid Burgers equations. For Burgers
+    the result can be an implicit relation, valid on a local domain.
+
+    Parameters
+    ----------
+    velocity : sequence of Expr, str, int, or Fraction
+        The characteristic velocities ``(b, a, c)`` in coordinate order.
+    profile : Expr, str, int, or Fraction
+        Initial value ``u(x, 0)`` as a function of the space coordinate.
+    coordinates : sequence of Expr or str, optional
+        Symbols for space, time, and the dependent variable, in that order.
+        The default is ``("x", "t", "u")``.
+
+    Returns
+    -------
+    CharacteristicSolution
+        An explicit solution or a relation set equal to zero, with its
+        domain conditions.
+
+    Examples
+    --------
+    With speed two and initial profile ``x**2``, the value at ``(4, 1)`` is
+    the initial value at ``x = 2``.
+
+    >>> from symrs.pde import solve_characteristics
+    >>> solution = solve_characteristics((2, 1, 0), "x^2")
+    >>> solution.expression.subs({"x": 4, "t": 1}).as_rational()
+    (4, 1)
+    """
+    return _native.solve_characteristics(velocity, profile, coordinates)
+
+
+def separate_pde(
+    kind: Literal["heat", "wave", "laplace"],
+    eigenvalue: _Exact,
+    *,
+    coordinates: Sequence[_SymbolLike] = ("x", "t"),
+    coefficient: _Exact | None = None,
+) -> SeparatedEquation:
+    """Separate the heat, wave, or Laplace equation into two factor ODEs.
+
+    Substitute ``u = X(x)*Y(t)`` and choose the separation constant so that
+    ``X'' + eigenvalue*X = 0``. The second ODE has the form
+    ``Y^(order) + coefficient*Y = 0``, where ``order`` and the coefficient
+    of ``Y`` depend on the PDE.
+
+    Parameters
+    ----------
+    kind : {"heat", "wave", "laplace"}
+        PDE family.
+    eigenvalue : Expr, str, int, or Fraction
+        Coefficient of the first factor in its ODE.
+    coordinates : sequence of Expr or str, optional
+        Symbols for the two independent variables, defaulting to
+        ``("x", "t")``.
+    coefficient : Expr, str, int, Fraction, or None, optional
+        Thermal diffusivity for heat or wave speed for wave; defaults to
+        one for either. Omit for Laplace.
+
+    Returns
+    -------
+    SeparatedEquation
+        The two factor operators, which can be applied to candidate
+        factors to check their residuals.
+
+    Examples
+    --------
+    >>> from symrs.pde import separate_pde
+    >>> separated = separate_pde("heat", 4)
+    >>> residuals = separated.factor_residuals("cos(2*x)", "exp(-4*t)")
+    >>> [residual.as_rational() for residual in residuals]
+    [(0, 1), (0, 1)]
+    """
+    return _native.separate_pde(kind, eigenvalue, coordinates, coefficient)
+
+
+def polynomial_point_symmetries(
+    equation: SolvedJetEquation, degree: int = 2
+) -> list[LiePointSymmetry]:
+    """Find a basis of polynomial Lie point symmetries of a PDE.
+
+    The infinitesimals are polynomials in the space, time, and dependent
+    variables. The determining system supports bounded polynomial jet
+    equations and verifies each generator it returns.
+
+    Parameters
+    ----------
+    equation : SolvedJetEquation
+        Explicit PDE in formal derivative coordinates.
+    degree : int, optional
+        Maximum total degree of the infinitesimals, from zero to three.
+        The default is two.
+
+    Returns
+    -------
+    list of LiePointSymmetry
+        Basis of the polynomial solutions of the determining equations.
+
+    Examples
+    --------
+    >>> from symrs.pde import SolvedJetEquation, polynomial_point_symmetries
+    >>> heat = SolvedJetEquation("u_xx")
+    >>> basis = polynomial_point_symmetries(heat, degree=0)
+    >>> len(basis)
+    3
+    """
+    return _native.polynomial_point_symmetries(equation, degree)
+
+
+def verify_conservation_law(equation: SolvedJetEquation, density: _Exact, flux: _Exact) -> bool:
+    """Check whether a density and flux satisfy a local conservation law.
+
+    This tests whether the total divergence ``D_t(density) + D_x(flux)``
+    reduces to exact zero on the equation and expression domains. Use
+    ``equation.conservation_residual(density, flux)`` to inspect the residual.
+
+    Parameters
+    ----------
+    equation : SolvedJetEquation
+        PDE used to eliminate the principal derivative and its consequences.
+    density, flux : Expr, str, int, or Fraction
+        Density and spatial flux in the equation's formal coordinates.
+
+    Returns
+    -------
+    bool
+        Whether the reduced divergence vanishes exactly.
+
+    Examples
+    --------
+    >>> from symrs.pde import SolvedJetEquation, verify_conservation_law
+    >>> heat = SolvedJetEquation("u_xx")
+    >>> verify_conservation_law(heat, "u", "-u_x")
+    True
+    """
+    return _native.verify_conservation_law(equation, density, flux)
+
+
+def similarity_reduction(
+    equation: SolvedJetEquation,
+    symmetry: LiePointSymmetry,
+    ansatz: SimilarityAnsatz,
+    *,
+    section: Sequence[_Exact],
+    factor: _Exact = 1,
+) -> SimilarityReduction:
+    """Certify a similarity ansatz and derive its reduced ODE.
+
+    On the certified domain, the PDE residual on the ansatz equals
+    ``factor`` times the ODE residual evaluated at the similarity variable.
+
+    Parameters
+    ----------
+    equation : SolvedJetEquation
+        PDE to reduce.
+    symmetry : LiePointSymmetry
+        Point generator under which the ansatz must be invariant.
+    ansatz : SimilarityAnsatz
+        Proposed graph and similarity variable.
+    section : sequence of Expr, str, int, or Fraction
+        Coordinates ``(x(z), t(z))`` on which the similarity variable
+        equals ``z`` and ``factor`` equals one.
+    factor : Expr, str, int, or Fraction, optional
+        Nonzero multiplier that accounts for the dependence outside the
+        reduced ODE, defaulting to one.
+
+    Returns
+    -------
+    SimilarityReduction
+        The ansatz, reduced ODE residual, and certified domain conditions.
+
+    Raises
+    ------
+    ValueError
+        If the reduction cannot be certified.
+
+    Examples
+    --------
+    Use the invariant ``z = x/t`` for the wave equation ``u_tt = 4*u_xx``.
+
+    >>> from symrs import E
+    >>> from symrs.pde import (
+    ...     LiePointSymmetry, SimilarityAnsatz, SolvedJetEquation, similarity_reduction,
+    ... )
+    >>> wave = SolvedJetEquation("4*u_xx", principal="tt")
+    >>> scaling = LiePointSymmetry("x", "t", 0)
+    >>> result = similarity_reduction(
+    ...     wave, scaling, SimilarityAnsatz("x/t"), section=("z", 1), factor="t^-2",
+    ... )
+    >>> expected = E("2*z*Fp + (z^2 - 4)*Fpp")
+    >>> (result.ode_residual - expected).expand().as_rational()
+    (0, 1)
+    """
+    return _native.similarity_reduction(equation, symmetry, ansatz, section, factor)
+
+
+def fd_stencil(
+    nodes: Sequence[_Exact], derivative: int, *, at: _Exact = 0
+) -> FiniteDifferenceStencil:
+    """Construct an exact one-dimensional Fornberg stencil.
+
+    The nodes need not be evenly spaced. In the returned stencil, offsets
+    and weights have the same ordering as the input nodes.
+
+    Parameters
+    ----------
+    nodes : sequence of Expr, str, int, or Fraction
+        Distinct node positions, given as unconditional exact rationals.
+    derivative : int
+        Derivative order, nonnegative and smaller than the number of nodes.
+    at : Expr, str, int, or Fraction, optional
+        Exact rational evaluation point, defaulting to zero.
+
+    Returns
+    -------
+    FiniteDifferenceStencil
+        Exact weights and offsets, with the leading Taylor error.
+
+    Examples
+    --------
+    >>> from fractions import Fraction
+    >>> from symrs.pde import fd_stencil
+    >>> stencil = fd_stencil((-1, 0, 1), 1)
+    >>> stencil.weights == [Fraction(-1, 2), 0, Fraction(1, 2)]
+    True
+    >>> stencil.leading_error == (3, Fraction(1, 6))
+    True
+    """
+    return _native.fd_stencil(nodes, derivative, at)
+
+
+def fem_element(
+    element: _Element,
+    *,
+    coordinates: Sequence[_SymbolLike] | None = None,
+    affine: FemAffineMap | None = None,
+    density: Polynomial | _Exact | None = None,
+    conductivity: Polynomial | _Exact | None = None,
+) -> FemElement:
+    """Assemble exact local mass and stiffness matrices on an affine cell.
+
+    The mass form integrates products of basis functions against the density.
+    The stiffness form integrates their physical gradient inner products
+    against the conductivity.
+
+    Parameters
+    ----------
+    element : {"interval_p1", "interval_p2", "triangle_p1", "triangle_p2", "quadrilateral_q1"}
+        Reference element family and interpolation degree.
+    coordinates : sequence of Expr or str or None, optional
+        Physical coordinate symbols, defaulting to ``("x",)`` for intervals
+        and ``("x", "y")`` for planar cells.
+    affine : FemAffineMap or None, optional
+        Map from the reference cell to physical coordinates. The default
+        is the identity map.
+    density, conductivity : Polynomial, Expr, str, int, Fraction, or None, optional
+        Polynomial weights in the physical coordinates, or exact rational
+        constants. Each defaults to one. Other polynomial symbols remain
+        as parameters of the matrices.
+
+    Returns
+    -------
+    FemElement
+        Reference nodes and both exact local matrices.
+
+    Examples
+    --------
+    >>> from symrs.pde import FemAffineMap, fem_element
+    >>> element = fem_element("interval_p1", affine=FemAffineMap.interval(0, 1))
+    >>> element.mass[0][0].as_rational(), element.stiffness[0][0].as_rational()
+    ((1, 3), (1, 1))
+    """
+    return _native.fem_element(element, coordinates, affine, density, conductivity)
+
+
+@overload
+def pdsolve(
+    eq: ExprLike | Eq,
+    func: Expr,
+    *,
+    ics: Mapping[Expr, ExprLike] | None = None,
+    initial_time: ExprLike | None = None,
+    initial_value: ExprLike | None = None,
+) -> PdeSolution:
+    """Solve a transport-reaction PDE given an equation, applied function, and initial profile."""
+    ...
+
+
+@overload
+def pdsolve(
+    x: SymbolLike,
+    t: SymbolLike,
+    u: SymbolLike,
+    spatial_coeff: ExprLike,
+    temporal_coeff: ExprLike,
+    remainder: ExprLike,
+    initial_amplitude: ExprLike,
+    spatial_rate: ExprLike,
+) -> PdeSolution:
+    """Solve a transport-reaction PDE given its coefficients and exponential profile parameters."""
+    ...
+
+
+def pdsolve(*args: Any, **kwargs: Any) -> PdeSolution:
+    """Solve a constant-coefficient transport-reaction equation with no forcing.
+
+    Pass the equation and the applied function, or give the coefficients
+    and initial profile parameters directly.
+
+    Parameters
+    ----------
+    eq : ExprLike or Eq
+        Equation with first-order partial derivatives; a bare expression is
+        taken to equal zero. The time derivative must have a nonzero rational
+        coefficient, by which the equation is normalized.
+    func : Expr
+        Dependent function applied to space and time, in that order.
+    ics : mapping of Expr to ExprLike, optional
+        Initial profile as ``{u(x, 0): A * exp(k*x)}`` with rational ``A`` and
+        ``k``. Pass either this mapping or ``initial_value``.
+    initial_time : ExprLike, optional
+        Time of the initial profile when passing ``initial_value``; only zero
+        is supported and it is used when omitted.
+    initial_value : ExprLike, optional
+        Initial profile in the same form as the value in ``ics``.
+    x, t, u : SymbolLike
+        Space, time, and dependent symbols, respectively, in coefficient form.
+    spatial_coeff : ExprLike
+        Rational coefficient of the space derivative in coefficient form.
+    temporal_coeff : ExprLike
+        Coefficient of the time derivative in coefficient form; must be one.
+    remainder : ExprLike
+        Remaining term in coefficient form, a rational multiple of ``u``.
+    initial_amplitude, spatial_rate : ExprLike
+        Exact rational amplitude ``A`` and rate ``k`` in coefficient form.
+
+    Returns
+    -------
+    PdeSolution
+        The explicit solution with its initial data and verification residuals.
+
+    Examples
+    --------
+    >>> from symrs import diff, exp, pdsolve, symbols
+    >>> x, t, u = symbols("x", "t", "u")
+    >>> f = u(x, t)
+    >>> solution = pdsolve(diff(f, t) + 2 * diff(f, x), f, ics={u(x, 0): exp(x)})
+    >>> solution.expr == exp(x - 2 * t)
+    True
+    >>> solution.verify()
+    True
+    """
+    if {"eq", "func", "ics", "initial_time", "initial_value"} & kwargs.keys() or (
+        len(args) == 2 and "u" not in kwargs
+    ):
+        return _pdsolve_equation(*args, **kwargs)
+    return solve_transport_pde(*args, **kwargs)
+
+
+def _pdsolve_equation(
+    eq: ExprLike | Eq,
+    func: Expr,
+    *,
+    ics: Mapping[Expr, ExprLike] | None = None,
+    initial_time: ExprLike | None = None,
+    initial_value: ExprLike | None = None,
+) -> PdeSolution:
+    linear, derivatives, independent = _linear_de_coefficients(
+        eq.as_expr() if isinstance(eq, Eq) else E(eq), func
+    )
+    variables = func.function_args()
+    if len(variables) != 2:
+        raise ValueError("pdsolve expects a function of space and time, in that order")
+    x, t = variables
+    if derivatives.keys() - {(0, 1), (1, 1)}:
+        raise NotImplementedError("transport PDEs support only first-order partial derivatives")
+    temporal = _exact_rational(derivatives.get((1, 1), E(0)))
+    if not temporal:
+        raise NotImplementedError("transport PDEs require a nonzero rational temporal coefficient")
+    if ics is not None:
+        if initial_time is not None or initial_value is not None:
+            raise TypeError("pass either ics or initial_time and initial_value, not both")
+        ((key, initial_value),) = _initial_items(ics, 1)
+        position, initial_time = _initial_arguments(key, func)
+        if position != x:
+            raise ValueError("the initial profile key must be u(x, initial_time)")
+    elif initial_value is None:
+        raise TypeError("pdsolve requires ics or initial_value")
+    if initial_time is not None and _exact_rational(E(initial_time)) != 0:
+        raise NotImplementedError("transport PDE initial data must be at time zero")
+    amplitude, rate = _transport_profile(E(initial_value), x)
+    spatial = derivatives.get((0, 1), E(0))
+    u = _dependent_symbol(func, linear, independent, spatial)
+    remainder = (linear * u + independent) / temporal
+    return solve_transport_pde(x, t, u, spatial / temporal, 1, remainder, amplitude, rate)
+
+
+def _transport_profile(profile: Expr, x: Expr) -> tuple[Fraction, Fraction]:
+    amplitude = _exact_rational(profile)
+    if amplitude is not None:
+        return amplitude, Fraction(0)
+    for factor in profile.operands() if profile.kind() == "mul" else [profile]:
+        if factor.function_name() == "exp" and len(factor.function_args()) == 1:
+            amplitude = _constant_multiple(profile, factor)
+            rate = _constant_multiple(factor.function_args()[0], x)
+            if (
+                amplitude is not None
+                and rate is not None
+                and profile == amplitude * exp(rate * x)
+            ):
+                return amplitude, rate
+    raise NotImplementedError("transport PDE initial profile must be A*exp(k*x) with rational A and k")

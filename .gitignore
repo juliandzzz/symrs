@@ -1,0 +1,12 @@
+/target/
+/crates/python/target/
+.lake/
+.ruff_cache/
+.agents/
+.pytest_cache/
+python/.pytest_cache/
+__pycache__/
+*.so
+*.dylib
+.venv/
+/site/

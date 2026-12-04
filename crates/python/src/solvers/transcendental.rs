@@ -1,0 +1,371 @@
+//! Exact symbolic solution sets for univariate equations and inequalities.
+
+use std::cmp::Ordering;
+
+use pyo3::exceptions::{PyNotImplementedError, PyOverflowError};
+use pyo3::prelude::*;
+use pyo3::types::PyDict;
+use symrs::math::transcendental_solver::{
+    SetDomain, SymbolicSet, TranscendentalSolveError,
+    solve_transcendental_with_assumptions as solve_with_assumptions,
+};
+use symrs::{Expr, RationalInequalitySolution, RealAlgebraic};
+
+use super::roots::{RealRoot, real_algebraic_latex};
+use crate::core::PyExpr;
+use crate::core::latex::{inline_math, latex, symbol_latex};
+use crate::support::symrs_error;
+
+pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_class::<PySymbolicSet>()?;
+    module.add_function(wrap_pyfunction!(solve_transcendental, module)?)
+}
+
+/// Solve an expression equal to zero, an Eq, or a binary Eq/Equal expression
+/// on real branches.
+///
+/// Returns a SymbolicSet. Scalar symbols are real, and variable-exponent
+/// powers use the positive-base real branch. Unresolved root conditions
+/// remain attached to the individual expressions in the result. Unsupported
+/// equations raise an exception rather than returning an empty set.
+#[pyfunction]
+fn solve_transcendental(
+    py: Python<'_>,
+    equation: &Bound<'_, PyAny>,
+    var: &Bound<'_, PyAny>,
+) -> PyResult<PySymbolicSet> {
+    let equation = super::coerce_equation(equation)?;
+    let var = PyExpr::coerce_symbol(var)?;
+    let assumptions = crate::core::assumptions::parameter_assumptions(&equation, &var)?;
+    let clean_equation = crate::core::assumptions::strip_symbol_declarations_for(&equation, &var);
+    py.detach(|| solve_with_assumptions(&clean_equation, &var, &assumptions))
+        .map(|set| PySymbolicSet(Set::Symbolic(set)))
+        .map_err(|error| match error {
+            TranscendentalSolveError::ResourceLimit => PyOverflowError::new_err(error.to_string()),
+            TranscendentalSolveError::UnsupportedEquation
+            | TranscendentalSolveError::UnsupportedPolynomial => {
+                PyNotImplementedError::new_err(error.to_string())
+            }
+            TranscendentalSolveError::UndeterminedDomain => symrs_error(error),
+        })
+}
+
+/// An exact symbolic subset of the real line.
+#[pyclass(frozen, name = "SymbolicSet", module = "symrs")]
+pub(super) struct PySymbolicSet(Set);
+
+enum Set {
+    Symbolic(SymbolicSet),
+    Rational(RationalInequalitySolution),
+}
+
+impl PySymbolicSet {
+    pub(super) fn from_rational_solution(solution: RationalInequalitySolution) -> Self {
+        Self(Set::Rational(solution))
+    }
+}
+
+#[pymethods]
+impl PySymbolicSet {
+    fn _repr_latex_(&self) -> String {
+        inline_math(&match &self.0 {
+            Set::Symbolic(set) => symbolic_set_latex(set),
+            Set::Rational(set) => rational_set_latex(set),
+        })
+    }
+
+    /// Return True or False for decidable membership, or None if unresolved.
+    fn contains(&self, py: Python<'_>, value: &Bound<'_, PyAny>) -> PyResult<Option<bool>> {
+        match &self.0 {
+            Set::Symbolic(set) => {
+                if value.is_instance_of::<RealRoot>() {
+                    return Ok(None);
+                }
+                let value = PyExpr::coerce_expr(value)?;
+                Ok(py.detach(|| set.contains(&value)))
+            }
+            Set::Rational(set) => {
+                if let Ok(root) = value.cast::<RealRoot>() {
+                    let root = root.borrow().value.clone();
+                    return py.detach(|| contains_algebraic(set, &root));
+                }
+                let expr = PyExpr::coerce_expr(value)?;
+                if set.intervals.is_empty() && set.points.is_empty() {
+                    return Ok(Some(false));
+                }
+                let Some(rational) = expr
+                    .as_rational()
+                    .filter(|_| expr.domain_conditions().is_empty())
+                else {
+                    return Ok(None);
+                };
+                py.detach(|| {
+                    let root =
+                        RealAlgebraic::from_rational(rational.clone()).map_err(symrs_error)?;
+                    contains_algebraic(set, &root)
+                })
+            }
+        }
+    }
+
+    /// Return a recursive dict with a kind tag and the corresponding fields:
+    ///
+    /// - empty: no fields.
+    /// - finite: elements (a list of Expr or exact RealRoot certificates).
+    /// - interval: lower and upper (Expr, RealRoot or None), left_open and right_open.
+    /// - image: param and expr (Expr), domain ("reals" or "integers").
+    /// - domain: domain ("reals" or "integers").
+    /// - union and intersection: sets (a list of nested dicts).
+    /// - complement: universe and excluded (nested dicts).
+    fn as_dict<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        match &self.0 {
+            Set::Symbolic(set) => encode_set(py, set),
+            Set::Rational(set) => encode_rational_set(py, set),
+        }
+    }
+}
+
+fn symbolic_set_latex(set: &SymbolicSet) -> String {
+    match set {
+        SymbolicSet::Empty => r"\varnothing".to_owned(),
+        SymbolicSet::Finite(elements) => finite_set_latex(elements.iter().map(latex)),
+        SymbolicSet::Interval {
+            lower,
+            upper,
+            left_open,
+            right_open,
+        } => interval_latex(
+            lower.as_ref().map(latex),
+            upper.as_ref().map(latex),
+            *left_open,
+            *right_open,
+        ),
+        SymbolicSet::ImageSet {
+            param,
+            expr,
+            domain,
+        } => {
+            let expression = latex(expr);
+            let parameter = symbol_latex(param.name());
+            let domain = domain_latex(*domain);
+            format!(r"\left\{{{expression}\mid {parameter}\in {domain}\right\}}")
+        }
+        SymbolicSet::Domain(domain) => domain_latex(*domain).to_owned(),
+        SymbolicSet::Union(sets) | SymbolicSet::Intersection(sets) => {
+            let operator = if matches!(set, SymbolicSet::Union(_)) {
+                r" \cup "
+            } else {
+                r" \cap "
+            };
+            sets.iter()
+                .map(set_operand_latex)
+                .collect::<Vec<_>>()
+                .join(operator)
+        }
+        SymbolicSet::Complement { universe, excluded } => {
+            format!(
+                r"{} \setminus {}",
+                set_operand_latex(universe),
+                set_operand_latex(excluded)
+            )
+        }
+    }
+}
+
+fn set_operand_latex(set: &SymbolicSet) -> String {
+    let body = symbolic_set_latex(set);
+    match set {
+        SymbolicSet::Union(_) | SymbolicSet::Intersection(_) | SymbolicSet::Complement { .. } => {
+            format!(r"\left({body}\right)")
+        }
+        SymbolicSet::Empty
+        | SymbolicSet::Finite(_)
+        | SymbolicSet::Interval { .. }
+        | SymbolicSet::ImageSet { .. }
+        | SymbolicSet::Domain(_) => body,
+    }
+}
+
+fn rational_set_latex(set: &RationalInequalitySolution) -> String {
+    let mut parts = set
+        .intervals
+        .iter()
+        .map(|interval| {
+            interval_latex(
+                interval.lower.as_ref().map(real_algebraic_latex),
+                interval.upper.as_ref().map(real_algebraic_latex),
+                true,
+                true,
+            )
+        })
+        .collect::<Vec<_>>();
+    if !set.points.is_empty() {
+        parts.push(finite_set_latex(
+            set.points.iter().map(real_algebraic_latex),
+        ));
+    }
+    if parts.is_empty() {
+        r"\varnothing".to_owned()
+    } else {
+        parts.join(r" \cup ")
+    }
+}
+
+fn finite_set_latex(values: impl Iterator<Item = String>) -> String {
+    let values = values.collect::<Vec<_>>().join(", ");
+    format!(r"\left\{{{values}\right\}}")
+}
+
+fn interval_latex(
+    lower: Option<String>,
+    upper: Option<String>,
+    left_open: bool,
+    right_open: bool,
+) -> String {
+    let left = if lower.is_none() || left_open {
+        "("
+    } else {
+        "["
+    };
+    let right = if upper.is_none() || right_open {
+        ")"
+    } else {
+        "]"
+    };
+    let lower = lower.as_deref().unwrap_or(r"-\infty");
+    let upper = upper.as_deref().unwrap_or(r"\infty");
+    format!(r"\left{left}{lower}, {upper}\right{right}")
+}
+
+fn domain_latex(domain: SetDomain) -> &'static str {
+    match domain {
+        SetDomain::Reals => r"\mathbb{R}",
+        SetDomain::Integers => r"\mathbb{Z}",
+    }
+}
+
+fn contains_algebraic(
+    set: &RationalInequalitySolution,
+    value: &RealAlgebraic,
+) -> PyResult<Option<bool>> {
+    for point in &set.points {
+        if point.compare(value).map_err(symrs_error)? == Ordering::Equal {
+            return Ok(Some(true));
+        }
+    }
+    for interval in &set.intervals {
+        if let Some(lower) = &interval.lower
+            && value.compare(lower).map_err(symrs_error)? != Ordering::Greater
+        {
+            continue;
+        }
+        if let Some(upper) = &interval.upper
+            && value.compare(upper).map_err(symrs_error)? != Ordering::Less
+        {
+            continue;
+        }
+        return Ok(Some(true));
+    }
+    Ok(Some(false))
+}
+
+fn encode_rational_set<'py>(
+    py: Python<'py>,
+    set: &RationalInequalitySolution,
+) -> PyResult<Bound<'py, PyDict>> {
+    let root = |value: &RealAlgebraic| RealRoot {
+        value: value.clone(),
+        multiplicity: None,
+    };
+    let mut parts = Vec::new();
+    for interval in &set.intervals {
+        let result = PyDict::new(py);
+        result.set_item("kind", "interval")?;
+        result.set_item("lower", interval.lower.as_ref().map(root))?;
+        result.set_item("upper", interval.upper.as_ref().map(root))?;
+        result.set_item("left_open", true)?;
+        result.set_item("right_open", true)?;
+        parts.push(result);
+    }
+    if !set.points.is_empty() {
+        let points: Vec<_> = set.points.iter().map(root).collect();
+        let result = PyDict::new(py);
+        result.set_item("kind", "finite")?;
+        result.set_item("elements", points)?;
+        parts.push(result);
+    }
+    match parts.len() {
+        0 => encode_set(py, &SymbolicSet::Empty),
+        1 => Ok(parts.pop().expect("one set component")),
+        _ => {
+            let result = PyDict::new(py);
+            result.set_item("kind", "union")?;
+            result.set_item("sets", parts)?;
+            Ok(result)
+        }
+    }
+}
+
+fn encode_set<'py>(py: Python<'py>, set: &SymbolicSet) -> PyResult<Bound<'py, PyDict>> {
+    let result = PyDict::new(py);
+    let kind = match set {
+        SymbolicSet::Empty => "empty",
+        SymbolicSet::Finite(elements) => {
+            let elements: Vec<_> = elements.iter().cloned().map(PyExpr::from_expr).collect();
+            result.set_item("elements", elements)?;
+            "finite"
+        }
+        SymbolicSet::Interval {
+            lower,
+            upper,
+            left_open,
+            right_open,
+        } => {
+            result.set_item("lower", lower.clone().map(PyExpr::from_expr))?;
+            result.set_item("upper", upper.clone().map(PyExpr::from_expr))?;
+            result.set_item("left_open", left_open)?;
+            result.set_item("right_open", right_open)?;
+            "interval"
+        }
+        SymbolicSet::ImageSet {
+            param,
+            expr,
+            domain,
+        } => {
+            result.set_item("param", PyExpr::from_expr(Expr::symbol(param.name())))?;
+            result.set_item("expr", PyExpr::from_expr(expr.clone()))?;
+            result.set_item("domain", domain_name(*domain))?;
+            "image"
+        }
+        SymbolicSet::Domain(domain) => {
+            result.set_item("domain", domain_name(*domain))?;
+            "domain"
+        }
+        SymbolicSet::Union(sets) | SymbolicSet::Intersection(sets) => {
+            let parts = sets
+                .iter()
+                .map(|set| encode_set(py, set))
+                .collect::<PyResult<Vec<_>>>()?;
+            result.set_item("sets", parts)?;
+            if matches!(set, SymbolicSet::Union(_)) {
+                "union"
+            } else {
+                "intersection"
+            }
+        }
+        SymbolicSet::Complement { universe, excluded } => {
+            result.set_item("universe", encode_set(py, universe)?)?;
+            result.set_item("excluded", encode_set(py, excluded)?)?;
+            "complement"
+        }
+    };
+    result.set_item("kind", kind)?;
+    Ok(result)
+}
+
+fn domain_name(domain: SetDomain) -> &'static str {
+    match domain {
+        SetDomain::Reals => "reals",
+        SetDomain::Integers => "integers",
+    }
+}

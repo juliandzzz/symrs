@@ -1,0 +1,25 @@
+[package]
+name = "symrs-integrate"
+version = "0.1.0"
+edition = "2024"
+description = "Compile-time rule tables for elementary and special-function integration"
+license = "MIT"
+autobenches = false
+
+[[bench]]
+harness = false
+name = "throughput"
+test = false
+
+[[bench]]
+harness = false
+name = "rubi_dispatch"
+test = false
+
+[dependencies]
+num-rational = "0.4"
+num-traits = "0.2"
+rayon = "1"
+symrs = { path = "../symrs" }
+symrs-core = { path = "../core" }
+thiserror = "2"

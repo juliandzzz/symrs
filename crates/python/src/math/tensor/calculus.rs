@@ -1,0 +1,364 @@
+//! Covariant derivatives, exact connections, and scalar integration by parts.
+
+use pyo3::prelude::*;
+use symrs_tensor::{
+    CovariantConnection, CovariantDerivative, CovariantExpr, CovariantFactor, CovariantTerm,
+    TensorMetric,
+};
+
+use crate::coerce as exact;
+use crate::core::latex::inline_math;
+use crate::display::html;
+use crate::support::symrs_error;
+
+use super::{
+    PyGrading, PyIndex, PyTensorFactor, PyTensorHead, PyTensorProduct, PyTensorSum,
+    extract_grading, factor_latex, indexed_latex, sum_latex,
+};
+
+pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add_class::<PyCovariantDerivative>()?;
+    module.add_class::<PyCovariantFactor>()?;
+    module.add_class::<PyCovariantTerm>()?;
+    module.add_class::<PyCovariantExpr>()?;
+    module.add_class::<PyCovariantConnection>()
+}
+
+fn derivative_latex(derivative: &CovariantDerivative) -> String {
+    indexed_latex(r"\nabla", std::slice::from_ref(derivative.index()))
+}
+
+fn covariant_factor_latex(factor: &CovariantFactor) -> String {
+    let mut body = factor
+        .derivatives()
+        .map(|derivative| derivative_latex(&derivative))
+        .collect::<Vec<_>>();
+    body.push(factor_latex(&factor.tensor()));
+    body.join(r"\,")
+}
+
+fn covariant_term_latex(term: &CovariantTerm) -> String {
+    term.factors()
+        .map(|factor| covariant_factor_latex(&factor))
+        .collect::<Vec<_>>()
+        .join(r"\,")
+}
+
+/// An indexed covariant derivative with explicit parity.
+#[pyclass(
+    frozen,
+    eq,
+    from_py_object,
+    name = "CovariantDerivative",
+    module = "symrs.tensor"
+)]
+#[derive(Clone, PartialEq, Eq)]
+struct PyCovariantDerivative(CovariantDerivative);
+
+#[pymethods]
+impl PyCovariantDerivative {
+    fn _repr_latex_(&self) -> String {
+        inline_math(&derivative_latex(&self.0))
+    }
+
+    #[new]
+    #[pyo3(signature = (index, *, grading=None))]
+    fn new(index: PyIndex, grading: Option<&Bound<'_, PyAny>>) -> PyResult<Self> {
+        let derivative = CovariantDerivative::new(index.0);
+        let derivative = match grading {
+            Some(value) => derivative.with_grading(extract_grading(value)?),
+            None => derivative,
+        };
+        Ok(Self(derivative))
+    }
+
+    /// The index occurrence of this derivative.
+    #[getter]
+    fn index(&self) -> PyIndex {
+        PyIndex(self.0.index().clone())
+    }
+
+    /// The parity used in the graded Leibniz rule.
+    #[getter]
+    fn grading(&self) -> PyGrading {
+        self.0.grading().into()
+    }
+}
+
+/// An indexed tensor occurrence with an ordered derivative prefix.
+#[pyclass(
+    frozen,
+    eq,
+    from_py_object,
+    name = "CovariantFactor",
+    module = "symrs.tensor"
+)]
+#[derive(Clone, PartialEq, Eq)]
+struct PyCovariantFactor(CovariantFactor);
+
+#[pymethods]
+impl PyCovariantFactor {
+    fn _repr_latex_(&self) -> String {
+        inline_math(&covariant_factor_latex(&self.0))
+    }
+
+    #[new]
+    #[pyo3(signature = (tensor, derivatives=None))]
+    fn new(tensor: &PyTensorFactor, derivatives: Option<Vec<PyCovariantDerivative>>) -> Self {
+        Self(CovariantFactor::new(
+            tensor.0.clone(),
+            derivatives
+                .unwrap_or_default()
+                .into_iter()
+                .map(|derivative| derivative.0)
+                .collect(),
+        ))
+    }
+
+    /// The undifferentiated tensor occurrence.
+    #[getter]
+    fn tensor(&self) -> PyTensorFactor {
+        PyTensorFactor(self.0.tensor())
+    }
+
+    /// The derivatives in outermost-first order.
+    #[getter]
+    fn derivatives(&self) -> Vec<PyCovariantDerivative> {
+        self.0.derivatives().map(PyCovariantDerivative).collect()
+    }
+
+    /// The combined parity of the tensor and its derivative prefix.
+    #[getter]
+    fn grading(&self) -> PyGrading {
+        self.0.grading().into()
+    }
+}
+
+/// A product of possibly differentiated factors with Einstein contractions.
+#[pyclass(
+    frozen,
+    eq,
+    from_py_object,
+    name = "CovariantTerm",
+    module = "symrs.tensor"
+)]
+#[derive(Clone, PartialEq, Eq)]
+struct PyCovariantTerm(CovariantTerm);
+
+#[pymethods]
+impl PyCovariantTerm {
+    fn _repr_latex_(&self) -> String {
+        let body = covariant_term_latex(&self.0);
+        inline_math(if body.is_empty() { "1" } else { &body })
+    }
+
+    #[new]
+    fn new(py: Python<'_>, factors: Vec<PyCovariantFactor>) -> PyResult<Self> {
+        py.detach(|| CovariantTerm::new(factors.into_iter().map(|factor| factor.0).collect()))
+            .map(Self)
+            .map_err(symrs_error)
+    }
+
+    /// Lift an undifferentiated tensor product into a covariant term.
+    #[staticmethod]
+    fn from_tensor_product(product: &PyTensorProduct) -> Self {
+        Self(CovariantTerm::from(product.0.clone()))
+    }
+
+    /// The factors in their current product order.
+    #[getter]
+    fn factors(&self) -> Vec<PyCovariantFactor> {
+        self.0.factors().map(PyCovariantFactor).collect()
+    }
+
+    /// The free tensor and derivative indices in name order.
+    #[getter]
+    fn free_indices(&self) -> Vec<PyIndex> {
+        self.0.free_indices().into_iter().map(PyIndex).collect()
+    }
+}
+
+/// An exact rational combination of covariant terms with a common free signature.
+#[pyclass(frozen, eq, name = "CovariantExpr", module = "symrs.tensor")]
+#[derive(PartialEq, Eq)]
+struct PyCovariantExpr(CovariantExpr);
+
+#[pymethods]
+impl PyCovariantExpr {
+    fn _repr_latex_(&self) -> String {
+        inline_math(&sum_latex(self.0.terms().map(|(coefficient, term)| {
+            (coefficient, covariant_term_latex(&term))
+        })))
+    }
+
+    #[new]
+    fn new(py: Python<'_>, terms: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let terms = exact::items(terms)?
+            .map(|term| {
+                let (value, term): (Bound<'_, PyAny>, PyCovariantTerm) = term?.extract()?;
+                Ok((exact::rational(&value)?, term.0))
+            })
+            .collect::<PyResult<Vec<_>>>()?;
+        py.detach(|| CovariantExpr::new(terms))
+            .map(Self)
+            .map_err(symrs_error)
+    }
+
+    /// Lift an ordinary tensor sum into the covariant representation.
+    #[staticmethod]
+    fn from_tensor_sum(sum: &PyTensorSum) -> Self {
+        Self(CovariantExpr::from(sum.0.clone()))
+    }
+
+    /// Terms as (fractions.Fraction, CovariantTerm) pairs.
+    #[getter]
+    fn terms(&self, py: Python<'_>) -> PyResult<Vec<(Py<PyAny>, PyCovariantTerm)>> {
+        self.0
+            .terms()
+            .map(|(value, term)| Ok((exact::fraction(py, value)?, PyCovariantTerm(term))))
+            .collect()
+    }
+
+    /// The common free index signature, also retained on zero expressions.
+    #[getter]
+    fn free_indices(&self) -> Vec<PyIndex> {
+        self.0.free_indices().iter().cloned().map(PyIndex).collect()
+    }
+
+    /// Test whether there are no nonzero terms.
+    fn is_zero(&self) -> bool {
+        self.0.is_zero()
+    }
+
+    /// Apply the graded Leibniz rule without commuting derivative slots.
+    fn differentiate(&self, py: Python<'_>, derivative: &PyCovariantDerivative) -> PyResult<Self> {
+        let derivative = derivative.0.clone();
+        py.detach(|| self.0.differentiate(derivative))
+            .map(Self)
+            .map_err(symrs_error)
+    }
+
+    /// Apply tensor slot identities and Koszul signs without commuting derivative slots.
+    fn canonicalize(&self, py: Python<'_>) -> PyResult<Self> {
+        py.detach(|| self.0.canonicalize())
+            .map(Self)
+            .map_err(symrs_error)
+    }
+}
+
+/// A metric-compatible connection with curvature and optional torsion.
+#[pyclass(frozen, eq, name = "CovariantConnection", module = "symrs.tensor")]
+#[derive(Clone, PartialEq, Eq)]
+struct PyCovariantConnection(CovariantConnection);
+
+#[pymethods]
+impl PyCovariantConnection {
+    fn _repr_html_(&self) -> String {
+        let torsion = self.0.torsion();
+        html::card(
+            "Covariant connection",
+            if torsion.is_some() {
+                "With torsion"
+            } else {
+                "Torsion-free"
+            },
+            &[
+                ("Metric", self.metric()),
+                ("Curvature", self.0.curvature().name().to_owned()),
+                (
+                    "Torsion",
+                    torsion.map_or_else(|| "None".to_owned(), |head| head.name().to_owned()),
+                ),
+            ],
+        )
+    }
+
+    /// Declare the torsion-free Levi-Civita connection.
+    #[staticmethod]
+    #[pyo3(signature = (metric, curvature))]
+    fn torsion_free(metric: String, curvature: String) -> Self {
+        Self(CovariantConnection::torsion_free(
+            TensorMetric::new(metric),
+            curvature,
+        ))
+    }
+
+    /// Declare a metric-compatible connection with torsion T^e_ab.
+    #[staticmethod]
+    #[pyo3(signature = (metric, curvature, torsion))]
+    fn torsionful(metric: String, curvature: String, torsion: String) -> Self {
+        Self(CovariantConnection::torsionful(
+            TensorMetric::new(metric),
+            curvature,
+            torsion,
+        ))
+    }
+
+    /// The metric name used for raising derivative and curvature slots.
+    #[getter]
+    fn metric(&self) -> String {
+        self.0.metric().covariant("a", "b").head().name().to_owned()
+    }
+
+    /// The all-lowered curvature head R_abcd.
+    #[getter]
+    fn curvature(&self) -> PyTensorHead {
+        PyTensorHead(self.0.curvature().clone())
+    }
+
+    /// The torsion head T^e_ab, if this connection has torsion.
+    #[getter]
+    fn torsion(&self) -> Option<PyTensorHead> {
+        self.0.torsion().cloned().map(PyTensorHead)
+    }
+
+    /// Expand [∇_a, ∇_b] on an expression in curvature and torsion.
+    #[pyo3(signature = (a, b, expression))]
+    fn commutator(
+        &self,
+        py: Python<'_>,
+        a: PyIndex,
+        b: PyIndex,
+        expression: &PyCovariantExpr,
+    ) -> PyResult<PyCovariantExpr> {
+        py.detach(|| self.0.commutator(a.0, b.0, &expression.0))
+            .map(PyCovariantExpr)
+            .map_err(symrs_error)
+    }
+
+    /// Canonicalize ordered derivatives by adjacent even Ricci commutations.
+    fn sort_derivatives(
+        &self,
+        py: Python<'_>,
+        expression: &PyCovariantExpr,
+    ) -> PyResult<PyCovariantExpr> {
+        py.detach(|| self.0.sort_derivatives(&expression.0))
+            .map(PyCovariantExpr)
+            .map_err(symrs_error)
+    }
+
+    /// Integrate the outer derivative off one selected factor of a scalar expression.
+    #[pyo3(signature = (expression, term, factor))]
+    fn integrate_by_parts(
+        &self,
+        py: Python<'_>,
+        expression: &PyCovariantExpr,
+        term: usize,
+        factor: usize,
+    ) -> PyResult<PyCovariantExpr> {
+        py.detach(|| self.0.integrate_by_parts(&expression.0, term, factor))
+            .map(PyCovariantExpr)
+            .map_err(symrs_error)
+    }
+
+    /// Reduce a scalar expression modulo IBP, even derivative commutators, and tensor identities.
+    fn normalize_ibp(
+        &self,
+        py: Python<'_>,
+        expression: &PyCovariantExpr,
+    ) -> PyResult<PyCovariantExpr> {
+        py.detach(|| self.0.normalize_ibp(&expression.0))
+            .map(PyCovariantExpr)
+            .map_err(symrs_error)
+    }
+}

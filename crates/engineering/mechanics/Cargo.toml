@@ -1,0 +1,13 @@
+[package]
+name = "symrs-mechanics"
+version = "0.1.0"
+edition = "2024"
+description = "Symbolic multibody robotics kinematics/dynamics and DAE Pantelides/BLT index reduction"
+license = "MIT"
+autobenches = false
+
+[dependencies]
+num-rational = "0.4"
+num-traits = "0.2"
+symrs = { path = "../../symrs" }
+thiserror = "2"

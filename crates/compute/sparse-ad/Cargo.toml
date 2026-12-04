@@ -1,0 +1,17 @@
+[package]
+name = "symrs-sparse-ad"
+version = "0.1.0"
+edition = "2024"
+description = "Graph-colored sparse Jacobian/Hessian AD, symbolic KKT construction, and C99/Rust kernel emission"
+license = "MIT"
+autobenches = false
+
+[dependencies]
+num-traits = "0.2"
+symrs = { path = "../../symrs" }
+symrs-core = { path = "../../core" }
+thiserror = "2"
+
+[dev-dependencies]
+num-bigint = "0.4"
+num-rational = "0.4"

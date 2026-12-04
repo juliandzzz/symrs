@@ -1,0 +1,16 @@
+[package]
+name = "symrs-continuum"
+version = "0.1.0"
+edition = "2024"
+description = "Continuum physics: fluids & MHD (Grad-Shafranov, Vlasov-Maxwell plasma dispersion), nonlinear integrable PDEs (Lax pairs, Backlund/Darboux, Painleve, bi-Hamiltonian), and anisotropic crystal elasticity"
+license = "MIT"
+autobenches = false
+
+[dependencies]
+num-bigint = "0.4"
+num-rational = "0.4"
+num-traits = "0.2"
+symrs = { path = "../../symrs" }
+symrs-algebra = { path = "../../algebra" }
+symrs-core = { path = "../../core" }
+thiserror = "2"

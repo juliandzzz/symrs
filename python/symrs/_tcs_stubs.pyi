@@ -1,0 +1,1994 @@
+"""Type contracts for the five native theoretical computer science domains."""
+
+from collections.abc import Iterable, Mapping, Sequence
+from fractions import Fraction
+from typing import ClassVar, Literal, NoReturn, Protocol
+
+from ._domain_stubs import _Scalar
+from ._symrs import Expr, Matrix, Polynomial
+
+_Variable = Expr | str
+
+class TcsLimits:
+    """Budgets for exact enumeration, dense matrices, and search.
+
+    Parameters
+    ----------
+    max_states : int or None, optional
+        Maximum explicit states, search nodes, or basis elements (default 65536).
+    max_matrix_entries : int or None, optional
+        Maximum scalar entries in a dense matrix or tableau (default 262144).
+    max_work : int or None, optional
+        Maximum operation-specific work units (default 16777216).
+    """
+
+    def __init__(
+        self,
+        *,
+        max_states: int | None = None,
+        max_matrix_entries: int | None = None,
+        max_work: int | None = None,
+    ) -> None: ...
+    @property
+    def max_states(self, /) -> int:
+        """Maximum explicit states, search nodes, or basis elements."""
+    @property
+    def max_matrix_entries(self, /) -> int:
+        """Maximum scalar entries in a dense matrix or tableau."""
+    @property
+    def max_work(self, /) -> int:
+        """Maximum operation-specific work units."""
+
+class _TcsModule(Protocol):
+    """The extension-owned theoretical computer science namespaces."""
+
+    TcsLimits: type[TcsLimits]
+    algebraic_complexity: type[_TcsAlgebraicComplexity]
+    algorithms: type[_TcsAlgorithms]
+    boolean: type[_TcsBoolean]
+    proof_complexity: type[_TcsProofComplexity]
+    spectral_graph: type[_TcsSpectralGraph]
+
+class _TcsBoolean:
+    """Exact Fourier analysis, query measures, and approximation on Boolean cubes."""
+
+    class BooleanFunction:
+        """A truth table in increasing point-mask order."""
+
+        def __init__(self, values: Sequence[bool], *, limits: TcsLimits | None = None) -> None:
+            """Construct a Boolean truth table.
+
+            Parameters
+            ----------
+            values : sequence of bool
+                Truth values in numeric mask order, with coordinate zero in the low bit.
+                The length must be a positive power of two.
+            limits : TcsLimits or None, optional
+                Enumeration budget.
+            """
+        @staticmethod
+        def conjunction(
+            variables: int, *, limits: TcsLimits | None = None
+        ) -> _TcsBoolean.BooleanFunction:
+            """Construct the conjunction of all coordinates."""
+        @staticmethod
+        def disjunction(
+            variables: int, *, limits: TcsLimits | None = None
+        ) -> _TcsBoolean.BooleanFunction:
+            """Construct the disjunction of all coordinates."""
+        @staticmethod
+        def parity(
+            variables: int, *, limits: TcsLimits | None = None
+        ) -> _TcsBoolean.BooleanFunction:
+            """Construct odd parity."""
+        @staticmethod
+        def majority(
+            variables: int, *, limits: TcsLimits | None = None
+        ) -> _TcsBoolean.BooleanFunction:
+            """Construct strict majority (ties are false)."""
+        @staticmethod
+        def threshold(
+            variables: int, minimum_ones: int, *, limits: TcsLimits | None = None
+        ) -> _TcsBoolean.BooleanFunction:
+            """Construct a Hamming-weight threshold function."""
+        @staticmethod
+        def tribes(
+            tribes: int, width: int, *, limits: TcsLimits | None = None
+        ) -> _TcsBoolean.BooleanFunction:
+            """Construct an OR of conjunctions on consecutive disjoint blocks."""
+        @staticmethod
+        def address(
+            address_bits: int, *, limits: TcsLimits | None = None
+        ) -> _TcsBoolean.BooleanFunction:
+            """Use the low address bits to select one of the following data bits."""
+        @property
+        def variables(self, /) -> int:
+            """Number of cube coordinates."""
+        @property
+        def values(self, /) -> list[bool]:
+            """Truth values in numeric point-mask order."""
+        def sign_values(
+            self, *, limits: TcsLimits | None = None
+        ) -> _TcsBoolean.RationalCubeFunction:
+            """Return the exact sign table, with false mapped to +1 and true to -1."""
+        def fourier(self, *, limits: TcsLimits | None = None) -> _TcsBoolean.WalshSpectrum:
+            """Compute the normalized Walsh transform of the sign table."""
+        def sensitivity(self, *, limits: TcsLimits | None = None) -> _TcsBoolean.Sensitivity:
+            """Compute the maximum number of sensitive coordinates, overall and by output."""
+        def block_sensitivity_at(self, input: int, *, limits: TcsLimits | None = None) -> int:
+            """Find the maximum number of disjoint sensitive blocks at a point."""
+        def block_sensitivity(self, *, limits: TcsLimits | None = None) -> int:
+            """Find the maximum block sensitivity over the cube."""
+        def certificate_at(
+            self, input: int, *, limits: TcsLimits | None = None
+        ) -> _TcsBoolean.Certificate:
+            """Find a smallest certificate fixing the value at the given point."""
+        def certificate_complexity(
+            self, *, limits: TcsLimits | None = None
+        ) -> _TcsBoolean.Certificate:
+            """Find a minimum certificate at a point of maximum certificate complexity."""
+        def verify_certificate(
+            self, input: int, fixed_mask: int, *, limits: TcsLimits | None = None
+        ) -> bool:
+            """Check that fixing these coordinates determines the output."""
+        def verify_dual_polynomial(
+            self,
+            degree: int,
+            epsilon: _Scalar,
+            witness: Iterable[_Scalar],
+            *,
+            limits: TcsLimits | None = None,
+        ) -> bool:
+            """Check a dual degree lower bound for the sign encoding, not the 0/1 encoding."""
+
+    class RationalCubeFunction:
+        """An exact rational table in increasing point-mask order."""
+
+        def __init__(self, values: Iterable[_Scalar], *, limits: TcsLimits | None = None) -> None:
+            """Construct a table of positive power-of-two length."""
+        @property
+        def variables(self, /) -> int:
+            """Number of cube coordinates."""
+        @property
+        def values(self, /) -> list[Fraction]:
+            """Rational values in numeric point-mask order."""
+        def mean_square(self) -> Fraction:
+            """Return the uniform mean of the squared values."""
+        def variance(self) -> Fraction:
+            """Return the uniform variance."""
+        def fourier(self, *, limits: TcsLimits | None = None) -> _TcsBoolean.WalshSpectrum:
+            """Compute the normalized Walsh transform without changing value encoding."""
+        def verify_dual_polynomial(
+            self,
+            degree: int,
+            epsilon: _Scalar,
+            witness: Iterable[_Scalar],
+            *,
+            limits: TcsLimits | None = None,
+        ) -> bool:
+            """Check a unit-L1 dual degree lower bound with zero low-degree moments."""
+
+    class WalshSpectrum:
+        """Normalized Walsh coefficients and their exact invariants."""
+
+        def __new__(cls, _unconstructible: NoReturn, /) -> _TcsBoolean.WalshSpectrum: ...
+        @property
+        def coefficients(self, /) -> list[Fraction]:
+            """Coefficients in numeric subset order, including zeros."""
+        def inverse(self, *, limits: TcsLimits | None = None) -> _TcsBoolean.RationalCubeFunction:
+            """Invert the normalized Walsh transform."""
+        def parseval_sum(self) -> Fraction:
+            """Return the squared spectral mass."""
+        def verify_parseval(self, function: _TcsBoolean.RationalCubeFunction) -> bool:
+            """Compare the squared spectral mass with the table mean square."""
+        def variance(self) -> Fraction:
+            """Return the squared spectral mass outside the constant mode."""
+        def degree(self) -> int:
+            """Return the largest subset size with a nonzero coefficient."""
+        def sparsity(self) -> int:
+            """Count the nonzero Walsh coefficients."""
+        def l1_norm(self) -> Fraction:
+            """Return the sum of absolute Fourier coefficients."""
+        def influence(self, variable: int) -> Fraction:
+            """Return the squared mass of modes containing the requested coordinate."""
+        def total_influence(self) -> Fraction:
+            """Sum the coordinate influences."""
+        def noise_operator(
+            self, correlation: _Scalar, *, limits: TcsLimits | None = None
+        ) -> _TcsBoolean.RationalCubeFunction:
+            """Apply the noise operator at an exact correlation in [-1, 1]."""
+        def noise_stability(self, correlation: _Scalar) -> Fraction:
+            """Evaluate the noise stability at an exact correlation in [-1, 1]."""
+        def noise_stability_expr(self, correlation: _Variable) -> Expr:
+            """Return the noise-stability polynomial in the given symbol."""
+        def stability_coefficients(self) -> list[Fraction]:
+            """Return the stability polynomial coefficients in ascending degree order."""
+
+    class Sensitivity:
+        """Maximum coordinate sensitivity, split by truth value."""
+
+        def __new__(cls, _unconstructible: NoReturn, /) -> _TcsBoolean.Sensitivity: ...
+        @property
+        def zero(self, /) -> int:
+            """Maximum sensitivity at false inputs."""
+        @property
+        def one(self, /) -> int:
+            """Maximum sensitivity at true inputs."""
+        @property
+        def overall(self, /) -> int:
+            """Maximum sensitivity over the cube."""
+
+    class Certificate:
+        """A set of fixed coordinates certifying the value at one input."""
+
+        def __new__(cls, _unconstructible: NoReturn, /) -> _TcsBoolean.Certificate: ...
+        @property
+        def input(self, /) -> int:
+            """Certified point mask."""
+        @property
+        def fixed_mask(self, /) -> int:
+            """Mask selecting the fixed coordinates of the input."""
+        @property
+        def size(self, /) -> int:
+            """Number of fixed coordinates."""
+
+    class SymmetricFunction:
+        """A symmetric Boolean function specified by values on Hamming-weight layers."""
+
+        def __init__(
+            self, weight_values: Sequence[bool], *, limits: TcsLimits | None = None
+        ) -> None:
+            """Construct from Boolean values on consecutive weights starting at zero."""
+        @staticmethod
+        def from_truth_table(
+            table: _TcsBoolean.BooleanFunction, *, limits: TcsLimits | None = None
+        ) -> _TcsBoolean.SymmetricFunction:
+            """Build the layer table after checking symmetry."""
+        @property
+        def variables(self, /) -> int:
+            """Number of cube coordinates."""
+        @property
+        def weight_values(self, /) -> list[bool]:
+            """Values in increasing Hamming-weight order."""
+        def approximate_degree(
+            self, epsilon: _Scalar, *, limits: TcsLimits | None = None
+        ) -> _TcsBoolean.SymmetricApproximation:
+            """Find the least uniform approximation degree of the 0/1 table.
+
+            Parameters
+            ----------
+            epsilon : exact rational
+                Maximum absolute error at each integer Hamming weight.
+            limits : TcsLimits or None, optional
+                State, matrix, and arithmetic work budgets.
+
+            Returns
+            -------
+            SymmetricApproximation
+                A polynomial upper bound and, for positive degree, a signed-layer lower bound.
+            """
+        def verify_approximant(
+            self,
+            polynomial: _TcsBoolean.WeightPolynomial,
+            epsilon: _Scalar,
+            *,
+            limits: TcsLimits | None = None,
+        ) -> bool:
+            """Check the uniform error bound at all integer weights."""
+        def verify_dual_polynomial(
+            self,
+            degree: int,
+            epsilon: _Scalar,
+            witness: Iterable[_Scalar],
+            *,
+            limits: TcsLimits | None = None,
+        ) -> bool:
+            """Check a signed mass on each Hamming layer as a dual lower bound."""
+
+    class WeightPolynomial:
+        """A univariate polynomial in the binomial basis C(weight, k)."""
+
+        def __init__(
+            self, binomial_coefficients: Iterable[_Scalar], *, limits: TcsLimits | None = None
+        ) -> None:
+            """Construct from coefficients in ascending binomial index order."""
+        @property
+        def binomial_coefficients(self, /) -> list[Fraction]:
+            """Coefficients in ascending binomial index order."""
+        @property
+        def degree(self, /) -> int:
+            """Degree of the weight polynomial."""
+        def evaluate(self, weight: int) -> Fraction:
+            """Evaluate at a nonnegative integer weight."""
+
+    class SymmetricApproximation:
+        """Matching upper and lower certificates for symmetric approximate degree."""
+
+        def __new__(cls, _unconstructible: NoReturn, /) -> _TcsBoolean.SymmetricApproximation: ...
+        @property
+        def degree(self, /) -> int:
+            """Certified least approximation degree."""
+        @property
+        def polynomial(self, /) -> _TcsBoolean.WeightPolynomial:
+            """Polynomial meeting the requested uniform error."""
+        @property
+        def lower_degree_witness(self, /) -> list[Fraction] | None:
+            """Signed layer masses excluding lower degrees, or None at degree zero."""
+
+    class WalshApproximation:
+        """Matching upper and lower certificates for full-cube minimax error."""
+
+        def __init__(
+            self, coefficients: Iterable[_Scalar], dual_mass: Iterable[_Scalar], error: _Scalar
+        ) -> None:
+            """Store a claimed matching pair of minimax witnesses for verification."""
+        @property
+        def coefficients(self, /) -> list[Fraction]:
+            """Approximant coefficients in increasing subset-mask order within the degree bound."""
+        @property
+        def dual_mass(self, /) -> list[Fraction]:
+            """Signed dual masses in numeric point-mask order."""
+        @property
+        def error(self, /) -> Fraction:
+            """Exact optimal uniform approximation error."""
+        def verify(
+            self,
+            function: _TcsBoolean.RationalCubeFunction,
+            degree: int,
+            *,
+            limits: TcsLimits | None = None,
+        ) -> bool:
+            """Verify both certificates directly against the table, without solving an LP."""
+
+    @staticmethod
+    def symmetrize(
+        function: _TcsBoolean.RationalCubeFunction, *, limits: TcsLimits | None = None
+    ) -> _TcsBoolean.WeightPolynomial:
+        """Average a rational table on each Hamming layer."""
+    @staticmethod
+    def symmetrize_polynomial(
+        polynomial: Polynomial, variables: int, *, limits: TcsLimits | None = None
+    ) -> _TcsBoolean.WeightPolynomial:
+        """Average a polynomial on Boolean Hamming layers without enumerating the cube."""
+    @staticmethod
+    def minimax_walsh_approximation(
+        function: _TcsBoolean.RationalCubeFunction, degree: int, *, limits: TcsLimits | None = None
+    ) -> _TcsBoolean.WalshApproximation:
+        """Find matching exact minimax upper and lower witnesses on a rational cube."""
+
+_PolynomialInput = Polynomial | Expr | str
+
+class _TcsAlgebraicComplexity:
+    """Exact Jacobian, partial-derivative, Waring-rank, and bilinear-algorithm tools."""
+
+    class JacobianRankCertificate:
+        """A full-rank Jacobian minor of maximal size.
+
+        Parameters
+        ----------
+        polynomial_indices : Sequence[int]
+            Indices into the polynomial list, in minor row order.
+        variables : Sequence[Expr | str]
+            Symbols with respect to which the minor columns are differentiated.
+        """
+
+        def __init__(
+            self,
+            /,
+            polynomial_indices: Sequence[int],
+            variables: Sequence[Expr | str],
+        ) -> None: ...
+        @property
+        def polynomial_indices(self) -> list[int]:
+            """Indices into the polynomial list, in minor row order."""
+        @property
+        def variables(self) -> list[str]:
+            """Names of the symbols differentiated in the minor columns."""
+        @property
+        def rank(self) -> int:
+            """Claimed transcendence degree of the input polynomials over Q."""
+        def verify(
+            self,
+            /,
+            polynomials: Sequence[_PolynomialInput],
+            *,
+            limits: TcsLimits | None = None,
+        ) -> bool:
+            """Check the indicated minor and the full Jacobian rank bound.
+
+            Parameters
+            ----------
+            polynomials : Sequence[Polynomial | Expr | str]
+                Polynomials over Q whose Jacobian rank is being certified.
+            limits : TcsLimits, optional
+                Budget for exact matrix elimination and polynomial arithmetic.
+
+            Returns
+            -------
+            bool
+                ``True`` when the certificate has the claimed maximal rank.
+            """
+
+    class PartialDerivativeMatrix:
+        """The Nisan-Wigderson matrix of ordinary or shifted partial derivatives.
+
+        Rows are ``x^beta * (partial^alpha f)`` with ``|alpha|`` equal to the
+        requested order and ``|beta|`` bounded by the shift degree. The coefficient
+        matrix contains only rational constants.
+        """
+
+        def __new__(
+            cls, _unconstructible: NoReturn, /
+        ) -> _TcsAlgebraicComplexity.PartialDerivativeMatrix: ...
+        @property
+        def variables(self) -> list[str]:
+            """Variable order shared by all exponent vectors."""
+        @property
+        def derivatives(self) -> list[list[int]]:
+            """Derivative multi-indices, in lexicographic order."""
+        @property
+        def shifts(self) -> list[list[int]]:
+            """Shift monomials, in lexicographic order."""
+        @property
+        def monomials(self) -> list[list[int]]:
+            """Column monomials, in lexicographic order."""
+        @property
+        def coefficients(self) -> list[list[Fraction]]:
+            """Exact rational coefficient matrix."""
+        @property
+        def shape(self) -> tuple[int, int]:
+            """Shape of the coefficient matrix as ``(rows, columns)``."""
+        def rank(self, /, *, limits: TcsLimits | None = None) -> int:
+            """Return the dimension over Q of the shifted-partial span.
+
+            Parameters
+            ----------
+            limits : TcsLimits, optional
+                Budget for exact matrix elimination.
+
+            Returns
+            -------
+            int
+                Rank of the coefficient matrix over Q.
+            """
+
+    class BinaryWaringCertificate:
+        """A squarefree apolar form witnessing the binary Waring rank.
+
+        The witness is a form in the apolar ideal over the algebraic closure of Q,
+        not a decomposition over Q.
+
+        Parameters
+        ----------
+        apolar_form : Sequence[int | Fraction | Expr]
+            Coefficients of ``U^(r-j) V^j`` in ascending ``j``, including trailing
+            zeros; ``U`` and ``V`` act as ordinary derivatives.
+        """
+
+        def __init__(self, /, apolar_form: Sequence[_Scalar]) -> None: ...
+        @property
+        def apolar_form(self) -> list[Fraction]:
+            """Coefficients of ``U^(r-j) V^j`` in ascending ``j``."""
+        @property
+        def rank(self) -> int:
+            """Claimed minimal number of powers of linear forms over Q-bar."""
+        def verify(
+            self,
+            /,
+            coefficients: Sequence[_Scalar],
+            *,
+            limits: TcsLimits | None = None,
+        ) -> bool:
+            """Verify squarefreeness, annihilation, and minimality.
+
+            Parameters
+            ----------
+            coefficients : Sequence[int | Fraction | Expr]
+                Coefficients of the binary form in descending power order.
+            limits : TcsLimits, optional
+                Budget for exact polynomial arithmetic.
+
+            Returns
+            -------
+            bool
+                ``True`` when the apolar form certifies the exact Waring rank.
+            """
+
+    class MatrixMultiplicationShape:
+        """Dimensions of an ``(rows x inner)`` by ``(inner x cols)`` product.
+
+        Parameters
+        ----------
+        rows : int
+            Rows of the left factor and output.
+        inner : int
+            Columns of the left factor and rows of the right factor.
+        cols : int
+            Columns of the right factor and output.
+        """
+
+        def __init__(self, /, rows: int, inner: int, cols: int) -> None: ...
+        @property
+        def rows(self) -> int:
+            """Rows of the left factor and output."""
+        @property
+        def inner(self) -> int:
+            """Columns of the left factor and rows of the right factor."""
+        @property
+        def cols(self) -> int:
+            """Columns of the right factor and output."""
+
+    class FactorTriple:
+        """One term of a bilinear algorithm: ``left(A) * right(B) * output``.
+
+        Parameters
+        ----------
+        left, right, output : Sequence[int | Fraction | Expr]
+            Row-major coefficients of the three factors.
+        """
+
+        def __init__(
+            self,
+            /,
+            left: Sequence[_Scalar],
+            right: Sequence[_Scalar],
+            output: Sequence[_Scalar],
+        ) -> None: ...
+        @property
+        def left(self) -> list[Fraction]:
+            """Row-major coefficients of the left factor."""
+        @property
+        def right(self) -> list[Fraction]:
+            """Row-major coefficients of the right factor."""
+        @property
+        def output(self) -> list[Fraction]:
+            """Row-major coefficients of the output factor."""
+
+    class BrentResidual:
+        """A nonzero coefficient mismatch in a candidate bilinear algorithm."""
+
+        def __new__(
+            cls, _unconstructible: NoReturn, /
+        ) -> _TcsAlgebraicComplexity.BrentResidual: ...
+        @property
+        def left(self) -> tuple[int, int]:
+            """Zero-based ``[row, column]`` of the left input entry."""
+        @property
+        def right(self) -> tuple[int, int]:
+            """Zero-based ``[row, column]`` of the right input entry."""
+        @property
+        def output(self) -> tuple[int, int]:
+            """Zero-based ``[row, column]`` of the output entry."""
+        @property
+        def difference(self) -> Fraction:
+            """Submitted coefficient minus the Brent-equation target."""
+
+    @staticmethod
+    def symbolic_jacobian_rank(
+        polynomials: Sequence[_PolynomialInput],
+        *,
+        limits: TcsLimits | None = None,
+    ) -> _TcsAlgebraicComplexity.JacobianRankCertificate:
+        """Compute the exact Jacobian rank over Q(x) without specializations.
+
+        The polynomials are algebraically independent over Q exactly when the
+        returned certificate has rank ``len(polynomials)`` (the characteristic-zero
+        Jacobian criterion).
+
+        Parameters
+        ----------
+        polynomials : Sequence[Polynomial | Expr | str]
+            Polynomials over Q whose transcendence degree is requested.
+        limits : TcsLimits, optional
+            Budget for exact polynomial elimination.
+
+        Returns
+        -------
+        JacobianRankCertificate
+            A full-rank minor of maximal size.
+        """
+
+    @staticmethod
+    def partial_derivative_matrix(
+        polynomial: _PolynomialInput,
+        order: int,
+        *,
+        limits: TcsLimits | None = None,
+    ) -> _TcsAlgebraicComplexity.PartialDerivativeMatrix:
+        """Build the Nisan-Wigderson matrix of all order-``order`` partials.
+
+        Parameters
+        ----------
+        polynomial : Polynomial | Expr | str
+            Polynomial over Q to differentiate.
+        order : int
+            Total derivative order.
+        limits : TcsLimits, optional
+            Budget for matrix dimensions and exact arithmetic.
+
+        Returns
+        -------
+        PartialDerivativeMatrix
+            The ordinary partial-derivative matrix and its rational coefficients.
+        """
+
+    @staticmethod
+    def shifted_partial_derivative_matrix(
+        polynomial: _PolynomialInput,
+        order: int,
+        shift_degree: int,
+        *,
+        limits: TcsLimits | None = None,
+    ) -> _TcsAlgebraicComplexity.PartialDerivativeMatrix:
+        """Build the monomial-shifted partial-derivative matrix.
+
+        Rows are ``x^beta * (partial^alpha f)`` with ``|alpha| == order`` and
+        ``|beta| <= shift_degree``. Columns contain all monomials whose degree lies
+        in the corresponding shifted homogeneous component.
+
+        Parameters
+        ----------
+        polynomial : Polynomial | Expr | str
+            Polynomial over Q to differentiate.
+        order : int
+            Total derivative order.
+        shift_degree : int
+            Maximum total degree of the monomial shift.
+        limits : TcsLimits, optional
+            Budget for matrix dimensions and exact arithmetic.
+
+        Returns
+        -------
+        PartialDerivativeMatrix
+            The shifted partial-derivative matrix.
+        """
+
+    @staticmethod
+    def binary_catalecticant(
+        coefficients: Sequence[_Scalar],
+        order: int,
+        *,
+        limits: TcsLimits | None = None,
+    ) -> list[list[Fraction]]:
+        """Return the order-``order`` binary catalecticant.
+
+        For ``f = sum_i a_i x^(d-i) y^i`` the entry ``[i, j]`` is
+        ``a_(i+j) / binom(d, i+j)`` and the shape is
+        ``max(d + 1 - order, 0) x (order + 1)``.
+
+        Parameters
+        ----------
+        coefficients : Sequence[int | Fraction | Expr]
+            Coefficients ``a_0, ..., a_d`` in descending power order; the slice
+            must be nonempty and may include zeros.
+        order : int
+            Catalecticant order.
+        limits : TcsLimits, optional
+            Budget for exact matrix construction.
+
+        Returns
+        -------
+        list[list[Fraction]]
+            The exact rational catalecticant matrix.
+        """
+
+    @staticmethod
+    def binary_waring_rank(
+        coefficients: Sequence[_Scalar],
+        *,
+        limits: TcsLimits | None = None,
+    ) -> _TcsAlgebraicComplexity.BinaryWaringCertificate:
+        """Compute the exact binary Waring rank over the algebraic closure of Q.
+
+        The rank of the zero form is zero. The returned witness is a squarefree
+        form in the apolar ideal, not a decomposition over Q.
+
+        Parameters
+        ----------
+        coefficients : Sequence[int | Fraction | Expr]
+            Coefficients of the binary form in descending power order.
+        limits : TcsLimits, optional
+            Budget for exact apolar-kernel computation.
+
+        Returns
+        -------
+        BinaryWaringCertificate
+            A squarefree apolar form witnessing the minimal rank.
+        """
+
+    @staticmethod
+    def verify_brent(
+        shape: _TcsAlgebraicComplexity.MatrixMultiplicationShape,
+        terms: Sequence[_TcsAlgebraicComplexity.FactorTriple],
+        *,
+        limits: TcsLimits | None = None,
+    ) -> list[_TcsAlgebraicComplexity.BrentResidual]:
+        """Check every coefficient of a candidate matrix multiplication algorithm.
+
+        For ``A[i, j] * B[k, l]`` contributing to ``C[p, q]`` the target is one
+        exactly when ``i == p``, ``j == k``, and ``l == q``; no output transposition
+        is applied. An empty residual list proves a rank upper bound of
+        ``len(terms)``, not its optimality.
+
+        Parameters
+        ----------
+        shape : MatrixMultiplicationShape
+            Dimensions of the matrix product.
+        terms : Sequence[FactorTriple]
+            Candidate bilinear terms in row-major factor order.
+        limits : TcsLimits, optional
+            Budget for factor entries, tensor coefficients, and term probes.
+
+        Returns
+        -------
+        list[BrentResidual]
+            All nonzero residuals in lexicographic order.
+        """
+
+    @staticmethod
+    def strassen_2x2() -> list[_TcsAlgebraicComplexity.FactorTriple]:
+        """Return Strassen's seven terms for a 2 x 2 matrix product."""
+
+    @staticmethod
+    def strassen_4x4() -> list[_TcsAlgebraicComplexity.FactorTriple]:
+        """Return the 49 terms for a 4 x 4 product from two Strassen levels."""
+
+class _TcsAlgorithms:
+    """Exact recurrences, factor-revealing LPs, and probabilistic bounds."""
+
+    class LinearProgramLimits:
+        """Resource budgets for the exact rational simplex behind certification.
+
+        Parameters
+        ----------
+        max_variables : int or None, optional
+            Maximum number of nonnegative decision variables (default 64).
+        max_constraints : int or None, optional
+            Maximum number of equality constraints (default 128).
+        max_pivots : int or None, optional
+            Maximum number of Bland-simplex pivots (default 20,000).
+        max_tableau_cells : int or None, optional
+            Maximum tableau scalar count (default 32,768).
+        max_coefficient_bits : int or None, optional
+            Maximum numerator or denominator bit length (default 8,192).
+        """
+
+        def __init__(
+            self,
+            *,
+            max_variables: int | None = None,
+            max_constraints: int | None = None,
+            max_pivots: int | None = None,
+            max_tableau_cells: int | None = None,
+            max_coefficient_bits: int | None = None,
+        ) -> None: ...
+        @property
+        def max_variables(self) -> int:
+            """Maximum number of nonnegative decision variables."""
+        @property
+        def max_constraints(self) -> int:
+            """Maximum number of equality constraints."""
+        @property
+        def max_pivots(self) -> int:
+            """Maximum number of Bland-simplex pivots."""
+        @property
+        def max_tableau_cells(self) -> int:
+            """Maximum tableau scalar count."""
+        @property
+        def max_coefficient_bits(self) -> int:
+            """Maximum numerator or denominator bit length of exact rationals."""
+
+    class BoundednessCertificate:
+        """Dual multipliers and the matching objective upper bound.
+
+        Parameters
+        ----------
+        dual_multipliers : Sequence[int | Fraction]
+            Exact unrestricted multipliers for the equality constraints.
+        objective_upper_bound : int or Fraction
+            Exact bound ``b^T y`` valid for every feasible objective value.
+        """
+
+        def __init__(
+            self,
+            dual_multipliers: Sequence[_Scalar],
+            objective_upper_bound: _Scalar,
+        ) -> None: ...
+        @property
+        def dual_multipliers(self) -> list[Fraction]:
+            """Exact unrestricted multipliers for the equality constraints."""
+        @property
+        def objective_upper_bound(self) -> Fraction:
+            """Exact upper bound on every feasible objective value."""
+
+    class OptimalityCertificate:
+        """A primal point and matching dual bound proving exact optimality.
+
+        Parameters
+        ----------
+        primal : Sequence[int | Fraction]
+            Exact nonnegative primal solution.
+        objective_value : int or Fraction
+            Exact objective value ``c^T x``.
+        dual_multipliers : Sequence[int | Fraction]
+            Exact unrestricted multipliers for the equality constraints.
+        objective_upper_bound : int or Fraction
+            Exact dual bound ``b^T y`` attained at the primal value.
+        """
+
+        def __init__(
+            self,
+            primal: Sequence[_Scalar],
+            objective_value: _Scalar,
+            dual_multipliers: Sequence[_Scalar],
+            objective_upper_bound: _Scalar,
+        ) -> None: ...
+        @property
+        def primal(self) -> list[Fraction]:
+            """Exact nonnegative primal solution."""
+        @property
+        def objective_value(self) -> Fraction:
+            """Exact objective value ``c^T x``."""
+        @property
+        def boundedness(self) -> _TcsAlgorithms.BoundednessCertificate:
+            """The dual upper-bound certificate."""
+
+    class InfeasibilityCertificate:
+        """Unrestricted multipliers proving that no nonnegative solution exists.
+
+        Parameters
+        ----------
+        multipliers : Sequence[int | Fraction]
+            Exact Farkas multipliers with ``A^T y >= 0`` and ``b^T y < 0``.
+        """
+
+        def __init__(self, multipliers: Sequence[_Scalar]) -> None: ...
+        @property
+        def multipliers(self) -> list[Fraction]:
+            """Exact Farkas multipliers."""
+
+    class UnboundednessCertificate:
+        """A feasible point and an improving nonnegative recession direction.
+
+        Parameters
+        ----------
+        feasible_point : Sequence[int | Fraction]
+            Exact feasible point satisfying ``A x = b`` and ``x >= 0``.
+        improving_ray : Sequence[int | Fraction]
+            Exact direction with ``A d = 0``, ``d >= 0``, and ``c^T d > 0``.
+        initial_objective : int or Fraction
+            Exact objective ``c^T x_0`` at the feasible point.
+        objective_improvement : int or Fraction
+            Exact objective increase ``c^T d`` per ray unit.
+        """
+
+        def __init__(
+            self,
+            feasible_point: Sequence[_Scalar],
+            improving_ray: Sequence[_Scalar],
+            initial_objective: _Scalar,
+            objective_improvement: _Scalar,
+        ) -> None: ...
+        @property
+        def feasible_point(self) -> list[Fraction]:
+            """Exact feasible point satisfying ``A x = b`` and ``x >= 0``."""
+        @property
+        def improving_ray(self) -> list[Fraction]:
+            """Exact improving direction with ``A d = 0`` and ``c^T d > 0``."""
+        @property
+        def initial_objective(self) -> Fraction:
+            """Exact objective at the feasible point."""
+        @property
+        def objective_improvement(self) -> Fraction:
+            """Exact objective increase per ray unit."""
+
+    class LinearProgramOutcome:
+        """Exact status of a standard-form linear program and its certificate."""
+
+        def __new__(cls, _unconstructible: NoReturn, /) -> _TcsAlgorithms.LinearProgramOutcome: ...
+        @staticmethod
+        def optimal(
+            certificate: _TcsAlgorithms.OptimalityCertificate,
+        ) -> _TcsAlgorithms.LinearProgramOutcome:
+            """Wrap an optimality certificate."""
+        @staticmethod
+        def infeasible(
+            certificate: _TcsAlgorithms.InfeasibilityCertificate,
+        ) -> _TcsAlgorithms.LinearProgramOutcome:
+            """Wrap an infeasibility certificate."""
+        @staticmethod
+        def unbounded(
+            certificate: _TcsAlgorithms.UnboundednessCertificate,
+        ) -> _TcsAlgorithms.LinearProgramOutcome:
+            """Wrap an unboundedness certificate."""
+        @property
+        def status(self) -> Literal["optimal", "infeasible", "unbounded"]:
+            """Termination status of the exact simplex."""
+        @property
+        def optimal_certificate(self) -> _TcsAlgorithms.OptimalityCertificate | None:
+            """The optimality certificate, or None for another status."""
+        @property
+        def infeasibility_certificate(
+            self,
+        ) -> _TcsAlgorithms.InfeasibilityCertificate | None:
+            """The infeasibility certificate, or None for another status."""
+        @property
+        def unboundedness_certificate(
+            self,
+        ) -> _TcsAlgorithms.UnboundednessCertificate | None:
+            """The unboundedness certificate, or None for another status."""
+
+    class StandardFormLinearProgram:
+        """A standard-form exact rational maximization problem.
+
+        The model maximizes ``objective^T x`` subject to ``matrix x = rhs`` and
+        ``x >= 0``. Inequalities, free variables, and minimization must be
+        transformed by the caller into this form.
+
+        Parameters
+        ----------
+        matrix : Sequence[Sequence[int | Fraction]]
+            Exact equality-constraint coefficients.
+        rhs : Sequence[int | Fraction]
+            Exact right-hand side, one entry per constraint row.
+        objective : Sequence[int | Fraction]
+            Exact objective coefficients, one entry per decision variable.
+        """
+
+        def __init__(
+            self,
+            matrix: Sequence[Sequence[_Scalar]],
+            rhs: Sequence[_Scalar],
+            objective: Sequence[_Scalar],
+        ) -> None: ...
+        @property
+        def variable_count(self) -> int:
+            """Number of nonnegative decision variables."""
+        @property
+        def constraint_count(self) -> int:
+            """Number of equality constraints."""
+        def solve(
+            self, *, limits: _TcsAlgorithms.LinearProgramLimits | None = None
+        ) -> _TcsAlgorithms.LinearProgramOutcome:
+            """Solve the model with exact Bland simplex.
+
+            Parameters
+            ----------
+            limits : LinearProgramLimits, optional
+                Simplex resource budgets.
+            """
+        def verify_outcome(
+            self,
+            outcome: _TcsAlgorithms.LinearProgramOutcome,
+            *,
+            limits: _TcsAlgorithms.LinearProgramLimits | None = None,
+        ) -> bool:
+            """Recheck every feasibility and objective invariant of an outcome."""
+        def verify_optimality(
+            self,
+            certificate: _TcsAlgorithms.OptimalityCertificate,
+            *,
+            limits: _TcsAlgorithms.LinearProgramLimits | None = None,
+        ) -> bool:
+            """Recheck an optimality certificate without constructing an outcome."""
+
+    class RecurrenceBranch:
+        """One term ``weight * T(contraction * x)`` in a recurrence.
+
+        Parameters
+        ----------
+        weight : int or Fraction
+            Positive multiplicity of the branch.
+        contraction : int or Fraction
+            Positive rational contraction strictly between zero and one.
+        """
+
+        def __init__(self, weight: _Scalar, contraction: _Scalar) -> None: ...
+        @property
+        def weight(self) -> Fraction:
+            """Positive multiplicity of the branch."""
+        @property
+        def contraction(self) -> Fraction:
+            """Positive rational contraction strictly between zero and one."""
+
+    class CriticalExponent:
+        """Certificate for the unique real solution of ``sum(a_i b_i^p) = 1``."""
+
+        def __new__(cls, _unconstructible: NoReturn, /) -> _TcsAlgorithms.CriticalExponent: ...
+        @staticmethod
+        def rational(exponent: _Scalar) -> _TcsAlgorithms.CriticalExponent:
+            """An exact rational root."""
+        @staticmethod
+        def isolated(lower: _Scalar, upper: _Scalar) -> _TcsAlgorithms.CriticalExponent:
+            """A strict rational bracket with ``lower < root < upper``."""
+        @property
+        def kind(self) -> Literal["rational", "isolated"]:
+            """Certificate form."""
+        @property
+        def exponent(self) -> Fraction | None:
+            """The exact root, or None for an isolated certificate."""
+        @property
+        def lower(self) -> Fraction | None:
+            """The strict lower endpoint, or None for an exact root."""
+        @property
+        def upper(self) -> Fraction | None:
+            """The strict upper endpoint, or None for an exact root."""
+        def verify(
+            self,
+            branches: Sequence[_TcsAlgorithms.RecurrenceBranch],
+            *,
+            limits: TcsLimits | None = None,
+        ) -> bool:
+            """Recheck the root or bracket by exact arithmetic."""
+
+    class GrowthPower:
+        """Polynomial factor of a tight asymptotic bound."""
+
+        def __new__(cls, _unconstructible: NoReturn, /) -> _TcsAlgorithms.GrowthPower: ...
+        @staticmethod
+        def rational(exponent: _Scalar) -> _TcsAlgorithms.GrowthPower:
+            """An explicit rational power of the argument."""
+        @staticmethod
+        def critical() -> _TcsAlgorithms.GrowthPower:
+            """Use the certified critical exponent as the power."""
+        @property
+        def kind(self) -> Literal["rational", "critical"]:
+            """Power form."""
+        @property
+        def exponent(self) -> Fraction | None:
+            """The explicit exponent, or None when the critical exponent is used."""
+
+    class LogFactor:
+        """Factor multiplying the polynomial part of a tight asymptotic bound."""
+
+        def __new__(cls, _unconstructible: NoReturn, /) -> _TcsAlgorithms.LogFactor: ...
+        @staticmethod
+        def power(exponent: int) -> _TcsAlgorithms.LogFactor:
+            """``log(x) ** exponent``; zero gives no logarithmic factor."""
+        @staticmethod
+        def log_log() -> _TcsAlgorithms.LogFactor:
+            """``log(log(x))``."""
+        @property
+        def kind(self) -> Literal["power", "log_log"]:
+            """Factor form."""
+        @property
+        def exponent(self) -> int | None:
+            """The logarithmic exponent, or None for ``log(log(x))``."""
+
+    class ThetaBound:
+        """``Theta(x**power * log_factor)`` as ``x`` tends to infinity.
+
+        Parameters
+        ----------
+        power : GrowthPower
+            Explicit power or the certified critical exponent.
+        log_factor : LogFactor
+            Logarithmic factor of the bound.
+        """
+
+        def __init__(
+            self, power: _TcsAlgorithms.GrowthPower, log_factor: _TcsAlgorithms.LogFactor
+        ) -> None: ...
+        @property
+        def power(self) -> _TcsAlgorithms.GrowthPower:
+            """The polynomial power."""
+        @property
+        def log_factor(self) -> _TcsAlgorithms.LogFactor:
+            """The logarithmic factor."""
+
+    class RecurrenceSolution:
+        """A certified critical exponent, tight growth bound, and toll decomposition."""
+
+        def __new__(cls, _unconstructible: NoReturn, /) -> _TcsAlgorithms.RecurrenceSolution: ...
+        @property
+        def critical_exponent(self) -> _TcsAlgorithms.CriticalExponent:
+            """The certified critical exponent."""
+        @property
+        def theta(self) -> _TcsAlgorithms.ThetaBound:
+            """The tight asymptotic growth class."""
+        def akra_bazzi_integral(
+            self,
+            variable: Expr | str,
+            exponent_parameter: Expr | str,
+            *,
+            limits: TcsLimits | None = None,
+        ) -> Expr:
+            """Closed form of ``integral_b^x g(u) / u^(p+1) du`` on ``x >= b``.
+
+            The lower endpoint is one for regular tolls and ``e`` when a negative
+            log power makes the integral from one diverge. An isolated root is
+            represented symbolically by `exponent_parameter`, which must differ
+            from `variable`.
+            """
+        def akra_bazzi_expression(
+            self,
+            variable: Expr | str,
+            exponent_parameter: Expr | str,
+            *,
+            limits: TcsLimits | None = None,
+        ) -> Expr:
+            """The Akra-Bazzi comparison function ``x^p * (1 + integral)``."""
+
+    class Tail:
+        """The inclusive event bounded by a Chernoff argument."""
+
+        Upper: ClassVar[_TcsAlgorithms.Tail]
+        Lower: ClassVar[_TcsAlgorithms.Tail]
+        def __new__(cls, _unconstructible: NoReturn, /) -> _TcsAlgorithms.Tail: ...
+
+    class ChernoffTilt:
+        """The tilt minimizing the Chernoff objective, or its limiting infimum."""
+
+        def __new__(cls, _unconstructible: NoReturn, /) -> _TcsAlgorithms.ChernoffTilt: ...
+        @staticmethod
+        def finite(value: _Scalar) -> _TcsAlgorithms.ChernoffTilt:
+            """A finite optimal tilt."""
+        @staticmethod
+        def negative_infinity() -> _TcsAlgorithms.ChernoffTilt:
+            """The infimum is approached as the tilt tends to negative infinity."""
+        @staticmethod
+        def positive_infinity() -> _TcsAlgorithms.ChernoffTilt:
+            """The infimum is approached as the tilt tends to positive infinity."""
+        @property
+        def kind(self) -> Literal["finite", "negative_infinity", "positive_infinity"]:
+            """Tilt form."""
+        @property
+        def value(self) -> Expr | None:
+            """The finite tilt, or None at an infinite limit."""
+
+    class ChernoffBound:
+        """An optimized Chernoff moment-generating-function upper bound."""
+
+        def __new__(cls, _unconstructible: NoReturn, /) -> _TcsAlgorithms.ChernoffBound: ...
+        @property
+        def tilt(self) -> _TcsAlgorithms.ChernoffTilt:
+            """The minimizing tilt, or the limit giving the infimum."""
+        @property
+        def probability_upper_bound(self) -> Expr:
+            """The optimized upper bound, not the exact tail probability."""
+
+    class ShearerCheck:
+        """Strict Shearer positivity on all induced subgraphs, or an obstruction."""
+
+        def __new__(cls, _unconstructible: NoReturn, /) -> _TcsAlgorithms.ShearerCheck: ...
+        @property
+        def kind(self) -> Literal["positive", "non_positive"]:
+            """Check outcome."""
+        @property
+        def is_positive(self) -> bool:
+            """Whether every induced Shearer polynomial is strictly positive."""
+        @property
+        def avoidance_lower_bound(self) -> Fraction | None:
+            """Lower bound on avoiding all events, or None for an obstruction."""
+        @property
+        def vertices(self) -> list[int] | None:
+            """Indices of a nonpositive induced subset, or None when positive."""
+        @property
+        def polynomial(self) -> Fraction | None:
+            """The nonpositive induced polynomial, or None when positive."""
+
+    @staticmethod
+    def certify_competitive_ratio(
+        model: _TcsAlgorithms.StandardFormLinearProgram,
+        *,
+        limits: _TcsAlgorithms.LinearProgramLimits | None = None,
+    ) -> _TcsAlgorithms.OptimalityCertificate:
+        """Solve a competitive-ratio model and independently verify its witness.
+
+        Returns an optimality certificate whose primal and dual values agree
+        exactly. Infeasible or unbounded models raise `ValueError` because they do
+        not certify a finite competitive ratio.
+        """
+    @staticmethod
+    def deterministic_ski_rental(
+        buy_cost: int, *, limits: TcsLimits | None = None
+    ) -> _TcsAlgorithms.StandardFormLinearProgram:
+        """Factor-revealing LP for deterministic ski rental.
+
+        Rent costs one per day and a purchase costs `buy_cost`. The optimal
+        deterministic competitive ratio is ``(2 * buy_cost - 1) / buy_cost``.
+        """
+    @staticmethod
+    def randomized_ski_rental(
+        buy_cost: int, *, limits: TcsLimits | None = None
+    ) -> _TcsAlgorithms.StandardFormLinearProgram:
+        """Factor-revealing LP for randomized ski rental against an oblivious adversary.
+
+        For ``buy_cost = 3`` the exact optimal ratio is ``27/19``. Dual multipliers
+        after the normalization row give the optimal purchase-day distribution.
+        """
+    @staticmethod
+    def greedy_set_cover(
+        n: int, *, limits: TcsLimits | None = None
+    ) -> _TcsAlgorithms.StandardFormLinearProgram:
+        """Factor-revealing LP for the tight greedy weighted set-cover charge bound.
+
+        For ``n = 4`` the optimum is ``25/12``, attained by the primal weights
+        ``1, 1/2, 1/3, 1/4``.
+        """
+    @staticmethod
+    def online_matching_harmonic(
+        n: int, *, limits: TcsLimits | None = None
+    ) -> _TcsAlgorithms.StandardFormLinearProgram:
+        """Harmonic relaxation of divisible online matching on nested neighborhoods."""
+    @staticmethod
+    def online_matching_nested(
+        n: int, *, limits: TcsLimits | None = None
+    ) -> _TcsAlgorithms.StandardFormLinearProgram:
+        """Exact integral online-matching optimum on the nested-neighborhood distribution."""
+    @staticmethod
+    def master_theorem(
+        weight: _Scalar,
+        divisor: _Scalar,
+        toll: _Scalar,
+        variable: Expr | str,
+        *,
+        limits: TcsLimits | None = None,
+    ) -> _TcsAlgorithms.RecurrenceSolution:
+        """Master analysis of ``T(x) = weight * T(x / divisor) + g(x)``.
+
+        `weight` must be positive and `divisor` must exceed one; both may be
+        rational. The toll is a finite sum of ``c * x^q * log(x)^k`` monomials
+        with nonnegative rational coefficients and rational powers.
+        """
+    @staticmethod
+    def akra_bazzi(
+        branches: Sequence[_TcsAlgorithms.RecurrenceBranch],
+        toll: _Scalar,
+        variable: Expr | str,
+        *,
+        limits: TcsLimits | None = None,
+    ) -> _TcsAlgorithms.RecurrenceSolution:
+        """Akra-Bazzi analysis for weighted rational contractions.
+
+        The toll is a finite sum of ``c * x^q * log(x)^k`` monomials with
+        nonnegative rational coefficients; negative coefficients raise `ValueError`
+        and unsupported toll shapes raise `ValueError`. The critical exponent is
+        returned exactly when rational and otherwise as a strict rational bracket.
+        """
+    @staticmethod
+    def bernoulli_chernoff(
+        trials: int, p: _Scalar, threshold: _Scalar, tail: _TcsAlgorithms.Tail
+    ) -> _TcsAlgorithms.ChernoffBound:
+        """Optimize the exact Bernoulli Chernoff bound for a binomial sum.
+
+        `p` must lie in ``[0, 1]``; the threshold is used as given with no lattice
+        rounding. Upper tails use ``t >= 0`` and lower tails ``t <= 0``.
+        """
+    @staticmethod
+    def rademacher_chernoff(
+        terms: int, threshold: _Scalar, tail: _TcsAlgorithms.Tail
+    ) -> _TcsAlgorithms.ChernoffBound:
+        """Optimize the exact Chernoff bound for a sum of independent fair signs.
+
+        The returned tilt refers to the ``-1/+1`` sign sum, not to a Bernoulli count.
+        """
+    @staticmethod
+    def poisson_chernoff(
+        rate: _Scalar, threshold: _Scalar, tail: _TcsAlgorithms.Tail
+    ) -> _TcsAlgorithms.ChernoffBound:
+        """Optimize the exact Chernoff bound for a Poisson variable of given intensity."""
+    @staticmethod
+    def sub_gaussian_chernoff(
+        variance_proxy: _Scalar,
+        threshold: _Scalar,
+        tail: _TcsAlgorithms.Tail,
+    ) -> _TcsAlgorithms.ChernoffBound:
+        """Optimize the quadratic sub-Gaussian MGF envelope on one tail half-line.
+
+        `variance_proxy` is the total ``v`` in ``E exp(t X) <= exp(v t^2 / 2)``.
+        """
+    @staticmethod
+    def symmetric_local_lemma(
+        p: _Scalar, max_degree: int, *, limits: TcsLimits | None = None
+    ) -> bool:
+        """Test the symmetric Lovász local lemma criterion ``e p (d + 1) <= 1``.
+
+        The comparison with ``1/e`` uses certified rational brackets, not floats.
+        """
+    @staticmethod
+    def asymmetric_local_lemma(
+        probabilities: Sequence[_Scalar],
+        edges: Sequence[tuple[int, int]],
+        witness: Sequence[_Scalar],
+        *,
+        limits: TcsLimits | None = None,
+    ) -> bool:
+        """Verify an asymmetric Lovász local lemma witness exactly.
+
+        Checks ``p_i <= x_i * product(1 - x_j, j adjacent to i)`` at every vertex.
+        Edges are undirected; duplicates have no effect.
+        """
+    @staticmethod
+    def shearer_check(
+        probabilities: Sequence[_Scalar],
+        edges: Sequence[tuple[int, int]],
+        *,
+        limits: TcsLimits | None = None,
+    ) -> _TcsAlgorithms.ShearerCheck:
+        """Test strict Shearer positivity on every induced subgraph.
+
+        A nonpositive result is an obstruction to the criterion, not a claim that
+        avoidance is impossible for a particular event family.
+        """
+    @staticmethod
+    def paley_zygmund_bound(mean: _Scalar, second_moment: _Scalar, theta: _Scalar) -> Expr:
+        """Paley-Zygmund lower bound on ``Pr(X > theta * E[X])``.
+
+        `theta` must lie in ``[0, 1]``; unresolved moment conditions are attached to
+        the returned expression. ``theta = 0`` gives the second-moment bound on
+        ``Pr(X > 0)``.
+        """
+
+_PolynomialLike = Polynomial | _Scalar
+
+class _TcsProofComplexity:
+    """Exact algebraic and discrete proof certificates."""
+
+    class PcMode:
+        """Non-input axioms enabled in a Polynomial Calculus proof."""
+
+        def __new__(cls, _unconstructible: NoReturn, /) -> _TcsProofComplexity.PcMode: ...
+        @staticmethod
+        def rational() -> _TcsProofComplexity.PcMode:
+            """Only the supplied input equations are axioms."""
+        @staticmethod
+        def boolean() -> _TcsProofComplexity.PcMode:
+            """Add `x**2 - x = 0` for every declared variable."""
+        @staticmethod
+        def resolution(
+            pairs: Iterable[tuple[_Variable, _Variable]],
+        ) -> _TcsProofComplexity.PcMode:
+            """Add Boolean axioms and `x + x_bar - 1 = 0` for disjoint pairs."""
+        @property
+        def kind(self, /) -> Literal["rational", "boolean", "resolution"]:
+            """Active mode name."""
+        @property
+        def pairs(self, /) -> list[tuple[str, str]]:
+            """Declared complement pairs, empty for non-resolution modes."""
+
+    class PcRule:
+        """A local Polynomial Calculus derivation rule."""
+
+        def __new__(cls, _unconstructible: NoReturn, /) -> _TcsProofComplexity.PcRule: ...
+        @staticmethod
+        def input(index: int) -> _TcsProofComplexity.PcRule:
+            """Use the input equation at `index`."""
+        @staticmethod
+        def boolean(variable: _Variable) -> _TcsProofComplexity.PcRule:
+            """Use `variable**2 - variable = 0`."""
+        @staticmethod
+        def complement(variable: _Variable) -> _TcsProofComplexity.PcRule:
+            """Use `variable + complement - 1 = 0` for a declared PCR pair."""
+        @staticmethod
+        def multiply(line: int, variable: _Variable) -> _TcsProofComplexity.PcRule:
+            """Multiply an earlier line by `variable`."""
+        @staticmethod
+        def linear_combination(
+            left: int,
+            left_scale: _Scalar,
+            right: int,
+            right_scale: _Scalar,
+        ) -> _TcsProofComplexity.PcRule:
+            """Add exact rational multiples of two earlier lines."""
+        @property
+        def kind(
+            self, /
+        ) -> Literal["input", "boolean", "complement", "multiply", "linear_combination"]:
+            """Rule name."""
+
+    class PcLine:
+        """A claimed polynomial equation with its derivation rule."""
+
+        def __init__(
+            self, polynomial: _PolynomialLike, rule: _TcsProofComplexity.PcRule, /
+        ) -> None: ...
+        @property
+        def polynomial(self, /) -> Polynomial:
+            """The claimed equation polynomial."""
+        @property
+        def rule(self, /) -> _TcsProofComplexity.PcRule:
+            """The local derivation rule."""
+
+    class NullstellensatzCertificate:
+        """Cofactors proving `sum_i cofactors[i] * axioms[i] = 1`."""
+
+        def __init__(self, cofactors: Iterable[_PolynomialLike]) -> None: ...
+        @property
+        def cofactors(self, /) -> list[Polynomial]:
+            """Cofactors in the same order as the input axioms."""
+        def verify(
+            self,
+            variables: Iterable[_Variable],
+            axioms: Iterable[_PolynomialLike],
+            max_degree: int,
+            *,
+            limits: TcsLimits | None = None,
+        ) -> bool:
+            """Check the exact identity and each summand's total-degree bound."""
+
+    class SosConstraints:
+        """Equations `h = 0` and weak inequalities `g >= 0`."""
+
+        def __init__(
+            self,
+            *,
+            equalities: Iterable[_PolynomialLike] = (),
+            inequalities: Iterable[_PolynomialLike] = (),
+        ) -> None: ...
+        @property
+        def equalities(self, /) -> list[Polynomial]:
+            """Equality generators in verification order."""
+        @property
+        def inequalities(self, /) -> list[Polynomial]:
+            """Inequality generators in verification order."""
+
+    class WeightedSquare:
+        """One term `weight * polynomial**2` with a rational weight."""
+
+        def __init__(self, weight: _Scalar, polynomial: _PolynomialLike) -> None: ...
+        @property
+        def weight(self, /) -> Fraction:
+            """Exact rational weight."""
+        @property
+        def polynomial(self, /) -> Polynomial:
+            """Squared polynomial multiplier."""
+
+    class SosPreorderTerm:
+        """Weighted squares multiplied by distinct inequality generators."""
+
+        def __init__(
+            self,
+            inequalities: Iterable[int],
+            squares: Iterable[_TcsProofComplexity.WeightedSquare],
+        ) -> None: ...
+        @property
+        def inequalities(self, /) -> list[int]:
+            """Increasing zero-based inequality indices; empty denotes `1`."""
+        @property
+        def squares(self, /) -> list[_TcsProofComplexity.WeightedSquare]:
+            """Weighted squares in this term."""
+
+    class PositivstellensatzCertificate:
+        """An ideal-plus-preorder identity with explicit squares and cofactors."""
+
+        def __init__(
+            self,
+            equality_cofactors: Iterable[_PolynomialLike],
+            terms: Iterable[_TcsProofComplexity.SosPreorderTerm],
+        ) -> None: ...
+        @property
+        def equality_cofactors(self, /) -> list[Polynomial]:
+            """One cofactor per equation, in equation order."""
+        @property
+        def terms(self, /) -> list[_TcsProofComplexity.SosPreorderTerm]:
+            """Preorder terms in the certificate."""
+        def verify(
+            self,
+            target: _PolynomialLike,
+            constraints: _TcsProofComplexity.SosConstraints,
+            max_degree: int,
+            *,
+            limits: TcsLimits | None = None,
+        ) -> bool:
+            """Check that `target` equals the equality combination plus the preorder terms."""
+        def verify_boolean_refutation(
+            self,
+            constraints: _TcsProofComplexity.SosConstraints,
+            max_degree: int,
+            *,
+            limits: TcsLimits | None = None,
+        ) -> bool:
+            """Check the Boolean quotient refutation with strictly positive weights."""
+
+    class LdlCertificate:
+        """An exact factorization `M = L D L^T` with `D >= 0`."""
+
+        def __new__(cls, _unconstructible: NoReturn, /) -> _TcsProofComplexity.LdlCertificate: ...
+        @staticmethod
+        def from_factors(
+            lower: Sequence[Sequence[_Scalar]],
+            diagonal: Iterable[_Scalar],
+        ) -> _TcsProofComplexity.LdlCertificate:
+            """Assemble a candidate strict lower triangle and nonnegative diagonal."""
+        def factors(self, /) -> tuple[list[list[Fraction]], list[Fraction]]:
+            """Return the strict lower triangle of `L` and the diagonal of `D`."""
+        def verify(
+            self,
+            matrix: Sequence[Sequence[_Scalar]],
+            *,
+            limits: TcsLimits | None = None,
+        ) -> bool:
+            """Verify the exact symmetric reconstruction and nonnegative diagonal."""
+
+    class Pseudoexpectation:
+        """A truncated candidate pseudoexpectation with rational moments."""
+
+        def __init__(
+            self,
+            variables: Iterable[_Variable],
+            degree_bound: int,
+            moments: Mapping[tuple[int, ...], _Scalar],
+            *,
+            limits: TcsLimits | None = None,
+        ) -> None: ...
+        @staticmethod
+        def boolean(
+            variables: Iterable[_Variable],
+            degree_bound: int,
+            moments: Mapping[tuple[int, ...], _Scalar],
+            *,
+            limits: TcsLimits | None = None,
+        ) -> _TcsProofComplexity.Pseudoexpectation:
+            """Construct a Boolean quotient candidate with squarefree moment keys."""
+        @property
+        def variables(self, /) -> list[str]:
+            """Declared variable names in construction order."""
+        @property
+        def degree_bound(self, /) -> int:
+            """Truncation degree of the moment functional."""
+        def expectation(
+            self,
+            polynomial: _PolynomialLike,
+            *,
+            limits: TcsLimits | None = None,
+        ) -> Fraction:
+            """Apply the candidate functional to a polynomial within its truncation."""
+        def moment_matrix(
+            self, *, limits: TcsLimits | None = None
+        ) -> _TcsProofComplexity.MomentMatrix:
+            """Construct the exact moment matrix without requiring positivity."""
+        def certify(
+            self,
+            constraints: _TcsProofComplexity.SosConstraints,
+            *,
+            limits: TcsLimits | None = None,
+        ) -> _TcsProofComplexity.PseudoexpectationCertificate | None:
+            """Check normalization, equality moments, and localizing PSD conditions."""
+
+    class PseudoexpectationCertificate:
+        """Exact PSD witnesses for the moment and localizing matrices."""
+
+        def __new__(
+            cls, _unconstructible: NoReturn, /
+        ) -> _TcsProofComplexity.PseudoexpectationCertificate: ...
+        @staticmethod
+        def from_factors(
+            moment: _TcsProofComplexity.LdlCertificate,
+            localizing: Iterable[_TcsProofComplexity.LdlCertificate | None],
+        ) -> _TcsProofComplexity.PseudoexpectationCertificate:
+            """Assemble the moment and inequality-localizing factors."""
+        def factors(
+            self, /
+        ) -> tuple[
+            _TcsProofComplexity.LdlCertificate,
+            list[_TcsProofComplexity.LdlCertificate | None],
+        ]:
+            """Return the moment and inequality-localizing LDL certificates."""
+        def verify(
+            self,
+            functional: _TcsProofComplexity.Pseudoexpectation,
+            constraints: _TcsProofComplexity.SosConstraints,
+            *,
+            limits: TcsLimits | None = None,
+        ) -> bool:
+            """Recheck every constraint and reconstruct all indicated PSD factors."""
+
+    class MomentMatrix:
+        """A moment matrix with monomial labels shared by both axes."""
+
+        def __new__(cls, _unconstructible: NoReturn, /) -> _TcsProofComplexity.MomentMatrix: ...
+        @property
+        def basis(self, /) -> list[list[int]]:
+            """Monomials in lexicographic exponent-vector order."""
+        @property
+        def entries(self, /) -> list[list[Fraction]]:
+            """Rows of `E[m_i * m_j]` in basis order."""
+        def to_matrix(self, /) -> Matrix:
+            """Return the entries as an ordinary exact `symrs.Matrix`."""
+
+    class ResolutionStep:
+        """One Resolution inference."""
+
+        def __new__(cls, _unconstructible: NoReturn, /) -> _TcsProofComplexity.ResolutionStep: ...
+        @staticmethod
+        def axiom(index: int) -> _TcsProofComplexity.ResolutionStep:
+            """Use the input clause at `index`."""
+        @staticmethod
+        def resolve(left: int, right: int, pivot: int) -> _TcsProofComplexity.ResolutionStep:
+            """Resolve two earlier clauses on a signed DIMACS `pivot`."""
+
+    class ResolutionStats:
+        """Measures of the supplied Resolution refutation."""
+
+        def __new__(cls, _unconstructible: NoReturn, /) -> _TcsProofComplexity.ResolutionStats: ...
+        @property
+        def size(self, /) -> int:
+            """Number of proof lines, including axiom uses."""
+        @property
+        def width(self, /) -> int:
+            """Maximum number of distinct literals on a proof line."""
+
+    class CuttingPlanesInequality:
+        """An integer inequality `coefficients * x >= rhs`."""
+
+        def __init__(self, coefficients: Iterable[int], rhs: int) -> None: ...
+        @property
+        def coefficients(self, /) -> list[int]:
+            """Coefficients in input variable order, including zeros."""
+        @property
+        def rhs(self, /) -> int:
+            """Integer right-hand side."""
+
+    class CuttingPlanesStep:
+        """One Cutting Planes inference."""
+
+        def __new__(
+            cls, _unconstructible: NoReturn, /
+        ) -> _TcsProofComplexity.CuttingPlanesStep: ...
+        @staticmethod
+        def axiom(index: int) -> _TcsProofComplexity.CuttingPlanesStep:
+            """Use the input inequality at `index`."""
+        @staticmethod
+        def combine(
+            terms: Iterable[tuple[int, int]],
+        ) -> _TcsProofComplexity.CuttingPlanesStep:
+            """Sum earlier lines with nonnegative integer multipliers."""
+        @staticmethod
+        def divide(line: int, divisor: int) -> _TcsProofComplexity.CuttingPlanesStep:
+            """Divide a line by a positive common divisor and round the bound up."""
+
+    class CuttingPlanesStats:
+        """Measures of the supplied Cutting Planes refutation."""
+
+        def __new__(
+            cls, _unconstructible: NoReturn, /
+        ) -> _TcsProofComplexity.CuttingPlanesStats: ...
+        @property
+        def size(self, /) -> int:
+            """Number of proof lines, including axiom uses."""
+        @property
+        def rank(self, /) -> int:
+            """Division depth of the final contradiction."""
+
+    @staticmethod
+    def boolean_multilinear_reduce(
+        polynomial: _PolynomialLike,
+        *,
+        limits: TcsLimits | None = None,
+    ) -> Polynomial:
+        """Reduce modulo `x**2 - x` in the canonical multilinear representative."""
+    @staticmethod
+    def verify_polynomial_calculus(
+        variables: Iterable[_Variable],
+        inputs: Iterable[_PolynomialLike],
+        mode: _TcsProofComplexity.PcMode,
+        proof: Iterable[_TcsProofComplexity.PcLine],
+        max_degree: int,
+        *,
+        limits: TcsLimits | None = None,
+    ) -> bool:
+        """Replay a rational PC/PCR refutation; a mismatched proof returns False."""
+    @staticmethod
+    def search_nullstellensatz(
+        variables: Iterable[_Variable],
+        axioms: Iterable[_PolynomialLike],
+        max_degree: int,
+        *,
+        limits: TcsLimits | None = None,
+    ) -> _TcsProofComplexity.NullstellensatzCertificate | None:
+        """Search Macaulay elimination; None means no certificate within the bound."""
+    @staticmethod
+    def certify_psd(
+        matrix: Sequence[Sequence[_Scalar]],
+        *,
+        limits: TcsLimits | None = None,
+    ) -> _TcsProofComplexity.LdlCertificate | None:
+        """Find an exact LDL certificate, including singular PSD matrices."""
+    @staticmethod
+    def verify_resolution_refutation(
+        variable_count: int,
+        axioms: Iterable[Sequence[int]],
+        proof: Iterable[_TcsProofComplexity.ResolutionStep],
+        *,
+        limits: TcsLimits | None = None,
+    ) -> _TcsProofComplexity.ResolutionStats:
+        """Replay Resolution and require an empty clause on the final line."""
+    @staticmethod
+    def verify_cutting_planes_refutation(
+        variable_count: int,
+        axioms: Iterable[_TcsProofComplexity.CuttingPlanesInequality],
+        proof: Iterable[_TcsProofComplexity.CuttingPlanesStep],
+        *,
+        limits: TcsLimits | None = None,
+    ) -> _TcsProofComplexity.CuttingPlanesStats:
+        """Replay Cutting Planes and require a positive constant bound on zero."""
+
+class _TcsSpectralGraph:
+    """Exact algebraic, electrical, and spectral invariants of undirected multigraphs."""
+
+    class WeightedGraph:
+        """An undirected multigraph on vertices ``0..order`` with exact rational weights.
+
+        Parallel edges, loops, zero-weight edges, and signed weights retain their
+        identities. Loops contribute twice to degrees and to the adjacency diagonal.
+
+        Parameters
+        ----------
+        order : int
+            Number of vertices, including isolated vertices.
+        edges : sequence of tuple[int, int, Expr or str or int or Fraction]
+            ``(source, target, weight)`` triples in input order. Weights must be
+            exact rationals.
+
+        Examples
+        --------
+        >>> import symrs as sr
+        >>> graph = sr.tcs.spectral_graph.WeightedGraph(3, [(0, 1, 1), (1, 2, 1), (2, 0, 1)])
+        >>> graph.spanning_tree_weight()
+        Fraction(3, 1)
+        """
+
+        def __init__(self, /, order: int, edges: Sequence[tuple[int, int, _Scalar]]) -> None: ...
+        @staticmethod
+        def from_edges(
+            edges: Sequence[tuple[int, int, _Scalar]], *, order: int | None = None
+        ) -> _TcsSpectralGraph.WeightedGraph:
+            """Build a graph, inferring the vertex count from the largest endpoint.
+
+            Parameters
+            ----------
+            edges : sequence of tuple[int, int, Expr or str or int or Fraction]
+                ``(source, target, weight)`` triples. An empty list yields the empty
+                graph.
+            order : int or None, optional
+                Explicit vertex count, retaining isolates beyond the largest endpoint.
+                None infers the count as one plus the largest endpoint.
+
+            Returns
+            -------
+            WeightedGraph
+                Graph retaining the supplied edge order.
+            """
+
+        @property
+        def order(self) -> int:
+            """Number of vertices, including isolates."""
+
+        @property
+        def edges(self) -> list[tuple[int, int, Fraction]]:
+            """Input edge triples in order, with normalized exact weights."""
+
+        def adjacency(self, /, *, limits: TcsLimits | None = None) -> list[list[Fraction]]:
+            """Return the weighted adjacency matrix in vertex order.
+
+            A loop of weight ``w`` contributes ``2w`` on the diagonal.
+
+            Parameters
+            ----------
+            limits : TcsLimits or None, optional
+                Native work budget; None uses the default.
+
+            Returns
+            -------
+            list of list of Fraction
+                Symmetric exact adjacency matrix.
+            """
+
+        def degrees(self, /, *, limits: TcsLimits | None = None) -> list[Fraction]:
+            """Return weighted degrees as adjacency row sums, counting loops twice."""
+
+        def degree_matrix(self, /, *, limits: TcsLimits | None = None) -> list[list[Fraction]]:
+            """Return the diagonal matrix of weighted degrees."""
+
+        def laplacian(self, /, *, limits: TcsLimits | None = None) -> list[list[Fraction]]:
+            """Return the combinatorial Laplacian ``D - A``.
+
+            Loop contributions cancel, as they do in the degree and adjacency
+            matrices.
+            """
+
+        def spanning_tree_weight(self, /, *, limits: TcsLimits | None = None) -> Fraction:
+            """Return the sum of spanning-tree edge-weight products (Kirchhoff).
+
+            The empty graph has zero spanning trees, the one-vertex graph has one,
+            and loops never enter a spanning tree.
+            """
+
+        def effective_resistance(
+            self,
+            /,
+            source: int,
+            sink: int,
+            *,
+            limits: TcsLimits | None = None,
+        ) -> Fraction:
+            """Return the two-terminal effective resistance.
+
+            Edge weights are nonnegative conductances. Zero-weight edges and loops
+            carry no current; the resistance at one vertex is zero.
+
+            Raises
+            ------
+            ValueError
+                A terminal is out of range, a conductance is negative, or distinct
+                terminals lie in disconnected positive-weight components.
+            """
+
+        def commute_time(
+            self,
+            /,
+            source: int,
+            sink: int,
+            *,
+            limits: TcsLimits | None = None,
+        ) -> Fraction:
+            """Return the expected round-trip time in the walk with matrix ``D**-1 A``.
+
+            The hitting time from a vertex to itself is zero, including at isolated
+            vertices.
+            """
+
+        def resistance_certificate(
+            self,
+            /,
+            source: int,
+            sink: int,
+            *,
+            limits: TcsLimits | None = None,
+        ) -> _TcsSpectralGraph.ResistanceCertificate:
+            """Return the exact resistance and grounded vertex potentials.
+
+            Potentials are zero on components not containing ``source``.
+            """
+
+        def verify_resistance_certificate(
+            self,
+            /,
+            source: int,
+            sink: int,
+            certificate: _TcsSpectralGraph.ResistanceCertificate,
+            *,
+            limits: TcsLimits | None = None,
+        ) -> bool:
+            """Check the voltage drop and Kirchhoff equations directly.
+
+            Constant potential shifts on a component are immaterial. Invalid
+            certificate data returns False rather than raising.
+            """
+
+        def hashimoto_matrix(self, /, *, limits: TcsLimits | None = None) -> list[list[int]]:
+            """Return the nonbacktracking matrix on two arcs per edge.
+
+            Arc ``2e`` follows edge ``e`` and arc ``2e + 1`` is its reverse. Only
+            the reverse arc of the same edge is forbidden.
+
+            Raises
+            ------
+            ValueError
+                An edge weight is not one or a limit is exceeded.
+            """
+
+        def ihara_zeta_inverse(self, /, *, limits: TcsLimits | None = None) -> Polynomial:
+            """Return the reciprocal Ihara zeta polynomial ``det(I - uB)``.
+
+            The result is a polynomial in ``u``. Non-unit weights are rejected.
+            """
+
+        def is_ramanujan(self, /, *, limits: TcsLimits | None = None) -> bool:
+            """Test the Ramanujan bound for a connected unit-weight regular graph.
+
+            The eigenvalue ``d`` is trivial, as is ``-d`` when the graph is
+            bipartite. Equality at the bound is allowed.
+
+            Raises
+            ------
+            ValueError
+                The graph is empty, disconnected, nonregular, has degree zero, or
+                has non-unit weights.
+            """
+
+        def ramanujan_certificate(
+            self, /, *, limits: TcsLimits | None = None
+        ) -> _TcsSpectralGraph.RamanujanCertificate:
+            """Return the nontrivial characteristic polynomial and the decision."""
+
+        def verify_ramanujan_certificate(
+            self,
+            /,
+            certificate: _TcsSpectralGraph.RamanujanCertificate,
+            *,
+            limits: TcsLimits | None = None,
+        ) -> bool:
+            """Verify a certificate by exact determinant evaluations.
+
+            The polynomial degree, monicity, exact coefficients, and decision are
+            checked without rerunning the characteristic-polynomial recurrence.
+            Invalid data returns False.
+            """
+
+        def tutte_polynomial(self, /, *, limits: TcsLimits | None = None) -> Polynomial:
+            """Return the Tutte polynomial in the ring ``Q[x, y]``.
+
+            Edge weights are ignored and every edge occurrence participates
+            independently.
+            """
+
+        def chromatic_polynomial(self, /, *, limits: TcsLimits | None = None) -> Polynomial:
+            """Return the proper-coloring polynomial in ``q``.
+
+            A loop makes the result zero.
+            """
+
+        def flow_polynomial(self, /, *, limits: TcsLimits | None = None) -> Polynomial:
+            """Return the nowhere-zero flow polynomial in ``q``.
+
+            A bridge makes the result zero; each loop multiplies counts by ``q - 1``.
+            """
+
+        def all_terminal_reliability_polynomial(
+            self, /, *, limits: TcsLimits | None = None
+        ) -> Polynomial:
+            """Return the all-terminal reliability polynomial in ``p``.
+
+            Loops do not affect connectivity; a disconnected graph has reliability
+            zero.
+            """
+
+        def matching_polynomial(self, /, *, limits: TcsLimits | None = None) -> Polynomial:
+            """Return the matching polynomial in ``x``.
+
+            Loops are not eligible; parallel edges are distinct choices.
+            """
+
+    class ResistanceCertificate:
+        """A claimed effective resistance and a potential at every vertex.
+
+        Parameters
+        ----------
+        resistance : Expr or str or int or Fraction
+            Claimed two-terminal resistance.
+        potentials : sequence of Expr or str or int or Fraction
+            Claimed potentials in vertex order.
+        """
+
+        def __init__(self, /, resistance: _Scalar, potentials: Sequence[_Scalar]) -> None: ...
+        @property
+        def resistance(self) -> Fraction:
+            """Claimed effective resistance between the terminals."""
+        @property
+        def potentials(self) -> list[Fraction]:
+            """Potentials in vertex order, for unit current injected at the source."""
+
+    class RamanujanCertificate:
+        """An exact characteristic-polynomial witness for the Ramanujan decision.
+
+        The polynomial is the monic characteristic polynomial of
+        ``A**2 - 4*(d - 1)*I`` with the factors from the trivial adjacency
+        eigenvalues removed.
+
+        Parameters
+        ----------
+        nontrivial_characteristic : Polynomial or Expr or str
+            Univariate polynomial in ``x``.
+        is_ramanujan : bool
+            Claimed Ramanujan decision.
+        """
+
+        def __init__(
+            self, /, nontrivial_characteristic: Polynomial | Expr | str, is_ramanujan: bool
+        ) -> None: ...
+        @staticmethod
+        def from_coefficients(
+            coefficients: Sequence[_Scalar], is_ramanujan: bool
+        ) -> _TcsSpectralGraph.RamanujanCertificate:
+            """Build a certificate from dense coefficients in increasing degree order."""
+        @property
+        def nontrivial_characteristic(self) -> Polynomial:
+            """Monic nontrivial characteristic polynomial in ``x``."""
+        @property
+        def nontrivial_coefficients(self) -> list[Fraction]:
+            """Nontrivial characteristic coefficients in increasing degree order."""
+        @property
+        def is_ramanujan(self) -> bool:
+            """Claimed Ramanujan decision."""

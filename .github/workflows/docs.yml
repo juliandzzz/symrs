@@ -1,0 +1,58 @@
+name: Docs
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/python -> target
+      - name: Install build and docs dependencies
+        run: |
+          python -m pip install --upgrade pip maturin "mkdocs>=1.6,<2.0" "mkdocs-gen-files>=0.5" "mkdocs-literate-nav>=0.6" "mkdocs-material>=9.6" "mkdocs-section-index>=0.3" "mkdocstrings[python]>=0.29" "sympy>=1.13"
+      - name: Build and install symrs wheel
+        run: |
+          maturin build --release -o dist
+          python -m pip install --force-reinstall dist/symrs-*.whl
+      - name: Build MkDocs site
+        env:
+          NO_MKDOCS_2_WARNING: "1"
+          DISABLE_MKDOCS_2_WARNING: "true"
+        run: mkdocs build --strict
+      - name: Upload Pages artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

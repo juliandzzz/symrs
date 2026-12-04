@@ -1,0 +1,542 @@
+use std::collections::BTreeMap;
+
+use num_bigint::BigInt;
+use num_rational::BigRational;
+use num_traits::{One, Zero};
+
+use crate::math::{
+    CertifiedAntiderivative, IntegrationResource, differentiate, integrate_native_with_limits,
+    integrate_rational_with_limits,
+};
+use crate::{DomainCondition, Expr, Polynomial, RationalFunction, RationalFunctionError, Symbol};
+
+use super::domain::{
+    canonicalize_conditions, check_conditions_on_interval, denominator_divergence,
+    divergence_from_roots, locate_roots,
+};
+use super::evaluation::endpoint_difference;
+use super::work::{
+    Calculation, ComputationFailure, WorkMeter, check_degree, check_endpoint_bits,
+    check_expression_bounds, check_expression_variables, check_rational_function,
+    estimate_rational_degree, map_integration_error, map_native_failure, rational_resource,
+};
+use super::{
+    DefiniteIntegralCertificate, DefiniteIntegralLimits, DefiniteIntegralMethod,
+    DefiniteIntegralUnsupported, FiniteDefiniteIntegral,
+};
+
+pub(super) fn definite_integral_inner(
+    integrand: &Expr,
+    variable: &Symbol,
+    lower: &BigRational,
+    upper: &BigRational,
+    limits: DefiniteIntegralLimits,
+) -> Calculation<FiniteDefiniteIntegral> {
+    if lower >= upper {
+        return Err(ComputationFailure::Unsupported(
+            DefiniteIntegralUnsupported::InvalidInterval,
+        ));
+    }
+    let mut meter = WorkMeter::new(limits.integration.max_work);
+    check_expression_bounds(integrand, limits, &mut meter)?;
+    check_endpoint_bits(lower, limits)?;
+    check_endpoint_bits(upper, limits)?;
+    if check_expression_variables(integrand, variable).is_err() {
+        return parametric_rational_definite_integral(
+            integrand, variable, lower, upper, limits, &mut meter,
+        );
+    }
+
+    if let Some((numerator_degree, denominator_degree)) =
+        estimate_rational_degree(integrand, limits, &mut meter)?
+    {
+        check_degree(numerator_degree, limits)?;
+        check_degree(denominator_degree, limits)?;
+    }
+
+    let rational = match RationalFunction::from_expr_algebraic(integrand) {
+        Ok(function) => Some(function),
+        Err(RationalFunctionError::UnsupportedExpression(_)) => None,
+        Err(RationalFunctionError::ExponentOverflow) => {
+            return Err(ComputationFailure::ResourceLimit(rational_resource(
+                IntegrationResource::Degree,
+                limits.integration.rational_integration.max_degree,
+            )));
+        }
+        Err(_) => None,
+    };
+
+    if let Some(function) = rational {
+        check_rational_function(&function, variable, limits)?;
+        if let Some(reason) = denominator_divergence(&function, lower, upper, limits, &mut meter)? {
+            return Err(ComputationFailure::Divergent(reason));
+        }
+        let source_conditions =
+            filter_removable_rational_conditions(integrand.domain_conditions(), variable)?;
+        check_conditions_on_interval(
+            &source_conditions,
+            variable,
+            lower,
+            upper,
+            limits,
+            &mut meter,
+        )?;
+
+        if is_arctangent_family(&function, variable) {
+            return arctangent_integral(
+                &function,
+                variable,
+                lower,
+                upper,
+                source_conditions,
+                limits,
+                &mut meter,
+            );
+        }
+
+        let integral = match integrate_rational_with_limits(
+            &function,
+            variable,
+            limits.integration.rational_integration,
+        ) {
+            Ok(integral) => integral,
+            Err(error) => return Err(map_integration_error(error)),
+        };
+        integral
+            .verify_derivative(&function)
+            .map_err(map_integration_error)?;
+        let mut validity_conditions = source_conditions;
+        for requirement in integral.domain_requirements() {
+            let roots = locate_roots(requirement, lower, upper, limits, &mut meter)?;
+            if let Some(reason) = divergence_from_roots(roots) {
+                return Err(ComputationFailure::Divergent(reason));
+            }
+            validity_conditions.push(DomainCondition::NonZero(requirement.to_expr()));
+        }
+        canonicalize_conditions(&mut validity_conditions);
+        check_conditions_on_interval(
+            &validity_conditions,
+            variable,
+            lower,
+            upper,
+            limits,
+            &mut meter,
+        )?;
+        let antiderivative = integral.to_expr().map_err(|_| {
+            ComputationFailure::Unsupported(DefiniteIntegralUnsupported::EndpointValue)
+        })?;
+        let value =
+            endpoint_difference(&antiderivative, variable, lower, upper, limits, &mut meter)?;
+        return Ok(make_finite(
+            value,
+            antiderivative,
+            lower,
+            upper,
+            DefiniteIntegralMethod::RationalBackend,
+            validity_conditions,
+        ));
+    }
+
+    let execution = integrate_native_with_limits(integrand, variable, limits.integration);
+    let certificate: CertifiedAntiderivative = match execution.outcome() {
+        Ok(certificate) => certificate.clone(),
+        Err(failure) => return Err(map_native_failure(failure)),
+    };
+    let mut validity_conditions = integrand.domain_conditions().to_vec();
+    validity_conditions.extend(certificate.validity_conditions().iter().cloned());
+    validity_conditions.extend(certificate.expression().domain_conditions().iter().cloned());
+    canonicalize_conditions(&mut validity_conditions);
+    check_conditions_on_interval(
+        &validity_conditions,
+        variable,
+        lower,
+        upper,
+        limits,
+        &mut meter,
+    )?;
+    let antiderivative = certificate.expression().clone();
+    let value = endpoint_difference(&antiderivative, variable, lower, upper, limits, &mut meter)?;
+    Ok(make_finite(
+        value,
+        antiderivative,
+        lower,
+        upper,
+        DefiniteIntegralMethod::NativeAntiderivative,
+        validity_conditions,
+    ))
+}
+
+fn make_finite(
+    value: Expr,
+    antiderivative: Expr,
+    lower: &BigRational,
+    upper: &BigRational,
+    method: DefiniteIntegralMethod,
+    validity_conditions: Vec<DomainCondition>,
+) -> FiniteDefiniteIntegral {
+    FiniteDefiniteIntegral {
+        value,
+        certificate: DefiniteIntegralCertificate {
+            antiderivative,
+            lower: lower.clone(),
+            upper: upper.clone(),
+            method,
+            validity_conditions,
+        },
+    }
+}
+
+fn arctangent_integral(
+    function: &RationalFunction,
+    variable: &Symbol,
+    lower: &BigRational,
+    upper: &BigRational,
+    source_conditions: Vec<DomainCondition>,
+    limits: DefiniteIntegralLimits,
+    meter: &mut WorkMeter,
+) -> Calculation<FiniteDefiniteIntegral> {
+    let antiderivative = Expr::arctan(Expr::symbol(variable.name()));
+    let derivative = differentiate(&antiderivative, variable).map_err(|_| {
+        ComputationFailure::Unsupported(DefiniteIntegralUnsupported::CertificateMismatch)
+    })?;
+    let derivative = RationalFunction::from_expr_algebraic(&derivative).map_err(|_| {
+        ComputationFailure::Unsupported(DefiniteIntegralUnsupported::CertificateMismatch)
+    })?;
+    if derivative != *function {
+        return Err(ComputationFailure::Unsupported(
+            DefiniteIntegralUnsupported::CertificateMismatch,
+        ));
+    }
+    let mut conditions = source_conditions;
+    conditions.extend(antiderivative.domain_conditions().iter().cloned());
+    canonicalize_conditions(&mut conditions);
+    check_conditions_on_interval(&conditions, variable, lower, upper, limits, meter)?;
+    let value = endpoint_difference(&antiderivative, variable, lower, upper, limits, meter)?;
+    Ok(make_finite(
+        value,
+        antiderivative,
+        lower,
+        upper,
+        DefiniteIntegralMethod::ArctangentFamily,
+        conditions,
+    ))
+}
+
+fn is_arctangent_family(function: &RationalFunction, variable: &Symbol) -> bool {
+    if function.numerator() != &Polynomial::one() {
+        return false;
+    }
+    let denominator = function.denominator();
+    if denominator.variables() != [variable.clone()] || denominator.term_count() != 2 {
+        return false;
+    }
+    let mut constant = false;
+    let mut square = false;
+    for (exponents, coefficient) in denominator.terms() {
+        match exponents {
+            [0] if coefficient.is_one() => constant = true,
+            [2] if coefficient.is_one() => square = true,
+            _ => return false,
+        }
+    }
+    constant && square
+}
+
+fn filter_removable_rational_conditions(
+    conditions: &[DomainCondition],
+    variable: &Symbol,
+) -> Calculation<Vec<DomainCondition>> {
+    let mut kept = Vec::new();
+    for condition in conditions {
+        match condition {
+            DomainCondition::NonZero(argument) => {
+                if let Ok(rational) = RationalFunction::from_expr_algebraic(argument) {
+                    if rational.numerator().is_zero() {
+                        return Err(ComputationFailure::Unsupported(
+                            DefiniteIntegralUnsupported::UncertifiedDomain,
+                        ));
+                    }
+                    let depends_only_on_var = rational
+                        .numerator()
+                        .variables()
+                        .iter()
+                        .chain(rational.denominator().variables())
+                        .all(|symbol| symbol == variable);
+                    if depends_only_on_var {
+                        // Nonzero univariate rational factors vanish only on a finite set.
+                        continue;
+                    }
+                }
+                kept.push(condition.clone());
+            }
+            _ => kept.push(condition.clone()),
+        }
+    }
+    Ok(kept)
+}
+
+fn parametric_rational_definite_integral(
+    integrand: &Expr,
+    variable: &Symbol,
+    lower: &BigRational,
+    upper: &BigRational,
+    limits: DefiniteIntegralLimits,
+    meter: &mut WorkMeter,
+) -> Calculation<FiniteDefiniteIntegral> {
+    let function = match RationalFunction::from_expr_algebraic(integrand) {
+        Ok(function) => function,
+        Err(RationalFunctionError::ExponentOverflow) => {
+            return Err(ComputationFailure::ResourceLimit(rational_resource(
+                IntegrationResource::Degree,
+                limits.integration.rational_integration.max_degree,
+            )));
+        }
+        Err(_) => {
+            return Err(ComputationFailure::Unsupported(
+                DefiniteIntegralUnsupported::OtherVariables,
+            ));
+        }
+    };
+    let max_degree = limits.integration.rational_integration.max_degree;
+    let degree_in_var = |poly: &Polynomial| -> usize {
+        poly.variables()
+            .iter()
+            .position(|symbol| symbol == variable)
+            .and_then(|idx| poly.terms().filter_map(|(e, _)| e.get(idx).copied()).max())
+            .unwrap_or(0) as usize
+    };
+    let num_deg = degree_in_var(function.numerator());
+    let den_deg = degree_in_var(function.denominator());
+    check_degree(num_deg.min(max_degree.saturating_add(1)), limits)?;
+    check_degree(den_deg.min(max_degree.saturating_add(1)), limits)?;
+
+    let retained_conditions =
+        filter_removable_rational_conditions(integrand.domain_conditions(), variable)?;
+    let mut param_conditions = Vec::new();
+    for condition in retained_conditions {
+        let involves_var = match &condition {
+            DomainCondition::NonZero(arg) => arg.contains_symbol(variable),
+            DomainCondition::Predicate { args, .. } => {
+                args.iter().any(|arg| arg.contains_symbol(variable))
+            }
+        };
+        if involves_var {
+            return Err(ComputationFailure::Unsupported(
+                DefiniteIntegralUnsupported::UncertifiedDomain,
+            ));
+        }
+        param_conditions.push(condition);
+    }
+
+    let denominator = function.denominator();
+    if !denominator.variables().contains(variable) {
+        return parametric_polynomial_over_param_denominator(
+            &function,
+            variable,
+            lower,
+            upper,
+            param_conditions,
+            meter,
+        );
+    }
+    if denominator.variables() == [variable.clone()] {
+        return parametric_univariate_denominator(
+            &function,
+            variable,
+            lower,
+            upper,
+            param_conditions,
+            limits,
+            meter,
+        );
+    }
+    Err(ComputationFailure::Unsupported(
+        DefiniteIntegralUnsupported::OtherVariables,
+    ))
+}
+
+fn pow_big_rational(base: &BigRational, exponent: u32) -> BigRational {
+    let mut result = BigRational::one();
+    let mut factor = base.clone();
+    let mut power = exponent;
+    while power > 0 {
+        if power & 1 == 1 {
+            result *= &factor;
+        }
+        power >>= 1;
+        if power > 0 {
+            factor = &factor * &factor;
+        }
+    }
+    result
+}
+
+fn parametric_polynomial_over_param_denominator(
+    function: &RationalFunction,
+    variable: &Symbol,
+    lower: &BigRational,
+    upper: &BigRational,
+    mut param_conditions: Vec<DomainCondition>,
+    meter: &mut WorkMeter,
+) -> Calculation<FiniteDefiniteIntegral> {
+    let numerator = function.numerator();
+    let denominator = function.denominator();
+    let vars = numerator.variables();
+    let var_index = vars.iter().position(|symbol| symbol == variable);
+    let mut value_terms = Vec::new();
+    let mut anti_terms = Vec::new();
+    let var_expr = Expr::symbol(variable.name());
+    for (exponents, coeff) in numerator.terms() {
+        meter.step()?;
+        let power = var_index
+            .and_then(|idx| exponents.get(idx).copied())
+            .unwrap_or(0);
+        let next_power = power.checked_add(1).ok_or(ComputationFailure::Unsupported(
+            DefiniteIntegralUnsupported::EndpointValue,
+        ))?;
+        let mut param_factors = Vec::new();
+        for (idx, &exp) in exponents.iter().enumerate() {
+            if Some(idx) == var_index || exp == 0 {
+                continue;
+            }
+            let factor = Expr::pow(Expr::symbol(vars[idx].name()), exp).map_err(|_| {
+                ComputationFailure::Unsupported(DefiniteIntegralUnsupported::EndpointValue)
+            })?;
+            param_factors.push(factor);
+        }
+        let denom_int = BigRational::from_integer(BigInt::from(next_power));
+        let weight = (pow_big_rational(upper, next_power) - pow_big_rational(lower, next_power))
+            / &denom_int;
+        if !weight.is_zero() {
+            let coefficient = Expr::from_normalized_rational(coeff * &weight);
+            value_terms.push(Expr::mul(
+                std::iter::once(coefficient).chain(param_factors.iter().cloned()),
+            ));
+        }
+        let anti_coefficient = Expr::from_normalized_rational(coeff / denom_int);
+        let var_pow = Expr::pow(var_expr.clone(), next_power).map_err(|_| {
+            ComputationFailure::Unsupported(DefiniteIntegralUnsupported::EndpointValue)
+        })?;
+        anti_terms.push(Expr::mul(
+            std::iter::once(anti_coefficient)
+                .chain(param_factors)
+                .chain([var_pow]),
+        ));
+    }
+    let value_poly = Polynomial::from_expr(&Expr::add(value_terms))
+        .map_err(|_| ComputationFailure::Unsupported(DefiniteIntegralUnsupported::EndpointValue))?;
+    let anti_poly = Polynomial::from_expr(&Expr::add(anti_terms))
+        .map_err(|_| ComputationFailure::Unsupported(DefiniteIntegralUnsupported::EndpointValue))?;
+    let value_rf = RationalFunction::new(value_poly, denominator.clone())
+        .map_err(|_| ComputationFailure::Unsupported(DefiniteIntegralUnsupported::EndpointValue))?;
+    let anti_rf = RationalFunction::new(anti_poly, denominator.clone())
+        .map_err(|_| ComputationFailure::Unsupported(DefiniteIntegralUnsupported::EndpointValue))?;
+    let mut value = value_rf
+        .to_expr()
+        .map_err(|_| ComputationFailure::Unsupported(DefiniteIntegralUnsupported::EndpointValue))?;
+    let antiderivative = anti_rf
+        .to_expr()
+        .map_err(|_| ComputationFailure::Unsupported(DefiniteIntegralUnsupported::EndpointValue))?;
+    if !denominator.variables().is_empty() {
+        param_conditions.push(DomainCondition::NonZero(denominator.to_expr()));
+    }
+    canonicalize_conditions(&mut param_conditions);
+    if !param_conditions.is_empty() {
+        value = value.with_conditions(param_conditions.iter().cloned());
+    }
+    Ok(make_finite(
+        value,
+        antiderivative,
+        lower,
+        upper,
+        DefiniteIntegralMethod::RationalBackend,
+        param_conditions,
+    ))
+}
+
+fn parametric_univariate_denominator(
+    function: &RationalFunction,
+    variable: &Symbol,
+    lower: &BigRational,
+    upper: &BigRational,
+    mut param_conditions: Vec<DomainCondition>,
+    limits: DefiniteIntegralLimits,
+    meter: &mut WorkMeter,
+) -> Calculation<FiniteDefiniteIntegral> {
+    if let Some(reason) = denominator_divergence(function, lower, upper, limits, meter)? {
+        return Err(ComputationFailure::Divergent(reason));
+    }
+    let numerator = function.numerator();
+    let denominator = function.denominator();
+    let vars = numerator.variables();
+    let var_index = vars.iter().position(|symbol| symbol == variable);
+    let var_expr = Expr::symbol(variable.name());
+    let mut grouped: BTreeMap<Vec<(usize, u32)>, Vec<Expr>> = BTreeMap::new();
+    for (exponents, coeff) in numerator.terms() {
+        meter.step()?;
+        let power = var_index
+            .and_then(|idx| exponents.get(idx).copied())
+            .unwrap_or(0);
+        let key = exponents
+            .iter()
+            .enumerate()
+            .filter_map(|(idx, &exp)| {
+                if Some(idx) == var_index || exp == 0 {
+                    None
+                } else {
+                    Some((idx, exp))
+                }
+            })
+            .collect::<Vec<_>>();
+        let term = if power == 0 {
+            Expr::from_normalized_rational(coeff.clone())
+        } else {
+            let vp = Expr::pow(var_expr.clone(), power).map_err(|_| {
+                ComputationFailure::Unsupported(DefiniteIntegralUnsupported::EndpointValue)
+            })?;
+            Expr::mul([Expr::from_normalized_rational(coeff.clone()), vp])
+        };
+        grouped.entry(key).or_default().push(term);
+    }
+    let mut value_terms = Vec::new();
+    let mut anti_terms = Vec::new();
+    for (key, var_terms) in grouped {
+        let num_poly = Polynomial::from_expr(&Expr::add(var_terms)).map_err(|_| {
+            ComputationFailure::Unsupported(DefiniteIntegralUnsupported::EndpointValue)
+        })?;
+        let piece_rf = RationalFunction::new(num_poly, denominator.clone()).map_err(|_| {
+            ComputationFailure::Unsupported(DefiniteIntegralUnsupported::EndpointValue)
+        })?;
+        let piece_expr = piece_rf.to_expr().map_err(|_| {
+            ComputationFailure::Unsupported(DefiniteIntegralUnsupported::EndpointValue)
+        })?;
+        let piece = definite_integral_inner(&piece_expr, variable, lower, upper, limits)?;
+        let mut param_factors = Vec::with_capacity(key.len());
+        for (idx, exp) in key {
+            let factor = Expr::pow(Expr::symbol(vars[idx].name()), exp).map_err(|_| {
+                ComputationFailure::Unsupported(DefiniteIntegralUnsupported::EndpointValue)
+            })?;
+            param_factors.push(factor);
+        }
+        value_terms.push(Expr::mul(
+            std::iter::once(piece.value().clone()).chain(param_factors.iter().cloned()),
+        ));
+        anti_terms.push(Expr::mul(
+            std::iter::once(piece.certificate().antiderivative().clone()).chain(param_factors),
+        ));
+        param_conditions.extend(piece.certificate().validity_conditions().iter().cloned());
+    }
+    canonicalize_conditions(&mut param_conditions);
+    let mut value = Expr::add(value_terms);
+    if !param_conditions.is_empty() {
+        value = value.with_conditions(param_conditions.iter().cloned());
+    }
+    Ok(make_finite(
+        value,
+        Expr::add(anti_terms),
+        lower,
+        upper,
+        DefiniteIntegralMethod::RationalBackend,
+        param_conditions,
+    ))
+}

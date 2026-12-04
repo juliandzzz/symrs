@@ -1,0 +1,34 @@
+[package]
+name = "symrs-hep"
+version = "0.1.0"
+edition = "2024"
+description = "HEP vertical slice: tensors, d-dimensional Dirac/Lorentz algebra, kinematics, SU(N_c) color algebra, and Laporta IBP reduction"
+license = "MIT"
+autobenches = false
+
+[[test]]
+name = "ibp_reduction"
+path = "tests/ibp/ibp_reduction.rs"
+
+[[test]]
+name = "graph_ibp"
+path = "tests/ibp/graph_ibp.rs"
+
+[[bench]]
+harness = false
+name = "ibp_reduction"
+test = false
+
+[[bench]]
+harness = false
+name = "graph_ibp"
+test = false
+
+[dependencies]
+num-bigint = "0.4"
+num-rational = "0.4"
+num-traits = "0.2"
+rayon = "1"
+symrs-algebra = { path = "../../algebra" }
+symrs-core = { path = "../../core" }
+thiserror = "2"

@@ -1,0 +1,20 @@
+[package]
+name = "symrs-amo-optics"
+version = "0.1.0"
+edition = "2024"
+description = "Quantum optics (Moyal/Wigner/Q/P phase space, Gaussian symplectic, cavity QED), AMO/quantum chemistry (Wigner-Eckart, molecular SALCs, Boys/Obara-Saika integrals), and electrodynamics/optics (VSH, Mie, Fresnel, Zernike, Jones/Mueller)"
+license = "MIT"
+autobenches = false
+
+[dependencies]
+num-bigint = "0.4"
+num-rational = "0.4"
+num-traits = "0.2"
+rayon = "1"
+symrs = { path = "../../symrs" }
+symrs-core = { path = "../../core" }
+symrs-quantum = { path = "../quantum" }
+thiserror = "2"
+
+[dev-dependencies]
+symrs-algebra = { path = "../../algebra" }

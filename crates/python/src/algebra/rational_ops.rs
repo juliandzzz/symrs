@@ -1,0 +1,146 @@
+//! Algebraic rational-function operations: `together`, `apart`, and `cancel`.
+
+use std::collections::HashMap;
+
+use num_bigint::BigInt;
+use pyo3::prelude::*;
+use symrs::{
+    Expr, ExprView, RationalFunction, Symbol, partial_fraction_decomposition,
+    partial_fraction_decomposition_parametric, substitute,
+};
+
+use crate::support::symrs_error;
+
+/// Replaces opaque subexpressions with fresh symbols so rational arithmetic applies.
+pub(crate) struct AtomProtector {
+    atoms: Vec<(Symbol, Expr)>,
+}
+
+impl AtomProtector {
+    pub(crate) fn protect(expression: &Expr) -> PyResult<(Expr, Self)> {
+        let (mut protected, protector) = Self::protect_all(std::slice::from_ref(expression))?;
+        let value = protected.remove(0);
+        Ok((value, protector))
+    }
+
+    pub(crate) fn protect_all(expressions: &[Expr]) -> PyResult<(Vec<Expr>, Self)> {
+        let mut atoms = Vec::new();
+        let protected = expressions
+            .iter()
+            .map(|expression| protect_node(expression, &mut atoms))
+            .collect::<PyResult<Vec<_>>>()?;
+        Ok((protected, Self { atoms }))
+    }
+
+    pub(crate) fn restore(&self, expression: &Expr) -> PyResult<Expr> {
+        if self.atoms.is_empty() {
+            return Ok(expression.clone());
+        }
+        let mapping = self
+            .atoms
+            .iter()
+            .map(|(symbol, value)| (Expr::symbol(symbol.name()), value.clone()))
+            .collect::<HashMap<_, _>>();
+        substitute(expression, &mapping).map_err(symrs_error)
+    }
+}
+
+fn protect_node(expression: &Expr, atoms: &mut Vec<(Symbol, Expr)>) -> PyResult<Expr> {
+    match expression.view() {
+        ExprView::Function { .. } | ExprView::RationalPow { .. } => {
+            let key = expression.without_conditions();
+            if let Some((existing, _)) = atoms
+                .iter()
+                .find(|(_, value)| value.without_conditions() == key)
+            {
+                return Ok(Expr::symbol(existing.name()));
+            }
+            let symbol = Symbol::new(format!("__cas_atom_{}", atoms.len()));
+            atoms.push((symbol.clone(), expression.clone()));
+            Ok(Expr::symbol(symbol.name()))
+        }
+        ExprView::Add(terms) => Ok(Expr::add(
+            terms
+                .iter()
+                .map(|term| protect_node(term, atoms))
+                .collect::<PyResult<Vec<_>>>()?,
+        )),
+        ExprView::Mul(factors) => Ok(Expr::mul(
+            factors
+                .iter()
+                .map(|factor| protect_node(factor, atoms))
+                .collect::<PyResult<Vec<_>>>()?,
+        )),
+        ExprView::Pow { base, exponent } => {
+            Expr::pow(protect_node(base, atoms)?, exponent.clone()).map_err(symrs_error)
+        }
+        _ => Ok(expression.clone()),
+    }
+}
+
+fn rational_form(expression: &Expr) -> PyResult<RationalFunction> {
+    RationalFunction::from_expr_algebraic(expression).map_err(symrs_error)
+}
+
+/// Combines an additive expression over a single common denominator.
+pub(crate) fn together(expression: &Expr) -> PyResult<Expr> {
+    let normalized = symrs::combine_fractional_powers(expression, None);
+    let (protected, protector) = AtomProtector::protect(&normalized)?;
+    let combined = rational_form(&protected)?.to_expr().map_err(symrs_error)?;
+    let restored = protector.restore(&combined)?;
+    Ok(symrs::combine_fractional_powers(&restored, None))
+}
+
+/// Cancels common polynomial factors in every rational subexpression.
+pub(crate) fn cancel(expression: &Expr) -> PyResult<Expr> {
+    let normalized = symrs::combine_fractional_powers(expression, None);
+    let (protected, protector) = AtomProtector::protect(&normalized)?;
+    let cancelled = rational_form(&protected)?.to_expr().map_err(symrs_error)?;
+    let restored = protector.restore(&cancelled)?;
+    Ok(symrs::combine_fractional_powers(&restored, None))
+}
+
+fn fraction_piece(numerator: &Expr, denominator: &Expr, multiplicity: u32) -> PyResult<Expr> {
+    let power = Expr::pow(denominator.clone(), -BigInt::from(multiplicity)).map_err(symrs_error)?;
+    Ok(Expr::mul([numerator.clone(), power]))
+}
+
+/// Decomposes a rational expression into partial fractions with respect to `variable`.
+pub(crate) fn apart(expression: &Expr, variable: &Symbol) -> PyResult<Expr> {
+    let (protected, protector) = AtomProtector::protect(expression)?;
+    let rational = rational_form(&protected)?;
+    let univariate = [rational.numerator(), rational.denominator()]
+        .iter()
+        .all(|polynomial| {
+            polynomial
+                .variables()
+                .iter()
+                .all(|symbol| symbol == variable)
+        });
+    let decomposition = if univariate {
+        let decomposition =
+            partial_fraction_decomposition(&rational, variable).map_err(symrs_error)?;
+        let mut pieces = vec![decomposition.polynomial_part.to_expr()];
+        for term in &decomposition.terms {
+            pieces.push(fraction_piece(
+                &term.numerator.to_expr(),
+                &term.denominator.to_expr(),
+                term.multiplicity,
+            )?);
+        }
+        Expr::add(pieces)
+    } else {
+        let decomposition =
+            partial_fraction_decomposition_parametric(&rational, variable).map_err(symrs_error)?;
+        let mut pieces = vec![decomposition.polynomial_part];
+        for term in &decomposition.terms {
+            pieces.push(fraction_piece(
+                &term.numerator,
+                &term.denominator,
+                term.multiplicity,
+            )?);
+        }
+        Expr::add(pieces)
+    };
+    protector.restore(&decomposition)
+}

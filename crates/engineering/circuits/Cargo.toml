@@ -1,0 +1,13 @@
+[package]
+name = "symrs-circuits"
+version = "0.1.0"
+edition = "2024"
+description = "Exact Laplace-domain modified nodal analysis (MNA) and Bode sensitivity for analog circuits"
+license = "MIT"
+autobenches = false
+
+[dependencies]
+symrs = { path = "../../symrs" }
+symrs-algebra = { path = "../../algebra" }
+symrs-core = { path = "../../core" }
+thiserror = "2"

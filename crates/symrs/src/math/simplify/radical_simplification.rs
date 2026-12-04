@@ -1,0 +1,679 @@
+use std::collections::BTreeMap;
+
+use num_bigint::BigInt;
+use num_rational::BigRational;
+use num_traits::{One, Signed, Zero};
+
+use crate::transform::{TransformLimits, rational_cancellation_with_limits};
+use crate::{Assumptions, DomainCondition, Expr, ExprView, Predicate, PredicateDecision};
+
+use super::rewrite_bottom_up;
+
+/// Rationalizes denominators made from one or two real square-root terms.
+/// Each term must be rational or a rational multiple of a square root of an
+/// exact nonnegative rational. A zero conjugate norm leaves the denominator
+/// unchanged, and the result retains the original domain conditions.
+#[must_use]
+pub fn radsimp(expr: &Expr) -> Expr {
+    rewrite_bottom_up(expr, rationalize_node)
+}
+
+/// Denests a principal square root of `a + b*sqrt(c)` when the branch and
+/// the denesting can be established over the exact rationals. Supports
+/// `sqrt`, `Sqrt`, and exact exponent `1/2` in either root position.
+#[must_use]
+pub fn sqrtdenest(expr: &Expr) -> Expr {
+    rewrite_bottom_up(expr, denest_node)
+}
+
+/// Collapses nested exact powers and combines sums sharing a fractional-power base.
+///
+/// Integer outer powers `(B^p)^k -> B^(p*k)` preserve all real domain conditions on `B`.
+/// Nested rational powers `(B^p)^q -> B^(p*q)` collapse only when `assumptions` establishes
+/// nonnegativity/positivity of `B`. Additive terms whose exponents on the same base differ
+/// by integers factor out the lowest fractional exponent and simplify the remaining sum.
+#[must_use]
+pub fn combine_fractional_powers(expr: &Expr, assumptions: Option<&Assumptions>) -> Expr {
+    let empty = Assumptions::new();
+    let facts = assumptions.unwrap_or(&empty);
+    let normalized = rewrite_bottom_up(expr, |node| collapse_nested_power(node, facts));
+    let factored = rewrite_bottom_up(&normalized, factor_fractional_power_sum);
+    if factored == normalized {
+        normalized
+    } else {
+        rewrite_bottom_up(&factored, |node| collapse_nested_power(node, facts))
+    }
+}
+
+fn rationalize_node(expr: &Expr) -> Option<Expr> {
+    match expr.view() {
+        ExprView::Pow { base, exponent } if exponent.is_negative() => {
+            let reciprocal = rationalized_reciprocal(base)?;
+            Some(Expr::pow(reciprocal, -exponent).expect("the result exponent is positive"))
+        }
+        ExprView::RationalPow { base, exponent } if exponent == &-half() => {
+            let radicand = base.as_rational()?.clone();
+            radicand.is_positive().then(|| {
+                let reciprocal = radicand.recip();
+                scale(&SquareRoot::RationalPower.build(radicand), reciprocal)
+            })
+        }
+        _ => None,
+    }
+}
+
+fn rationalized_reciprocal(denominator: &Expr) -> Option<Expr> {
+    if let ExprView::Add([left, right]) = denominator.view() {
+        let norm = square_of_term(left)? - square_of_term(right)?;
+        // A nonzero norm proves that neither the denominator nor its conjugate vanishes.
+        return (!norm.is_zero()).then(|| {
+            let inverse = norm.recip();
+            Expr::add([scale(left, inverse.clone()), scale(right, -inverse)])
+        });
+    }
+
+    let (coefficient, radicand) = scaled_root(denominator)?;
+    let square = &coefficient * &coefficient * radicand;
+    (!square.is_zero()).then(|| scale(denominator, square.recip()))
+}
+
+fn square_of_term(term: &Expr) -> Option<BigRational> {
+    if let Some(value) = term.as_rational() {
+        return Some(value * value);
+    }
+    let (coefficient, radicand) = scaled_root(term)?;
+    Some(&coefficient * &coefficient * radicand)
+}
+
+fn denest_node(expr: &Expr) -> Option<Expr> {
+    let (outer, radicand) = square_root(expr)?;
+    let ExprView::Add([first, second]) = radicand.view() else {
+        return None;
+    };
+    let (a, term) = if let Some(a) = first.as_rational() {
+        (a, second)
+    } else {
+        (second.as_rational()?, first)
+    };
+    let (b, c) = scaled_root(term)?;
+
+    if let Some(root) = SquareRoot::RationalPower.build(c.clone()).as_rational() {
+        let value = a + b * root;
+        return (!value.is_negative()).then(|| outer.build(value));
+    }
+
+    let discriminant = a * a - &b * &b * c;
+    if a.is_negative() || discriminant.is_negative() {
+        return None;
+    }
+    let delta = SquareRoot::RationalPower.build(discriminant);
+    let delta = delta.as_rational()?;
+    // 0 <= delta <= a, so u >= v >= 0. The sign of b fixes the cross term
+    // of (sqrt(u) +/- sqrt(v))^2, and even the difference is nonnegative.
+    let upper = outer.build((a + delta) * half());
+    let lower = outer.build((a - delta) * half());
+    let signed_lower = if b.is_negative() {
+        scale(&lower, -BigRational::one())
+    } else {
+        lower
+    };
+    Some(Expr::add([upper, signed_lower]))
+}
+
+fn scaled_root(term: &Expr) -> Option<(BigRational, &BigRational)> {
+    let (coefficient, root) = match term.view() {
+        ExprView::Mul([coefficient, root]) => (coefficient.as_rational()?.clone(), root),
+        _ => (BigRational::one(), term),
+    };
+    let (_, radicand) = square_root(root)?;
+    let c = radicand.as_rational()?;
+    (!c.is_negative()).then_some((coefficient, c))
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum SquareRoot<'a> {
+    Function(&'a str),
+    RationalPower,
+}
+
+impl SquareRoot<'_> {
+    fn build(self, value: BigRational) -> Expr {
+        let radicand = Expr::from_normalized_rational(value);
+        let root = Expr::pow_rational(radicand.clone(), half())
+            .expect("the exact radicand was proved nonnegative");
+        match self {
+            Self::Function(name) if root.as_rational().is_none() => Expr::apply(name, [radicand]),
+            _ => root,
+        }
+    }
+}
+
+pub(super) fn square_root(expr: &Expr) -> Option<(SquareRoot<'_>, &Expr)> {
+    match expr.view() {
+        ExprView::Function {
+            function,
+            args: [radicand],
+        } if matches!(function.name(), "sqrt" | "Sqrt") => {
+            Some((SquareRoot::Function(function.name()), radicand))
+        }
+        ExprView::RationalPow { base, exponent } if exponent == &half() => {
+            Some((SquareRoot::RationalPower, base))
+        }
+        _ => None,
+    }
+}
+
+fn scale(value: &Expr, coefficient: BigRational) -> Expr {
+    Expr::mul([Expr::from_normalized_rational(coefficient), value.clone()])
+}
+
+fn half() -> BigRational {
+    BigRational::new(1.into(), 2.into())
+}
+
+fn collapse_nested_power(node: &Expr, assumptions: &Assumptions) -> Option<Expr> {
+    match node.view() {
+        ExprView::Pow {
+            base,
+            exponent: outer,
+        } => {
+            if (outer.clone() % BigInt::from(2u8)).is_zero()
+                && let ExprView::Mul([coeff, inner]) = base.view()
+                && coeff
+                    .as_rational()
+                    .is_some_and(|r| *r == -BigRational::one())
+                && let Some((inner_base, inner_exp)) = inner_power_parts(inner)
+            {
+                let combined = inner_exp.clone() * BigRational::from_integer(outer.clone());
+                let mut conditions = node.domain_conditions().to_vec();
+                conditions.extend(base.domain_conditions().iter().cloned());
+                if !inner_exp.is_positive() || !outer.is_positive() {
+                    conditions.push(DomainCondition::NonZero(inner_base.clone()));
+                }
+                let built = build_rational_or_int_power(inner_base.clone(), combined)?;
+                return Some(built.with_conditions(conditions));
+            }
+            let (inner_base, inner_exp) = inner_power_parts(base)?;
+            let combined = inner_exp.clone() * BigRational::from_integer(outer.clone());
+            let mut conditions = node.domain_conditions().to_vec();
+            conditions.extend(base.domain_conditions().iter().cloned());
+            if !inner_exp.is_positive() || !outer.is_positive() {
+                conditions.push(DomainCondition::NonZero(inner_base.clone()));
+            }
+            let built = build_rational_or_int_power(inner_base.clone(), combined)?;
+            Some(built.with_conditions(conditions))
+        }
+        ExprView::RationalPow {
+            base,
+            exponent: outer,
+        } => {
+            let (inner_base, inner_exp) = inner_power_parts(base)?;
+            let positive = assumptions.decide(&Predicate::positive(inner_base.clone()))
+                == PredicateDecision::True;
+            let nonnegative = positive
+                || (inner_exp.is_positive()
+                    && outer.is_positive()
+                    && assumptions.decide(&Predicate::nonnegative(inner_base.clone()))
+                        == PredicateDecision::True);
+            if !nonnegative {
+                return None;
+            }
+            let combined = inner_exp * outer.clone();
+            let mut conditions = node.domain_conditions().to_vec();
+            conditions.extend(base.domain_conditions().iter().cloned());
+            let built = build_rational_or_int_power(inner_base.clone(), combined)?;
+            Some(built.with_conditions(conditions))
+        }
+        _ => None,
+    }
+}
+
+fn inner_power_parts(expr: &Expr) -> Option<(&Expr, BigRational)> {
+    match expr.view() {
+        ExprView::Pow { base, exponent } => {
+            Some((base, BigRational::from_integer(exponent.clone())))
+        }
+        ExprView::RationalPow { base, exponent } => Some((base, exponent.clone())),
+        ExprView::Function {
+            function,
+            args: [base, exponent],
+        } if matches!(function.name(), "principal_power" | "real_power") => {
+            Some((base, exponent.as_rational()?.clone()))
+        }
+        _ => square_root(expr).map(|(_, radicand)| (radicand, half())),
+    }
+}
+
+fn build_rational_or_int_power(base: Expr, exponent: BigRational) -> Option<Expr> {
+    if exponent.denom().is_one() {
+        Expr::pow(base, exponent.numer().clone()).ok()
+    } else {
+        Expr::pow_rational(base, exponent).ok()
+    }
+}
+
+fn rational_floor(value: &BigRational) -> BigInt {
+    let (numer, denom) = (value.numer(), value.denom());
+    let quotient = numer / denom;
+    let remainder = numer % denom;
+    if remainder.is_negative() {
+        quotient - 1
+    } else {
+        quotient
+    }
+}
+
+fn fractional_part(value: &BigRational) -> BigRational {
+    value - BigRational::from_integer(rational_floor(value))
+}
+
+struct TermFactors {
+    base_exponents: BTreeMap<Expr, (Expr, BigRational)>,
+    scalar: BigRational,
+}
+
+fn decompose_term_factors(term: &Expr) -> TermFactors {
+    let mut base_exponents = BTreeMap::<Expr, (Expr, BigRational)>::new();
+    let mut scalar = BigRational::one();
+    let mut stack = vec![term.clone()];
+    while let Some(item) = stack.pop() {
+        match item.view() {
+            ExprView::Rational(value) => scalar *= value,
+            ExprView::Mul(factors) => stack.extend(factors.iter().cloned()),
+            ExprView::Pow { base, exponent } => {
+                insert_factor(
+                    &mut base_exponents,
+                    base,
+                    BigRational::from_integer(exponent.clone()),
+                );
+            }
+            ExprView::RationalPow { base, exponent } => {
+                insert_factor(&mut base_exponents, base, exponent.clone());
+            }
+            _ => {
+                if let Some((_, radicand)) = square_root(&item) {
+                    insert_factor(&mut base_exponents, radicand, half());
+                } else {
+                    insert_factor(&mut base_exponents, &item, BigRational::one());
+                }
+            }
+        }
+    }
+    TermFactors {
+        base_exponents,
+        scalar,
+    }
+}
+
+fn insert_factor(
+    map: &mut BTreeMap<Expr, (Expr, BigRational)>,
+    base: &Expr,
+    exponent: BigRational,
+) {
+    let key = base.without_conditions();
+    match map.entry(key) {
+        std::collections::btree_map::Entry::Vacant(slot) => {
+            slot.insert((base.clone(), exponent));
+        }
+        std::collections::btree_map::Entry::Occupied(mut slot) => {
+            slot.get_mut().1 += exponent;
+        }
+    }
+}
+
+fn factor_fractional_power_sum(node: &Expr) -> Option<Expr> {
+    let ExprView::Add(terms) = node.view() else {
+        return None;
+    };
+    if terms.len() < 2 || node.node_count() > 1024 {
+        return None;
+    }
+    let mut current = node.clone();
+    let mut changed = false;
+    for _ in 0..4 {
+        let Some(next) = factor_one_fractional_base(&current) else {
+            break;
+        };
+        current = next;
+        changed = true;
+    }
+    changed.then_some(current)
+}
+
+fn factor_one_fractional_base(node: &Expr) -> Option<Expr> {
+    let ExprView::Add(terms) = node.view() else {
+        return None;
+    };
+    if terms.len() < 2 {
+        return None;
+    }
+    let decomposed: Vec<TermFactors> = terms.iter().map(decompose_term_factors).collect();
+    let mut counts = BTreeMap::<(Expr, BigRational), usize>::new();
+    for item in &decomposed {
+        for (base_key, (_, exp)) in &item.base_exponents {
+            if !exp.denom().is_one() {
+                *counts
+                    .entry((base_key.clone(), fractional_part(exp)))
+                    .or_insert(0) += 1;
+            }
+        }
+    }
+    let ((target_key, target_frac), best_count) = counts
+        .into_iter()
+        .max_by(|(k1, c1), (k2, c2)| c1.cmp(c2).then_with(|| k2.cmp(k1)))?;
+    if best_count < 2 {
+        return None;
+    }
+    let mut matching_indices = Vec::new();
+    let mut rest_terms = Vec::new();
+    let mut min_exponent: Option<BigRational> = None;
+    let mut original_base: Option<Expr> = None;
+    for (index, item) in decomposed.iter().enumerate() {
+        if let Some((base, exp)) = item.base_exponents.get(&target_key)
+            && !exp.denom().is_one()
+            && fractional_part(exp) == target_frac
+        {
+            matching_indices.push(index);
+            if min_exponent.as_ref().is_none_or(|best| exp < best) {
+                min_exponent = Some(exp.clone());
+            }
+            if original_base.is_none() {
+                original_base = Some(base.clone());
+            }
+        } else {
+            rest_terms.push(terms[index].clone());
+        }
+    }
+    let min_exp = min_exponent?;
+    let target_base = original_base?;
+    let mut inner_terms = Vec::with_capacity(matching_indices.len());
+    for index in matching_indices {
+        let item = &decomposed[index];
+        let mut factors = Vec::new();
+        if !item.scalar.is_one() {
+            factors.push(Expr::from_normalized_rational(item.scalar.clone()));
+        }
+        for (base_key, (base, exp)) in &item.base_exponents {
+            let adjusted = if base_key == &target_key {
+                exp - &min_exp
+            } else {
+                exp.clone()
+            };
+            if adjusted.is_zero() {
+                continue;
+            }
+            factors.push(build_rational_or_int_power(base.clone(), adjusted)?);
+        }
+        inner_terms.push(Expr::mul(factors));
+    }
+    let inner_sum = simplify_inner_sum(&Expr::add(inner_terms));
+    let factored = if inner_sum.is_zero() {
+        Expr::integer(0)
+    } else {
+        let common_power = build_rational_or_int_power(target_base, min_exp)?;
+        Expr::mul([inner_sum, common_power])
+    };
+    let candidate = if rest_terms.is_empty() {
+        factored
+    } else {
+        rest_terms.push(factored);
+        Expr::add(rest_terms)
+    }
+    .with_conditions(node.domain_conditions().iter().cloned());
+    let old_add_terms = terms.len();
+    let new_add_terms = match candidate.view() {
+        ExprView::Add(new_terms) => new_terms.len(),
+        _ => 1,
+    };
+    (candidate != *node
+        && (candidate.node_count() < node.node_count() || new_add_terms < old_add_terms))
+        .then_some(candidate)
+}
+
+fn simplify_inner_sum(expr: &Expr) -> Expr {
+    let expanded = expand_small_products(expr);
+    let best = if expanded.node_count() <= expr.node_count() {
+        expanded
+    } else {
+        expr.clone()
+    };
+    if let Ok(cancelled) = rational_cancellation_with_limits(&best, TransformLimits::default())
+        && cancelled.target().node_count() < best.node_count()
+    {
+        return cancelled.target().clone();
+    }
+    best
+}
+
+fn expand_small_products(expr: &Expr) -> Expr {
+    if expr.node_count() > 256 {
+        return expr.clone();
+    }
+    match expr.view() {
+        ExprView::Add(terms) => Expr::add(terms.iter().map(expand_small_products))
+            .with_conditions(expr.domain_conditions().iter().cloned()),
+        ExprView::Mul(factors) => {
+            let mut expanded_terms = vec![Expr::integer(1)];
+            for factor in factors {
+                let factor = expand_small_products(factor);
+                let pieces: Vec<Expr> = match factor.view() {
+                    ExprView::Add(terms) => terms.to_vec(),
+                    _ => vec![factor],
+                };
+                if expanded_terms.len().saturating_mul(pieces.len()) > 64 {
+                    return expr.clone();
+                }
+                let mut next = Vec::with_capacity(expanded_terms.len() * pieces.len());
+                for left in &expanded_terms {
+                    for right in &pieces {
+                        next.push(Expr::mul([left.clone(), right.clone()]));
+                    }
+                }
+                expanded_terms = next;
+            }
+            Expr::add(expanded_terms).with_conditions(expr.domain_conditions().iter().cloned())
+        }
+        _ => expr.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::DomainCondition;
+
+    fn sqrt(value: i32) -> Expr {
+        Expr::apply("sqrt", [Expr::integer(value)])
+    }
+
+    fn reciprocal(value: Expr) -> Expr {
+        Expr::pow(value, -1).expect("the test denominator is not literal zero")
+    }
+
+    #[test]
+    fn rationalizes_scaled_roots_and_exact_inverse_half_powers() {
+        let root = sqrt(3);
+        let source = reciprocal(Expr::mul([Expr::integer(-2), root.clone()]));
+        let result = radsimp(&source);
+        assert_eq!(
+            result,
+            Expr::mul([Expr::rational(-1, 6).unwrap(), root])
+                .with_conditions(source.domain_conditions().iter().cloned())
+        );
+        assert_eq!(radsimp(&result), result);
+
+        let three = Expr::integer(3);
+        let source = Expr::pow_rational(three.clone(), -half()).unwrap();
+        let expected = Expr::mul([
+            Expr::rational(1, 3).unwrap(),
+            Expr::pow_rational(three, half()).unwrap(),
+        ]);
+        assert_eq!(radsimp(&source), expected);
+    }
+
+    #[test]
+    fn rationalizes_binomial_conjugates_without_discarding_guards() {
+        let root = sqrt(2);
+        let denominator = Expr::add([Expr::integer(1), root.clone()]);
+        let source = Expr::pow(denominator.clone(), -2).unwrap();
+        let expected = Expr::pow(Expr::add([Expr::integer(-1), root.clone()]), 2).unwrap();
+        assert_eq!(
+            radsimp(&source),
+            expected.with_domain_condition(DomainCondition::NonZero(denominator))
+        );
+
+        let other_root = Expr::pow_rational(Expr::integer(3), half()).unwrap();
+        let denominator = Expr::add([root.clone(), other_root.clone()]);
+        let source = reciprocal(denominator.clone());
+        let expected = Expr::add([Expr::mul([Expr::integer(-1), root]), other_root]);
+        assert_eq!(
+            radsimp(&source),
+            expected.with_domain_condition(DomainCondition::NonZero(denominator))
+        );
+    }
+
+    #[test]
+    fn leaves_zero_norm_and_unproved_denominators_unchanged() {
+        for denominator in [
+            Expr::add([Expr::integer(2), sqrt(4)]),
+            Expr::add([Expr::symbol("x"), sqrt(2)]),
+            sqrt(0),
+            sqrt(-2),
+            Expr::apply("sqrt", [Expr::symbol("x")]),
+        ] {
+            let source = reciprocal(denominator);
+            assert_eq!(radsimp(&source), source);
+        }
+    }
+
+    #[test]
+    fn denests_principal_roots_for_both_cross_term_signs() {
+        let positive = Expr::apply(
+            "sqrt",
+            [Expr::add([
+                Expr::integer(5),
+                Expr::mul([Expr::integer(2), sqrt(6)]),
+            ])],
+        );
+        assert_eq!(sqrtdenest(&positive), Expr::add([sqrt(2), sqrt(3)]));
+
+        let negative = Expr::apply(
+            "Sqrt",
+            [Expr::add([
+                Expr::integer(7),
+                Expr::mul([Expr::integer(-4), sqrt(3)]),
+            ])],
+        );
+        assert_eq!(
+            sqrtdenest(&negative),
+            Expr::add([
+                Expr::integer(2),
+                Expr::mul([Expr::integer(-1), Expr::apply("Sqrt", [Expr::integer(3)])]),
+            ])
+        );
+    }
+
+    #[test]
+    fn denests_exact_rational_powers_inside_other_heads_with_original_guards() {
+        let root = Expr::pow_rational(Expr::integer(6), half()).unwrap();
+        let source = Expr::apply(
+            "f",
+            [Expr::pow_rational(
+                Expr::add([
+                    Expr::rational(5, 4).unwrap(),
+                    Expr::mul([Expr::rational(1, 2).unwrap(), root]),
+                ]),
+                half(),
+            )
+            .unwrap()],
+        );
+        let expected = Expr::apply(
+            "f",
+            [Expr::add([
+                Expr::pow_rational(Expr::rational(3, 4).unwrap(), half()).unwrap(),
+                Expr::pow_rational(Expr::rational(1, 2).unwrap(), half()).unwrap(),
+            ])
+            .with_conditions(source.domain_conditions().iter().cloned())],
+        );
+        assert_eq!(sqrtdenest(&source), expected);
+    }
+
+    #[test]
+    fn collapses_an_exact_inner_square_even_without_a_square_discriminant() {
+        let source = Expr::apply("sqrt", [Expr::add([Expr::integer(3), sqrt(4)])]);
+        assert_eq!(sqrtdenest(&source), sqrt(5));
+        let source = Expr::apply("sqrt", [Expr::add([Expr::integer(-1), sqrt(1)])]);
+        assert_eq!(sqrtdenest(&source), Expr::integer(0));
+    }
+
+    #[test]
+    fn leaves_denesting_unchanged_when_the_real_branch_or_exactness_fails() {
+        for radicand in [
+            Expr::add([Expr::integer(-7), Expr::mul([Expr::integer(4), sqrt(3)])]),
+            Expr::add([Expr::integer(3), Expr::mul([Expr::integer(2), sqrt(-4)])]),
+            Expr::add([Expr::integer(1), sqrt(2)]),
+            Expr::add([Expr::integer(2), sqrt(2)]),
+            Expr::add([Expr::symbol("x"), sqrt(2)]),
+        ] {
+            let source = Expr::apply("sqrt", [radicand]);
+            assert_eq!(sqrtdenest(&source), source);
+        }
+    }
+
+    #[test]
+    fn combines_nested_powers_and_common_fractional_power_sums() {
+        let x = Expr::symbol("x");
+        let d = Expr::symbol("D");
+        let d2 = Expr::pow(d.clone(), 2).unwrap();
+        let inv_d2 = Expr::pow(d2.clone(), -1).unwrap();
+        let base = Expr::add([
+            Expr::integer(1),
+            Expr::mul([
+                Expr::integer(-1),
+                Expr::pow(x.clone(), 2).unwrap(),
+                inv_d2.clone(),
+            ]),
+        ]);
+        let term1 = Expr::mul([
+            d2.clone(),
+            Expr::pow(x, 2).unwrap(),
+            Expr::pow(d2.clone(), -2).unwrap(),
+            Expr::pow_rational(base.clone(), BigRational::new((-3).into(), 2.into())).unwrap(),
+        ]);
+        let term2 = Expr::mul([
+            d2,
+            inv_d2,
+            Expr::pow_rational(base, BigRational::new((-1).into(), 2.into())).unwrap(),
+        ]);
+        let sum = Expr::add([term1, term2]);
+        let combined = combine_fractional_powers(&sum, None);
+        assert_eq!(
+            combined.without_conditions().to_string(),
+            "(1 - D^-2*x^2)^(-3/2)"
+        );
+
+        let a = Expr::symbol("a");
+        let b = Expr::symbol("b");
+        let z = Expr::symbol("z");
+        let rad_base = Expr::add([
+            Expr::mul([Expr::integer(2), z.clone()]),
+            Expr::pow(a.clone(), 2).unwrap(),
+            Expr::pow(b.clone(), 2).unwrap(),
+        ]);
+        let sqrt_b = Expr::pow_rational(rad_base.clone(), half()).unwrap();
+        let expr2 = Expr::add([
+            Expr::mul([
+                Expr::integer(-1),
+                Expr::add([z.clone(), Expr::pow(a, 2).unwrap()]),
+                Expr::pow(sqrt_b.clone(), -2).unwrap(),
+                Expr::pow_rational(rad_base, BigRational::new((-1).into(), 2.into())).unwrap(),
+            ]),
+            Expr::pow(sqrt_b, -1).unwrap(),
+        ]);
+        let combined2 = combine_fractional_powers(&expr2, None);
+        assert_eq!(
+            combined2.without_conditions().to_string(),
+            "(z + b^2)*(2*z + a^2 + b^2)^(-3/2)"
+        );
+    }
+}

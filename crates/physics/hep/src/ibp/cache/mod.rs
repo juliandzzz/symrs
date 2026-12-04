@@ -1,0 +1,681 @@
+//! Exact IBP expansions and symbolic recurrence rules, keyed by their problem.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, btree_map::Entry};
+use std::path::Path;
+use std::sync::{Arc, RwLock};
+
+use symrs_algebra::{RationalFunction, RationalFunctionError, Symbol};
+use thiserror::Error;
+
+use super::family::{IntegralFamily, IntegralId};
+use super::generator::{IbpRelation, SymbolicIbpRule, try_add_coefficient};
+use super::laporta::{IbpSystem, ReductionMethod, ReductionResult, SeedBounds};
+use super::{ExternalIbpTables, IbpInteropError, ReductionError};
+
+mod codec;
+
+#[cfg(test)]
+mod tests;
+
+/// The seed window and backend used when no cached identity or rule suffices.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CacheReductionOptions {
+    /// Seed bounds for the fallback Laporta solve.
+    pub bounds: SeedBounds,
+    /// Simultaneous exact replacements in the IBP coefficients.
+    pub specialization: BTreeMap<Symbol, RationalFunction>,
+    /// Laporta backend for the unresolved leaves.
+    pub method: ReductionMethod,
+    /// Prime count for the modular backend (ignored by direct reduction).
+    pub prime_count: usize,
+}
+
+impl Default for CacheReductionOptions {
+    fn default() -> Self {
+        Self {
+            bounds: SeedBounds::default(),
+            specialization: BTreeMap::new(),
+            method: ReductionMethod::Direct,
+            prime_count: 4,
+        }
+    }
+}
+
+/// Work accounted for by one cache-assisted reduction.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct CacheStats {
+    /// Distinct canonical roots resolved from the cache or known zero sectors.
+    pub hits: usize,
+    /// Distinct canonical roots expanded by a symbolic rule.
+    pub recurrence_hits: usize,
+    /// Distinct canonical roots sent directly to the Laporta fallback.
+    pub misses: usize,
+    /// Distinct unresolved roots and recurrence leaves sent to Laporta.
+    pub laporta_targets: usize,
+}
+
+/// Exact expansions of the requested targets under the supplied specialization.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CachedReduction {
+    /// Each original target spelling mapped to its expansion in canonical integrals.
+    pub solutions: BTreeMap<IntegralId, IbpRelation>,
+    /// The ordered union of the integrals on the right of these expansions.
+    pub masters: Vec<IntegralId>,
+    /// Cache, recurrence, and fallback usage.
+    pub stats: CacheStats,
+}
+
+/// Failure to use or persist the reduction cache.
+#[derive(Debug, Error)]
+pub enum IbpCacheError {
+    /// The rule was derived for a different family.
+    #[error("symbolic IBP rule belongs to another integral family")]
+    RuleFamilyMismatch,
+    /// The supplied integral has the wrong arity.
+    #[error("integral {0} has invalid arity for this cache")]
+    InvalidIntegral(IntegralId),
+    /// An expansion would not lower the target in Laporta order.
+    #[error("the expansion for {0} is neither an identity nor strictly descending")]
+    NonDescendingExpansion(IntegralId),
+    /// A reduction must have passed the backend's certification before it is imported.
+    #[error("cannot cache an uncertified IBP reduction")]
+    UncertifiedReduction,
+    /// Recurrence evaluation or fallback reduction failed.
+    #[error(transparent)]
+    Reduction(#[from] ReductionError),
+    /// An exact cache file could not be read, validated, or written.
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+}
+
+/// Thread-safe cache of rational reductions and certified symbolic rules.
+///
+/// Seed bounds are not part of the key: a result from a finite window stays
+/// exact but need not use a globally minimal master basis. This includes
+/// an identity for a target left free by that window. A matching rule or a
+/// subsequently imported descending result can still replace such an identity.
+/// Caller-supplied expansions can be used without verification; the cache
+/// does not track trust provenance through composition or persistence.
+#[derive(Debug, Default)]
+pub struct IbpReductionCache {
+    state: RwLock<CacheState>,
+}
+
+impl IbpReductionCache {
+    /// Creates an empty cache.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Inserts a certified symbolic rule, shared by all specializations.
+    ///
+    /// # Errors
+    /// Returns an error if `rule` was derived for a different family.
+    pub fn insert_rule(
+        &self,
+        family: &IntegralFamily,
+        rule: SymbolicIbpRule,
+    ) -> Result<(), IbpCacheError> {
+        let fingerprint = family.fingerprint();
+        if fingerprint != rule.family_fingerprint() {
+            return Err(IbpCacheError::RuleFamilyMismatch);
+        }
+        let key = codec::rule_key(&rule);
+        self.state
+            .write()
+            .expect("IBP cache lock poisoned")
+            .entry(fingerprint.clone())
+            .or_default()
+            .rules
+            .entry(key)
+            .or_insert_with(|| Arc::new(rule));
+        Ok(())
+    }
+
+    /// Reduces `targets` through cached expansions and rules, then makes at most
+    /// one Laporta solve over the distinct unresolved canonical leaves.
+    /// Each request plans against a single snapshot of the cache.
+    ///
+    /// # Errors
+    /// Returns an error for invalid targets, a failed recurrence evaluation, or
+    /// a failed fallback solve. A failed request never publishes new entries.
+    pub fn reduce_with_cache(
+        &self,
+        family: &IntegralFamily,
+        targets: &[IntegralId],
+        options: &CacheReductionOptions,
+    ) -> Result<CachedReduction, IbpCacheError> {
+        let canonical = targets
+            .iter()
+            .map(|target| canonical_id(family, target))
+            .collect::<Result<Vec<_>, _>>()?;
+        let roots: BTreeSet<_> = canonical.iter().cloned().collect();
+        let context = CacheRequest::new(&self.state, family, &options.specialization);
+        let plan = context.plan(&roots)?;
+        let mut stats = CacheStats::default();
+        for root in &roots {
+            match plan[root] {
+                Planned::Complete(_) => stats.hits += 1,
+                Planned::Recurrence(_) => stats.recurrence_hits += 1,
+                Planned::Laporta => stats.misses += 1,
+            }
+        }
+        let leaves: Vec<_> = plan
+            .iter()
+            .filter(|(_, step)| matches!(step, Planned::Laporta))
+            .map(|(target, _)| target.clone())
+            .collect();
+        stats.laporta_targets = leaves.len();
+        let fallback = laporta(family, &leaves, options)?;
+        let (resolved, updates) = finish_plan(plan, fallback)?;
+        let solutions: BTreeMap<_, _> = targets
+            .iter()
+            .cloned()
+            .zip(
+                canonical
+                    .iter()
+                    .map(|target| resolved[target].as_ref().clone()),
+            )
+            .collect();
+        let masters = solutions
+            .values()
+            .flat_map(|expansion| expansion.keys().cloned())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        context.publish(updates);
+        Ok(CachedReduction {
+            solutions,
+            masters,
+            stats,
+        })
+    }
+
+    /// Looks up a stored exact expansion, including aliases under family symmetry.
+    /// Known zero sectors return an empty expansion without requiring a stored entry.
+    pub fn lookup(
+        &self,
+        family: &IntegralFamily,
+        specialization: &BTreeMap<Symbol, RationalFunction>,
+        target: &IntegralId,
+    ) -> Option<IbpRelation> {
+        let target = canonical_id(family, target).ok()?;
+        if family.is_zero_sector(&target) {
+            return Some(IbpRelation::new());
+        }
+        CacheRequest::new(&self.state, family, specialization)
+            .get(&target)
+            .map(|expansion| expansion.as_ref().clone())
+    }
+
+    /// Stores a caller-supplied exact expansion for this specialization.
+    /// Canonicalizes both sides and combines equal terms. Conflicting entries
+    /// favor the simpler greatest RHS integral, then fewer terms, then exact
+    /// encoding order, independent of insertion order.
+    ///
+    /// # Errors
+    /// Returns an error for invalid integral IDs or a nonidentity expansion that
+    /// does not descend in Laporta order. This does not certify caller-supplied
+    /// coefficients; use only identities known to hold for this problem.
+    pub fn insert(
+        &self,
+        family: &IntegralFamily,
+        specialization: &BTreeMap<Symbol, RationalFunction>,
+        target: &IntegralId,
+        expansion: IbpRelation,
+    ) -> Result<(), IbpCacheError> {
+        let (target, expansion) = canonical_expansion(family, target, expansion)?;
+        CacheRequest::new(&self.state, family, specialization)
+            .publish([(target, Arc::new(expansion))]);
+        Ok(())
+    }
+
+    /// Imports external reductions atomically, without certifying the identities.
+    ///
+    /// Applies the supplied specialization simultaneously to all coefficients.
+    /// Results subsequently composed from these entries are not certified. Use
+    /// only identities from a trusted source, or call
+    /// [`Self::import_and_verify_tables`] instead.
+    ///
+    /// # Errors
+    /// Rejects invalid rational coefficients, mismatched integral arities, and
+    /// expansions incompatible with the cache’s ordering or zero sectors.
+    pub fn import_external_tables(
+        &self,
+        family: &IntegralFamily,
+        specialization: &BTreeMap<Symbol, RationalFunction>,
+        rules: &ExternalIbpTables,
+    ) -> Result<(), IbpInteropError> {
+        let entries = external_entries(family, specialization, rules)?;
+        CacheRequest::new(&self.state, family, specialization).publish(entries);
+        Ok(())
+    }
+
+    /// Proves each specialized external rule in the exact row span of the
+    /// IBP system generated for `family` with the supplied seed bounds.
+    ///
+    /// Existing entries for these targets are replaced; unrelated entries are
+    /// neither considered by the proof nor certified by this operation. The row
+    /// span is finite, so an otherwise valid identity may require a larger seed
+    /// window.
+    ///
+    /// # Errors
+    /// In addition to the errors of [`Self::import_external_tables`], returns
+    /// an error if any rule cannot be proved. The cache is unchanged on failure.
+    pub fn import_and_verify_tables(
+        &self,
+        family: &IntegralFamily,
+        specialization: &BTreeMap<Symbol, RationalFunction>,
+        rules: &ExternalIbpTables,
+        bounds: SeedBounds,
+    ) -> Result<(), IbpInteropError> {
+        let entries = external_entries(family, specialization, rules)?;
+        if !entries.is_empty() {
+            let targets = entries
+                .iter()
+                .map(|(target, _)| target.clone())
+                .collect::<Vec<_>>();
+            let system = IbpSystem::generate_without_symmetry_discovery(family, &targets, bounds)?;
+            system.verify_external_expansions(
+                specialization,
+                entries.iter().map(|(target, rhs)| (target, rhs.as_ref())),
+            )?;
+            let mut verified = Expansions::new();
+            for (target, expansion) in entries {
+                merge_entry(&mut verified, target, expansion);
+            }
+            CacheRequest::new(&self.state, family, specialization)
+                .publish_with(verified, |reductions, entries| reductions.extend(entries));
+        }
+        Ok(())
+    }
+
+    /// Imports an existing certified reduction for the supplied family and
+    /// specialization. These must be the ones used by the original solve.
+    ///
+    /// # Errors
+    /// Returns an error if the result was not certified or its expansions do not
+    /// meet the same validity requirements as [`Self::insert`].
+    pub fn insert_reduction_result(
+        &self,
+        family: &IntegralFamily,
+        specialization: &BTreeMap<Symbol, RationalFunction>,
+        result: &ReductionResult,
+    ) -> Result<(), IbpCacheError> {
+        let entries = certified_entries(family, result)?;
+        CacheRequest::new(&self.state, family, specialization).publish(entries);
+        Ok(())
+    }
+
+    /// Saves the exact reduction entries and rules in deterministic order.
+    ///
+    /// # Errors
+    /// Returns an error if the file exceeds the format limit or cannot be written.
+    pub fn save(&self, path: impl AsRef<Path>) -> Result<(), IbpCacheError> {
+        let bytes = codec::encode(&self.state.read().expect("IBP cache lock poisoned"))?;
+        std::fs::write(path, bytes)?;
+        Ok(())
+    }
+
+    /// Loads a cache written by [`Self::save`]. Use only trusted cache files:
+    /// the checksum detects corruption, not forgery or invalid IBP coefficients.
+    ///
+    /// # Errors
+    /// Returns an error if the file cannot be read, exceeds the format limit, or
+    /// does not have the expected format and checksum.
+    pub fn load(path: impl AsRef<Path>) -> Result<Self, IbpCacheError> {
+        Ok(Self {
+            state: RwLock::new(codec::read_file(path.as_ref())?),
+        })
+    }
+
+    /// Returns the number of stored exact expansions, not the number of rules.
+    pub fn len(&self) -> usize {
+        self.state
+            .read()
+            .expect("IBP cache lock poisoned")
+            .values()
+            .flat_map(|family| family.reductions.values())
+            .map(|entries| entries.len())
+            .sum()
+    }
+
+    /// Returns whether there are no stored exact expansions.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+#[derive(Debug, Default)]
+struct FamilyEntries {
+    rules: BTreeMap<Vec<u8>, Arc<SymbolicIbpRule>>,
+    reductions: BTreeMap<Vec<u8>, Arc<Expansions>>,
+}
+
+struct CacheRequest<'a> {
+    state: &'a RwLock<CacheState>,
+    family: &'a IntegralFamily,
+    specialization: &'a BTreeMap<Symbol, RationalFunction>,
+    specialization_key: Vec<u8>,
+}
+
+impl<'a> CacheRequest<'a> {
+    fn new(
+        state: &'a RwLock<CacheState>,
+        family: &'a IntegralFamily,
+        specialization: &'a BTreeMap<Symbol, RationalFunction>,
+    ) -> Self {
+        Self {
+            state,
+            family,
+            specialization,
+            specialization_key: codec::specialization_key(specialization),
+        }
+    }
+
+    fn get(&self, target: &IntegralId) -> Option<Expansion> {
+        let fingerprint = self.family.fingerprint();
+        self.state
+            .read()
+            .expect("IBP cache lock poisoned")
+            .get(fingerprint)?
+            .reductions
+            .get(self.specialization_key.as_slice())?
+            .get(target)
+            .cloned()
+    }
+
+    fn plan(
+        &self,
+        roots: &BTreeSet<IntegralId>,
+    ) -> Result<BTreeMap<IntegralId, Planned>, IbpCacheError> {
+        let fingerprint = self.family.fingerprint();
+        let (expansions, rules) = {
+            let state = self.state.read().expect("IBP cache lock poisoned");
+            state
+                .get(fingerprint)
+                .map_or_else(Default::default, |family| {
+                    (
+                        family
+                            .reductions
+                            .get(self.specialization_key.as_slice())
+                            .cloned(),
+                        family.rules.values().cloned().collect::<Vec<_>>(),
+                    )
+                })
+        };
+        let mut pending = roots.clone();
+        let mut plan = BTreeMap::new();
+        while let Some(target) = pending.pop_last() {
+            let step = if self.family.is_zero_sector(&target) {
+                Planned::Complete(Arc::new(IbpRelation::new()))
+            } else {
+                match expansions
+                    .as_ref()
+                    .and_then(|entries| entries.get(&target))
+                    .cloned()
+                {
+                    Some(expansion) if !is_identity(&target, &expansion) => {
+                        Planned::Complete(expansion)
+                    }
+                    previous => {
+                        if let Some(expansion) = self.apply_rule(&rules, &target)? {
+                            pending.extend(expansion.keys().cloned());
+                            Planned::Recurrence(expansion)
+                        } else {
+                            previous.map_or(Planned::Laporta, Planned::Complete)
+                        }
+                    }
+                }
+            };
+            plan.insert(target, step);
+        }
+        Ok(plan)
+    }
+
+    fn publish(self, entries: impl IntoIterator<Item = (IntegralId, Expansion)>) {
+        self.publish_with(entries, |reductions, entries| {
+            for (target, expansion) in entries {
+                merge_entry(reductions, target, expansion);
+            }
+        });
+    }
+
+    fn publish_with<I: IntoIterator<Item = (IntegralId, Expansion)>>(
+        self,
+        entries: I,
+        publish: impl FnOnce(&mut Expansions, std::iter::Peekable<I::IntoIter>),
+    ) {
+        let mut entries = entries.into_iter().peekable();
+        if entries.peek().is_none() {
+            return;
+        }
+        let fingerprint = self.family.fingerprint();
+        let mut state = self.state.write().expect("IBP cache lock poisoned");
+        let reductions = state
+            .entry(fingerprint.clone())
+            .or_default()
+            .reductions
+            .entry(self.specialization_key)
+            .or_default();
+        publish(Arc::make_mut(reductions), entries);
+    }
+
+    fn apply_rule(
+        &self,
+        rules: &[Arc<SymbolicIbpRule>],
+        target: &IntegralId,
+    ) -> Result<Option<IbpRelation>, ReductionError> {
+        for rule in rules {
+            if let Some(expansion) =
+                rule.apply_specialized(self.family, target, self.specialization)?
+            {
+                return Ok(Some(expansion));
+            }
+        }
+        Ok(None)
+    }
+}
+
+enum Planned {
+    Complete(Expansion),
+    Recurrence(IbpRelation),
+    Laporta,
+}
+
+// The order makes the recurrence traversals iterative, with each dependency
+// planned once and resolved before its parents.
+fn finish_plan(
+    plan: BTreeMap<IntegralId, Planned>,
+    mut fallback: Expansions,
+) -> Result<(Expansions, Expansions), ReductionError> {
+    let mut resolved = Expansions::new();
+    let mut updates = Expansions::new();
+    for (target, step) in plan {
+        let expansion = match step {
+            Planned::Complete(expansion) => {
+                resolved.insert(target, expansion);
+                continue;
+            }
+            Planned::Recurrence(expansion) => Arc::new(compose(expansion, &resolved)?),
+            Planned::Laporta => fallback
+                .remove(&target)
+                .expect("fallback includes every leaf"),
+        };
+        updates.insert(target.clone(), expansion.clone());
+        resolved.insert(target, expansion);
+    }
+    Ok((resolved, updates))
+}
+
+fn laporta(
+    family: &IntegralFamily,
+    leaves: &[IntegralId],
+    options: &CacheReductionOptions,
+) -> Result<Expansions, IbpCacheError> {
+    if leaves.is_empty() {
+        return Ok(Expansions::new());
+    }
+    let system = IbpSystem::generate(family, leaves, options.bounds)?;
+    let result = match options.method {
+        ReductionMethod::Direct => {
+            system.reduce_direct_specialized(leaves, &options.specialization)?
+        }
+        ReductionMethod::Modular => {
+            system.reduce_modular(leaves, &options.specialization, options.prime_count)?
+        }
+    };
+    Ok(certified_entries(family, &result)?.into_iter().collect())
+}
+
+fn external_entries(
+    family: &IntegralFamily,
+    specialization: &BTreeMap<Symbol, RationalFunction>,
+    rules: &ExternalIbpTables,
+) -> Result<Vec<(IntegralId, Expansion)>, IbpInteropError> {
+    let replacements: HashMap<_, _> = specialization
+        .iter()
+        .map(|(symbol, value)| (symbol.clone(), value.clone()))
+        .collect();
+    rules
+        .iter()
+        .map(|(target, expansion)| {
+            let expansion = expansion
+                .iter()
+                .map(|(term, coefficient)| {
+                    let coefficient = RationalFunction::from_expr_algebraic(coefficient)
+                        .and_then(|coefficient| {
+                            if replacements.is_empty() {
+                                Ok(coefficient)
+                            } else {
+                                coefficient.substitute(&replacements)
+                            }
+                        })
+                        .map_err(|source| IbpInteropError::Coefficient {
+                            target: target.clone(),
+                            term: term.clone(),
+                            source,
+                        })?;
+                    Ok((term.clone(), coefficient))
+                })
+                .collect::<Result<_, IbpInteropError>>()?;
+            let target = canonical_id(family, target)?;
+            let expansion = canonical_rhs(family, expansion, true)?;
+            if family.is_zero_sector(&target) && !expansion.is_empty() {
+                return Err(IbpInteropError::NonzeroZeroSector(target));
+            }
+            require_descending_or_identity(&target, &expansion)?;
+            Ok((target, Arc::new(expansion)))
+        })
+        .collect()
+}
+
+fn certified_entries(
+    family: &IntegralFamily,
+    result: &ReductionResult,
+) -> Result<Vec<(IntegralId, Expansion)>, IbpCacheError> {
+    if !result.stats.certified {
+        return Err(IbpCacheError::UncertifiedReduction);
+    }
+    result
+        .solutions
+        .iter()
+        .map(|(target, expansion)| {
+            let (target, expansion) = canonical_expansion(family, target, expansion.clone())?;
+            Ok((target, Arc::new(expansion)))
+        })
+        .collect()
+}
+
+fn canonical_expansion(
+    family: &IntegralFamily,
+    target: &IntegralId,
+    expansion: IbpRelation,
+) -> Result<(IntegralId, IbpRelation), IbpCacheError> {
+    let target = canonical_id(family, target)?;
+    let expansion = canonical_rhs(family, expansion, !family.is_zero_sector(&target))?;
+    require_descending_or_identity(&target, &expansion)?;
+    Ok((target, expansion))
+}
+
+fn canonical_rhs(
+    family: &IntegralFamily,
+    expansion: IbpRelation,
+    collect_rhs: bool,
+) -> Result<IbpRelation, IbpCacheError> {
+    let mut canonical = IbpRelation::new();
+    for (term, coefficient) in expansion {
+        let term = canonical_id(family, &term)?;
+        if collect_rhs && !family.is_zero_sector(&term) {
+            try_add_coefficient(&mut canonical, term, coefficient).map_err(ReductionError::from)?;
+        }
+    }
+    Ok(canonical)
+}
+
+fn require_descending_or_identity(
+    target: &IntegralId,
+    expansion: &IbpRelation,
+) -> Result<(), IbpCacheError> {
+    if !descends(target, expansion) && !is_identity(target, expansion) {
+        return Err(IbpCacheError::NonDescendingExpansion(target.clone()));
+    }
+    Ok(())
+}
+
+fn compose(
+    expansion: IbpRelation,
+    resolved: &Expansions,
+) -> Result<IbpRelation, RationalFunctionError> {
+    let mut result = IbpRelation::new();
+    for (term, coefficient) in expansion {
+        for (master, factor) in resolved[&term].iter() {
+            try_add_coefficient(&mut result, master.clone(), coefficient.mul(factor)?)?;
+        }
+    }
+    Ok(result)
+}
+
+fn canonical_id(family: &IntegralFamily, target: &IntegralId) -> Result<IntegralId, IbpCacheError> {
+    if target.len() != family.line_count() {
+        return Err(IbpCacheError::InvalidIntegral(target.clone()));
+    }
+    Ok(family.canonical(target))
+}
+
+fn descends(target: &IntegralId, expansion: &IbpRelation) -> bool {
+    expansion
+        .last_key_value()
+        .is_none_or(|(term, _)| term < target)
+}
+
+fn is_identity(target: &IntegralId, expansion: &IbpRelation) -> bool {
+    expansion.len() == 1 && expansion.get(target).is_some_and(RationalFunction::is_one)
+}
+
+fn merge_entry(reductions: &mut Expansions, target: IntegralId, expansion: Expansion) {
+    match reductions.entry(target) {
+        Entry::Vacant(entry) => {
+            entry.insert(expansion);
+        }
+        Entry::Occupied(mut entry) => {
+            let current = entry.get();
+            let greatest = expansion.last_key_value().map(|(term, _)| term);
+            let greatest_current = current.last_key_value().map(|(term, _)| term);
+            let rank = greatest
+                .cmp(&greatest_current)
+                .then_with(|| expansion.len().cmp(&current.len()));
+            if rank.is_lt()
+                || (rank.is_eq()
+                    && &expansion != current
+                    && codec::expansion_key(&expansion) < codec::expansion_key(current))
+            {
+                *entry.get_mut() = expansion;
+            }
+        }
+    }
+}
+
+type CacheState = BTreeMap<Arc<[u8]>, FamilyEntries>;
+type Expansions = BTreeMap<IntegralId, Expansion>;
+type Expansion = Arc<IbpRelation>;

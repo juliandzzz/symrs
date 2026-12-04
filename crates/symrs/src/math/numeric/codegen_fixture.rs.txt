@@ -1,0 +1,27 @@
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[allow(dead_code)]
+pub enum CodegenRuntimeError {
+    DomainViolation,
+    NonFiniteInput,
+    NonFiniteResult,
+}
+
+pub fn symrs_codegen_evaluate(x0: f64) -> Result<f64, CodegenRuntimeError> {
+    let __inputs: [f64; 1] = [x0];
+    if __inputs.iter().any(|value| !value.is_finite()) {
+        return Err(CodegenRuntimeError::NonFiniteInput);
+    }
+    let r0: f64 = 0.5;
+    let r1: f64 = __inputs[0];
+    let r2: f64 = r1.powi(2);
+    if r1 <= 0.0 {
+        return Err(CodegenRuntimeError::DomainViolation);
+    } // exact guard for register 3
+    let r3: f64 = r1.ln();
+    let r4: f64 = r0 + r2 + r3;
+    let __result = r4;
+    if !__result.is_finite() {
+        return Err(CodegenRuntimeError::NonFiniteResult);
+    }
+    Ok(__result)
+}

@@ -1,0 +1,619 @@
+use std::collections::{BTreeMap, btree_map::Entry};
+
+use num_traits::ToPrimitive;
+
+use super::{
+    AlgExtElem, AlgebraicExtension, ExtPoly, ExtensionError, factor_over_extension,
+    merge_extensions,
+};
+use crate::factorization::FactorizationLimits;
+use crate::{Expr, ExprView, Symbol};
+
+const MAX_VARIABLES: usize = 16;
+const MAX_TERMS: usize = 1024;
+const MAX_EXPRESSION_DEPTH: usize = 128;
+const MAX_COEFFICIENT_BITS: u64 = 4096;
+const MAX_WORK: usize = 1_000_000;
+
+/// Factors a polynomial expression over the compositum of the supplied fields.
+///
+/// Generator expressions are recognized by exact structural equality; other
+/// symbols are indeterminates. With no extensions, coefficients are rational.
+/// The result may use the compositum generator to write its coefficients.
+///
+/// # Errors
+///
+/// Rejects guarded or nonpolynomial inputs. Returns a resource error when
+/// bounded expansion, image factorization, or exact recombination cannot finish.
+pub fn factor_expr_with_extensions(
+    expr: &Expr,
+    extensions: &[AlgebraicExtension],
+) -> Result<Expr, ExtensionError> {
+    let (field, _) = merge_extensions(extensions)?;
+    let mut work = Work(MAX_WORK);
+    let mut parser = Parser {
+        field: &field,
+        variables: Vec::new(),
+    };
+    let input = parser.parse(expr, 0, &mut work)?;
+    if let Some(constant) = input.constant_value(&field) {
+        return Ok(constant.to_expr());
+    }
+
+    let chart = Chart::new(&input);
+    let image = chart.encode(&input, &field)?;
+    let factored = factor_over_extension(&image)?;
+    let unit = factored.unit();
+    let mut remaining = input.scale(&unit.inverse()?)?;
+    let mut available: Vec<_> = factored.factors().iter().map(|(_, m)| *m).collect();
+    let mut factors = Vec::new();
+
+    while let Some(Split {
+        factor,
+        quotient,
+        selected,
+    }) = chart.find_divisor(
+        &remaining,
+        factored.factors(),
+        &available,
+        &field,
+        &mut work,
+    )? {
+        factors.push(factor);
+        remaining = quotient;
+        for (capacity, count) in available.iter_mut().zip(selected) {
+            *capacity -= count;
+        }
+    }
+    factors.push(remaining);
+
+    let reconstructed = factors
+        .iter()
+        .try_fold(Sparse::constant(unit.clone())?, |product, factor| {
+            product.mul(factor, &mut work)
+        })?;
+    if reconstructed != input {
+        return Err(ExtensionError::CertificationFailed);
+    }
+    Ok(Expr::mul(
+        std::iter::once(unit.to_expr()).chain(
+            factors
+                .iter()
+                .map(|factor| factor.to_expr(&parser.variables)),
+        ),
+    ))
+}
+
+struct Work(usize);
+
+impl Work {
+    fn spend(&mut self, amount: usize) -> Result<(), ExtensionError> {
+        self.0 = self
+            .0
+            .checked_sub(amount)
+            .ok_or(ExtensionError::ResourceLimit)?;
+        Ok(())
+    }
+}
+
+struct Parser<'a> {
+    field: &'a AlgebraicExtension,
+    variables: Vec<Symbol>,
+}
+
+impl Parser<'_> {
+    fn parse(
+        &mut self,
+        expr: &Expr,
+        depth: usize,
+        work: &mut Work,
+    ) -> Result<Sparse, ExtensionError> {
+        if !expr.domain_conditions().is_empty() {
+            return Err(ExtensionError::NotPolynomial);
+        }
+        if depth == MAX_EXPRESSION_DEPTH {
+            return Err(ExtensionError::ResourceLimit);
+        }
+        work.spend(1)?;
+        if let Some(value) = self.field.named_element(expr) {
+            return Sparse::constant(value);
+        }
+
+        match expr.view() {
+            ExprView::Rational(value) => Sparse::constant(self.field.from_rational(value.clone())),
+            ExprView::Symbol(symbol) => {
+                let index = if let Some(index) = self.variables.iter().position(|v| v == symbol) {
+                    index
+                } else {
+                    let index = self.variables.len();
+                    if index == MAX_VARIABLES {
+                        return Err(ExtensionError::ResourceLimit);
+                    }
+                    self.variables.push(symbol.clone());
+                    index
+                };
+                let mut powers = CONSTANT;
+                powers[index] = 1;
+                Ok(Sparse(BTreeMap::from([(powers, self.field.one())])))
+            }
+            ExprView::Add(terms) => {
+                let mut sum = Sparse::default();
+                for term in terms {
+                    let parsed = self.parse(term, depth + 1, work)?;
+                    work.spend(parsed.0.len())?;
+                    for (powers, coefficient) in parsed.0 {
+                        sum.accumulate(powers, coefficient)?;
+                    }
+                }
+                Ok(sum)
+            }
+            ExprView::Mul(factors) => {
+                let mut product = Sparse::constant(self.field.one())?;
+                for factor in factors {
+                    product = product.mul(&self.parse(factor, depth + 1, work)?, work)?;
+                }
+                Ok(product)
+            }
+            ExprView::Pow { base, exponent } => {
+                let exponent = exponent.to_i64().ok_or(ExtensionError::ResourceLimit)?;
+                let mut base = self.parse(base, depth + 1, work)?;
+                if exponent < 0 {
+                    let constant = base
+                        .constant_value(self.field)
+                        .ok_or(ExtensionError::NotPolynomial)?;
+                    base = Sparse::constant(constant.inverse()?)?;
+                }
+                base.pow(exponent.unsigned_abs(), self.field, work)
+            }
+            _ => Err(ExtensionError::NotPolynomial),
+        }
+    }
+}
+
+type Powers = [usize; MAX_VARIABLES];
+const CONSTANT: Powers = [0; MAX_VARIABLES];
+
+#[derive(Clone, Default, PartialEq, Eq)]
+struct Sparse(BTreeMap<Powers, AlgExtElem>);
+
+impl Sparse {
+    fn constant(value: AlgExtElem) -> Result<Self, ExtensionError> {
+        let mut polynomial = Self::default();
+        polynomial.accumulate(CONSTANT, value)?;
+        Ok(polynomial)
+    }
+
+    fn constant_value(&self, field: &AlgebraicExtension) -> Option<AlgExtElem> {
+        match self.0.last_key_value() {
+            None => Some(field.zero()),
+            Some((&CONSTANT, value)) => Some(value.clone()),
+            _ => None,
+        }
+    }
+
+    fn accumulate(&mut self, powers: Powers, value: AlgExtElem) -> Result<(), ExtensionError> {
+        if value.is_zero() {
+            return Ok(());
+        }
+        let full = self.0.len() == MAX_TERMS;
+        match self.0.entry(powers) {
+            Entry::Vacant(slot) => {
+                if full {
+                    return Err(ExtensionError::ResourceLimit);
+                }
+                check_coefficient(&value)?;
+                slot.insert(value);
+            }
+            Entry::Occupied(mut slot) => {
+                let sum = slot.get().add(&value)?;
+                if sum.is_zero() {
+                    slot.remove();
+                } else {
+                    check_coefficient(&sum)?;
+                    slot.insert(sum);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn scale(&self, scalar: &AlgExtElem) -> Result<Self, ExtensionError> {
+        let mut result = Self::default();
+        for (powers, coefficient) in &self.0 {
+            result.accumulate(*powers, coefficient.mul(scalar)?)?;
+        }
+        Ok(result)
+    }
+
+    fn mul(&self, other: &Self, work: &mut Work) -> Result<Self, ExtensionError> {
+        work.spend(self.0.len() * other.0.len())?;
+        let mut product = Self::default();
+        for (left, a) in &self.0 {
+            for (right, b) in &other.0 {
+                product.accumulate(add_powers(left, right)?, a.mul(b)?)?;
+            }
+        }
+        Ok(product)
+    }
+
+    fn pow(
+        mut self,
+        mut power: u64,
+        field: &AlgebraicExtension,
+        work: &mut Work,
+    ) -> Result<Self, ExtensionError> {
+        let mut result = Self::constant(field.one())?;
+        while power != 0 {
+            if power & 1 == 1 {
+                result = result.mul(&self, work)?;
+            }
+            power >>= 1;
+            if power != 0 {
+                self = self.mul(&self, work)?;
+            }
+        }
+        Ok(result)
+    }
+
+    fn exact_quotient(
+        &self,
+        divisor: &Self,
+        work: &mut Work,
+    ) -> Result<Option<Self>, ExtensionError> {
+        let (divisor_powers, leading) = divisor.0.last_key_value().expect("nonzero candidate");
+        let inverse = leading.inverse()?;
+        let mut remainder = self.clone();
+        let mut quotient = Self::default();
+        while let Some((powers, coefficient)) = remainder.0.pop_last() {
+            let mut shift = CONSTANT;
+            for ((output, power), divisor_power) in shift.iter_mut().zip(powers).zip(divisor_powers)
+            {
+                let Some(difference) = power.checked_sub(*divisor_power) else {
+                    return Ok(None);
+                };
+                *output = difference;
+            }
+            work.spend(divisor.0.len())?;
+            let scalar = coefficient.mul(&inverse)?;
+            quotient.accumulate(shift, scalar.clone())?;
+            for (powers, coefficient) in divisor.0.iter().rev().skip(1) {
+                remainder
+                    .accumulate(add_powers(&shift, powers)?, scalar.mul(coefficient)?.neg())?;
+            }
+        }
+        Ok(Some(quotient))
+    }
+
+    fn to_expr(&self, variables: &[Symbol]) -> Expr {
+        Expr::add(self.0.iter().map(|(powers, coefficient)| {
+            let variables = variables
+                .iter()
+                .zip(powers)
+                .filter(|&(_, &power)| power != 0)
+                .map(|(variable, &power)| {
+                    Expr::pow(Expr::symbol(variable.name()), power).expect("positive power")
+                });
+            Expr::mul(std::iter::once(coefficient.to_expr()).chain(variables))
+        }))
+    }
+}
+
+fn check_coefficient(value: &AlgExtElem) -> Result<(), ExtensionError> {
+    for index in 0..value.field().degree() {
+        let coefficient = value.coefficient(index);
+        if coefficient.numer().bits().max(coefficient.denom().bits()) > MAX_COEFFICIENT_BITS {
+            return Err(ExtensionError::ResourceLimit);
+        }
+    }
+    Ok(())
+}
+
+fn add_powers(left: &Powers, right: &Powers) -> Result<Powers, ExtensionError> {
+    let mut sum = CONSTANT;
+    for ((slot, a), b) in sum.iter_mut().zip(left).zip(right) {
+        *slot = a.checked_add(*b).ok_or(ExtensionError::ResourceLimit)?;
+    }
+    Ok(sum)
+}
+
+// The image is injective inside the input degree box. Every exact divisor
+// lies in that box because degrees add separately in each variable.
+struct Chart(Vec<(usize, usize)>);
+
+struct Split {
+    factor: Sparse,
+    quotient: Sparse,
+    selected: Vec<u32>,
+}
+
+impl Chart {
+    fn new(polynomial: &Sparse) -> Self {
+        let mut degrees = CONSTANT;
+        for powers in polynomial.0.keys() {
+            for (degree, &power) in degrees.iter_mut().zip(powers) {
+                *degree = (*degree).max(power);
+            }
+        }
+        let mut order: Vec<_> = degrees
+            .into_iter()
+            .enumerate()
+            .filter(|&(_, degree)| degree != 0)
+            .collect();
+        order.sort_by_key(|&(_, degree)| degree);
+        Self(order)
+    }
+
+    fn encode(
+        &self,
+        polynomial: &Sparse,
+        field: &AlgebraicExtension,
+    ) -> Result<ExtPoly, ExtensionError> {
+        let limit = FactorizationLimits::default().max_degree;
+        let mut coefficients = Vec::new();
+        for (powers, value) in &polynomial.0 {
+            let mut power = 0usize;
+            for &(index, degree) in self.0.iter().rev() {
+                let radix = degree.checked_add(1).ok_or(ExtensionError::ResourceLimit)?;
+                power = power
+                    .checked_mul(radix)
+                    .and_then(|p| p.checked_add(powers[index]))
+                    .filter(|&p| p <= limit)
+                    .ok_or(ExtensionError::ResourceLimit)?;
+            }
+            if power >= coefficients.len() {
+                coefficients.resize_with(power + 1, || field.zero());
+            }
+            coefficients[power] = value.clone();
+        }
+        ExtPoly::new(field, coefficients)
+    }
+
+    fn decode(&self, image: &ExtPoly) -> Result<Sparse, ExtensionError> {
+        let degree = image.degree().expect("nonzero product of image factors");
+        let mut polynomial = Sparse::default();
+        for power in 0..=degree {
+            let coefficient = image.coefficient(power);
+            if coefficient.is_zero() {
+                continue;
+            }
+            let mut powers = CONSTANT;
+            let mut remaining = power;
+            for &(index, degree) in &self.0 {
+                let radix = degree + 1;
+                powers[index] = remaining % radix;
+                remaining /= radix;
+            }
+            if remaining != 0 {
+                return Err(ExtensionError::CertificationFailed);
+            }
+            polynomial.accumulate(powers, coefficient)?;
+        }
+        Ok(polynomial)
+    }
+
+    fn find_divisor(
+        &self,
+        remaining: &Sparse,
+        atoms: &[(ExtPoly, u32)],
+        available: &[u32],
+        field: &AlgebraicExtension,
+        work: &mut Work,
+    ) -> Result<Option<Split>, ExtensionError> {
+        let count: u32 = available.iter().sum();
+        let mut selected = vec![0; atoms.len()];
+        // One side of every proper split uses at most half the atoms;
+        // testing smallest multisets first makes any accepted divisor irreducible.
+        for size in 1..=count / 2 {
+            fill_first(&mut selected, available, size);
+            loop {
+                work.spend(1)?;
+                let mut image = ExtPoly::one(field);
+                for ((atom, _), &count) in atoms.iter().zip(&selected) {
+                    for _ in 0..count {
+                        work.spend(
+                            (image.degree().unwrap_or_default() + 1)
+                                * (atom.degree().unwrap_or_default() + 1),
+                        )?;
+                        image = image.mul(atom)?;
+                    }
+                }
+                let candidate = self.decode(&image)?;
+                // Carries can make an image divisor decode to a false divisor.
+                if let Some(quotient) = remaining.exact_quotient(&candidate, work)? {
+                    return Ok(Some(Split {
+                        factor: candidate,
+                        quotient,
+                        selected,
+                    }));
+                }
+                if !advance(&mut selected, available) {
+                    break;
+                }
+            }
+        }
+        Ok(None)
+    }
+}
+
+fn fill_first(selected: &mut [u32], available: &[u32], mut size: u32) {
+    for (count, &capacity) in selected.iter_mut().zip(available) {
+        *count = size.min(capacity);
+        size -= *count;
+    }
+    debug_assert_eq!(size, 0);
+}
+
+fn advance(selected: &mut [u32], available: &[u32]) -> bool {
+    let mut used = 0;
+    let mut free = 0;
+    for index in (0..selected.len()).rev() {
+        if selected[index] != 0 && free != 0 {
+            selected[index] -= 1;
+            fill_first(
+                &mut selected[index + 1..],
+                &available[index + 1..],
+                used + 1,
+            );
+            return true;
+        }
+        used += selected[index];
+        free += available[index] - selected[index];
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use num_rational::BigRational;
+
+    use super::*;
+    use crate::DomainCondition;
+
+    fn square_root(radicand: i64) -> AlgebraicExtension {
+        AlgebraicExtension::new(
+            [-radicand, 0, 1].map(|n| BigRational::from_integer(n.into())),
+            Expr::apply("sqrt", [Expr::integer(radicand)]),
+        )
+        .expect("quadratic extension")
+    }
+
+    fn polynomial(field: &AlgebraicExtension, expr: &Expr) -> Sparse {
+        let mut parser = Parser {
+            field,
+            variables: vec![Symbol::new("x"), Symbol::new("y")],
+        };
+        parser
+            .parse(expr, 0, &mut Work(MAX_WORK))
+            .expect("polynomial")
+    }
+
+    fn monic(poly: &Sparse) -> Sparse {
+        let (_, leading) = poly.0.last_key_value().expect("nonzero polynomial");
+        poly.scale(&leading.inverse().expect("nonzero coefficient"))
+            .expect("scale")
+    }
+
+    fn linear_factors(field: &AlgebraicExtension) -> [Expr; 2] {
+        let x = Expr::symbol("x");
+        let y = Expr::symbol("y");
+        [1, -1].map(|sign| {
+            Expr::add([
+                x.clone(),
+                Expr::mul([
+                    Expr::integer(sign),
+                    field.generator_expr().clone(),
+                    y.clone(),
+                ]),
+            ])
+        })
+    }
+
+    #[test]
+    fn bivariate_recombination_recovers_radical_factors_after_spurious_splits() {
+        let field = square_root(2);
+        let input = Expr::add([
+            Expr::pow(Expr::symbol("x"), 2).unwrap(),
+            Expr::mul([Expr::integer(-2), Expr::pow(Expr::symbol("y"), 2).unwrap()]),
+        ]);
+        let factored = factor_expr_with_extensions(&input, std::slice::from_ref(&field)).unwrap();
+        let ExprView::Mul(factors) = factored.view() else {
+            panic!("expected a product: {factored}")
+        };
+        let actual: Vec<_> = factors
+            .iter()
+            .filter(|term| matches!(term.view(), ExprView::Add(_)))
+            .map(|term| monic(&polynomial(&field, term)))
+            .collect();
+        assert_eq!(actual.len(), 2);
+        for expected in linear_factors(&field) {
+            assert!(actual.contains(&monic(&polynomial(&field, &expected))));
+        }
+        assert!(polynomial(&field, &factored) == polynomial(&field, &input));
+    }
+
+    #[test]
+    fn repeated_atoms_recombine_with_exact_multiplicity() {
+        let field = square_root(2);
+        let x = Expr::symbol("x");
+        let y = Expr::symbol("y");
+        let input = Expr::add([
+            Expr::pow(x.clone(), 2).unwrap(),
+            Expr::mul([
+                Expr::integer(2),
+                field.generator_expr().clone(),
+                x,
+                y.clone(),
+            ]),
+            Expr::mul([Expr::integer(2), Expr::pow(y, 2).unwrap()]),
+        ]);
+        let factored = factor_expr_with_extensions(&input, std::slice::from_ref(&field)).unwrap();
+        let terms = match factored.view() {
+            ExprView::Mul(factors) => factors,
+            _ => std::slice::from_ref(&factored),
+        };
+        assert!(terms.iter().any(|term| match term.view() {
+            ExprView::Pow { base, exponent } if exponent.to_u32() == Some(2) => {
+                monic(&polynomial(&field, base))
+                    == monic(&polynomial(&field, &linear_factors(&field)[0]))
+            }
+            _ => false,
+        }));
+        assert!(polynomial(&field, &factored) == polynomial(&field, &input));
+    }
+
+    #[test]
+    fn irreducible_polynomial_survives_reducible_image() {
+        let input = Expr::add([Expr::symbol("x"), Expr::symbol("y")]);
+        assert_eq!(factor_expr_with_extensions(&input, &[]).unwrap(), input);
+    }
+
+    #[test]
+    fn accepts_original_labels_of_an_already_merged_extension() {
+        let fields = [square_root(2), square_root(3)];
+        let (merged, images) = merge_extensions(&fields).unwrap();
+        let input = Expr::add([
+            Expr::pow(fields[0].generator_expr().clone(), 2).unwrap(),
+            fields[1].generator_expr().clone(),
+        ]);
+        let expected = images[0].pow(2).unwrap().add(&images[1]).unwrap().to_expr();
+        assert_eq!(
+            factor_expr_with_extensions(&input, &[merged]).unwrap(),
+            expected
+        );
+    }
+
+    #[test]
+    fn rejects_nonpolynomials_domains_and_oversized_images() {
+        let x = Expr::symbol("x");
+        let guarded = Expr::integer(2).with_domain_condition(DomainCondition::NonZero(x.clone()));
+        for input in [
+            guarded,
+            Expr::apply("sin", [x.clone()]),
+            Expr::pow(x.clone(), -1).unwrap(),
+        ] {
+            assert_eq!(
+                factor_expr_with_extensions(&input, &[]),
+                Err(ExtensionError::NotPolynomial)
+            );
+        }
+        assert_eq!(
+            factor_expr_with_extensions(&Expr::pow(x, 32_768).unwrap(), &[]),
+            Err(ExtensionError::ResourceLimit),
+        );
+    }
+
+    #[test]
+    fn reduces_zero_and_constants_in_the_coefficient_field() {
+        let field = square_root(2);
+        let square = Expr::pow(field.generator_expr().clone(), 2).unwrap();
+        assert_eq!(
+            factor_expr_with_extensions(&square, std::slice::from_ref(&field)).unwrap(),
+            Expr::integer(2),
+        );
+        let input = Expr::add([square, Expr::integer(-2)]);
+        assert_eq!(
+            factor_expr_with_extensions(&input, &[field]).unwrap(),
+            Expr::integer(0)
+        );
+    }
+}

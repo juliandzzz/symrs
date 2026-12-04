@@ -1,0 +1,41 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/algebra",
+  "crates/bioscience/bio",
+  "crates/bioscience/crnt",
+  "crates/compute/distributed",
+  "crates/compute/sparse-ad",
+  "crates/core",
+  "crates/cs/crypto",
+  "crates/cs/logic",
+  "crates/cs/ml",
+  "crates/cs/tcs",
+  "crates/cs/verify",
+  "crates/engineering/circuits",
+  "crates/engineering/control",
+  "crates/engineering/dsp",
+  "crates/engineering/mechanics",
+  "crates/integrate",
+  "crates/math/diffgeom",
+  "crates/math/sde",
+  "crates/math/stats",
+  "crates/math/tensor",
+  "crates/physics/amo-optics",
+  "crates/physics/condmat",
+  "crates/physics/continuum",
+  "crates/physics/gravity",
+  "crates/physics/hep",
+  "crates/physics/qft",
+  "crates/physics/quantum",
+  "crates/physics/statmech",
+  "crates/physics/string",
+  "crates/symrs",
+]
+exclude = ["crates/python"]
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.test]
+opt-level = 1

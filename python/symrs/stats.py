@@ -1,0 +1,296 @@
+"""Exact symbolic probability and finite graphical models.
+
+Construct univariate and multivariate probability laws, perform conjugate
+Bayesian updates, compute information measures, or infer posterior distributions
+in discrete factor graphs.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from fractions import Fraction
+from typing import TYPE_CHECKING, Union
+
+from . import _symrs
+from .core import Expr
+
+if TYPE_CHECKING:
+    from ._domain_stubs import (
+        Dirichlet,
+        Distribution,
+        Factor,
+        FactorGraph,
+        MultivariateNormal,
+        NormalInverseGamma,
+        NormalInverseWishart,
+        PiecewiseValue,
+        Wishart,
+        _SystemsModule,
+    )
+
+    _native: _SystemsModule = _symrs._stats
+else:
+    _native = _symrs._stats
+    Dirichlet = _native.Dirichlet
+    Distribution = _native.Distribution
+    Factor = _native.Factor
+    FactorGraph = _native.FactorGraph
+    MultivariateNormal = _native.MultivariateNormal
+    NormalInverseGamma = _native.NormalInverseGamma
+    NormalInverseWishart = _native.NormalInverseWishart
+    PiecewiseValue = _native.PiecewiseValue
+    Wishart = _native.Wishart
+
+__all__ = [
+    "Dirichlet",
+    "Distribution",
+    "Factor",
+    "FactorGraph",
+    "MultivariateNormal",
+    "NormalInverseGamma",
+    "NormalInverseWishart",
+    "PiecewiseValue",
+    "Wishart",
+    "beta_binomial",
+    "entropy",
+    "fisher_information",
+    "gamma_poisson",
+    "kl_divergence",
+    "normal_inverse_gamma",
+    "normal_normal",
+    "shannon_entropy",
+]
+
+_Scalar = Union[Expr, str, int, Fraction]
+
+
+def beta_binomial(alpha: _Scalar, beta: _Scalar, successes: int, trials: int) -> Distribution:
+    """Update a beta prior with a binomial observation.
+
+    Add the success count to the first shape parameter and the failure count to the second.
+
+    Parameters
+    ----------
+    alpha : Expr, str, int, or Fraction
+        Positive first shape of the beta prior.
+    beta : Expr, str, int, or Fraction
+        Positive second shape of the beta prior.
+    successes : int
+        Number of successes, between zero and ``trials``.
+    trials : int
+        Nonnegative number of Bernoulli trials.
+
+    Returns
+    -------
+    Distribution
+        Beta posterior for the success probability.
+
+    Examples
+    --------
+    >>> from symrs import systems as s
+    >>> s.beta_binomial(1, 1, 3, 4).mean().as_rational()
+    (2, 3)
+    """
+    return _native.beta_binomial(alpha, beta, successes, trials)
+
+
+def gamma_poisson(shape: _Scalar, rate: _Scalar, total: int, observations: int) -> Distribution:
+    """Update a gamma prior using independent unit-exposure Poisson counts.
+
+    The total count adds to the prior shape and the number of observations adds to the prior
+    rate.
+
+    Parameters
+    ----------
+    shape : Expr, str, int, or Fraction
+        Positive shape of the gamma prior.
+    rate : Expr, str, int, or Fraction
+        Positive rate of the gamma prior (not its scale).
+    total : int
+        Sum of the observed counts.
+    observations : int
+        Number of unit-exposure observations.
+
+    Returns
+    -------
+    Distribution
+        Gamma posterior for the Poisson rate.
+
+    Examples
+    --------
+    >>> from symrs import systems as s
+    >>> s.gamma_poisson(2, 1, 6, 3).mean().as_rational()
+    (2, 1)
+    """
+    return _native.gamma_poisson(shape, rate, total, observations)
+
+
+def normal_normal(
+    mean: _Scalar, variance: _Scalar, observation_variance: _Scalar, samples: Sequence[_Scalar]
+) -> Distribution:
+    """Update a normal prior for a mean with known observation variance.
+
+    For independent observations, the prior precision and the observation precisions add.
+
+    Parameters
+    ----------
+    mean : Expr, str, int, or Fraction
+        Mean of the normal prior.
+    variance : Expr, str, int, or Fraction
+        Positive variance of the prior for the unknown mean.
+    observation_variance : Expr, str, int, or Fraction
+        Known positive variance shared by all observations.
+    samples : sequence of Expr, str, int, or Fraction
+        Observed values.
+
+    Returns
+    -------
+    Distribution
+        Normal posterior for the unknown mean.
+
+    Examples
+    --------
+    >>> from symrs import systems as s
+    >>> posterior = s.normal_normal(0, 1, 1, [2, 4])
+    >>> posterior.mean().as_rational(), posterior.variance().as_rational()
+    ((2, 1), (1, 3))
+    """
+    return _native.normal_normal(mean, variance, observation_variance, samples)
+
+
+def normal_inverse_gamma(
+    location: _Scalar, kappa: _Scalar, shape: _Scalar, scale: _Scalar, samples: Sequence[_Scalar]
+) -> NormalInverseGamma:
+    """Update a joint conjugate prior for an unknown normal mean and variance.
+
+    The prior variance has an inverse-gamma law. Conditional on the variance, the prior mean
+    has a normal law centered at ``location`` with variance equal to the unknown variance
+    divided by ``kappa``.
+
+    Parameters
+    ----------
+    location : Expr, str, int, or Fraction
+        Center of the conditional normal prior.
+    kappa : Expr, str, int, or Fraction
+        Positive precision multiplier of the conditional normal prior.
+    shape : Expr, str, int, or Fraction
+        Positive shape of the inverse-gamma prior.
+    scale : Expr, str, int, or Fraction
+        Positive scale of the inverse-gamma prior.
+    samples : sequence of Expr, str, int, or Fraction
+        Independent observations with the same unknown mean and variance.
+
+    Returns
+    -------
+    NormalInverseGamma
+        Joint posterior with marginal moments and a Student's t predictive density.
+
+    Examples
+    --------
+    >>> from symrs import systems as s
+    >>> posterior = s.normal_inverse_gamma(0, 1, 2, 1, [2])
+    >>> posterior.mean().as_rational()
+    (1, 1)
+    """
+    return _native.normal_inverse_gamma(location, kappa, shape, scale, samples)
+
+
+def entropy(distribution: Distribution) -> Expr:
+    """Compute the Shannon or differential entropy of a probability law.
+
+    Parameters
+    ----------
+    distribution : Distribution
+        Discrete or continuous law.
+
+    Returns
+    -------
+    Expr
+        Shannon entropy for a discrete law or differential entropy for a continuous law,
+        using natural logarithms.
+
+    Examples
+    --------
+    >>> from symrs import systems as s
+    >>> s.entropy(s.Distribution.bernoulli(0)).as_rational()
+    (0, 1)
+    """
+    return _native.entropy(distribution)
+
+
+def kl_divergence(distribution: Distribution, reference: Distribution) -> Expr:
+    """Compute the Kullback-Leibler divergence from one law to another.
+
+    This divergence is directed: the expectation is taken under the first law. Only
+    supported pairs of distributions can be compared.
+
+    Parameters
+    ----------
+    distribution : Distribution
+        First law in ``KL(distribution || reference)``.
+    reference : Distribution
+        Reference law.
+
+    Returns
+    -------
+    Expr
+        Kullback-Leibler divergence in natural logarithm units.
+
+    Examples
+    --------
+    >>> from symrs import systems as s
+    >>> law = s.Distribution.bernoulli("1/2")
+    >>> s.kl_divergence(law, law).as_rational()
+    (0, 1)
+    """
+    return _native.kl_divergence(distribution, reference)
+
+
+def fisher_information(distribution: Distribution) -> list[list[Expr]]:
+    """Compute the per-observation Fisher information matrix.
+
+    Parameters
+    ----------
+    distribution : Distribution
+        Law from a family with implemented Fisher information.
+
+    Returns
+    -------
+    list[list[Expr]]
+        Matrix with rows and columns in the distribution's parameter order.
+
+    Examples
+    --------
+    >>> from symrs import systems as s
+    >>> from symrs import E
+    >>> matrix = s.fisher_information(s.Distribution.normal(0, 1))
+    >>> matrix == [[E(1), E(0)], [E(0), E("1/2")]]
+    True
+    """
+    return _native.fisher_information(distribution)
+
+
+def shannon_entropy(probabilities: Sequence[_Scalar]) -> Expr:
+    """Compute the Shannon entropy of a finite probability vector.
+
+    Uses natural logarithms and treats a zero-probability term as zero. Symbolic inputs
+    retain the condition that the entries sum to one.
+
+    Parameters
+    ----------
+    probabilities : sequence of Expr, str, int, or Fraction
+        Probabilities in the interval ``[0, 1]`` that sum to one.
+
+    Returns
+    -------
+    Expr
+        Entropy ``-sum(p * log(p))`` of the probability vector.
+
+    Examples
+    --------
+    >>> from symrs import systems as s
+    >>> round(s.shannon_entropy(["1/2", "1/2"]).eval_f64({}), 6)
+    0.693147
+    """
+    return _native.shannon_entropy(probabilities)
+

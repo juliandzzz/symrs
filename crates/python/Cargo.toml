@@ -1,0 +1,55 @@
+[package]
+name = "symrs-python"
+version = "0.1.0"
+edition = "2024"
+description = "PyO3 bindings for the SymRS exact symbolic algebra kernel"
+license = "MIT"
+
+[features]
+default = ["extension-module"]
+extension-module = ["pyo3/extension-module"]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+name = "_symrs"
+
+[dependencies]
+num-bigint = "0.4"
+num-complex = "0.4"
+num-integer = "0.1"
+num-rational = "0.4"
+num-traits = "0.2"
+pyo3 = { version = "0.30", features = ["abi3-py39", "multiple-pymethods", "num-bigint", "num-complex"] }
+rayon = "1"
+symrs = { path = "../symrs" }
+symrs-algebra = { path = "../algebra" }
+symrs-amo-optics = { path = "../physics/amo-optics" }
+symrs-bio = { path = "../bioscience/bio" }
+symrs-circuits = { path = "../engineering/circuits" }
+symrs-condmat = { path = "../physics/condmat" }
+symrs-continuum = { path = "../physics/continuum" }
+symrs-control = { path = "../engineering/control" }
+symrs-crnt = { path = "../bioscience/crnt" }
+symrs-crypto = { path = "../cs/crypto" }
+symrs-diffgeom = { path = "../math/diffgeom" }
+symrs-distributed = { path = "../compute/distributed" }
+symrs-dsp = { path = "../engineering/dsp" }
+symrs-gravity = { path = "../physics/gravity" }
+symrs-hep = { path = "../physics/hep" }
+symrs-integrate = { path = "../integrate" }
+symrs-logic = { path = "../cs/logic" }
+symrs-mechanics = { path = "../engineering/mechanics" }
+symrs-ml = { path = "../cs/ml" }
+symrs-qft = { path = "../physics/qft" }
+symrs-quantum = { path = "../physics/quantum" }
+symrs-sde = { path = "../math/sde" }
+symrs-sparse-ad = { path = "../compute/sparse-ad" }
+symrs-statmech = { path = "../physics/statmech" }
+symrs-stats = { path = "../math/stats" }
+symrs-string = { path = "../physics/string" }
+symrs-tcs = { path = "../cs/tcs" }
+symrs-tensor = { path = "../math/tensor" }
+symrs-verify = { path = "../cs/verify" }
+thiserror = "2"
+
+[workspace]

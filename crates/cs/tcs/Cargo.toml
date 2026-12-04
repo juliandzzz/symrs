@@ -1,0 +1,22 @@
+[package]
+name = "symrs-tcs"
+version = "0.1.0"
+edition = "2024"
+description = "Exact symbolic theoretical computer science and algorithms: Boolean Fourier/query complexity, algebraic complexity, proof complexity (PC/SoS/CP), algorithm asymptotics/PR-LP/LLL, and spectral graph theory/Tutte polynomials"
+license = "MIT"
+autobenches = false
+
+[dependencies]
+num-bigint = "0.4"
+num-integer = "0.1"
+num-rational = "0.4"
+num-traits = "0.2"
+rayon = "1"
+symrs = { path = "../../symrs" }
+symrs-algebra = { path = "../../algebra" }
+symrs-core = { path = "../../core" }
+thiserror = "2"
+
+[dev-dependencies]
+symrs-integrate = { path = "../../integrate" }
+symrs-verify = { path = "../verify" }
