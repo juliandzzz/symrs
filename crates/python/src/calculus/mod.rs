@@ -14,7 +14,7 @@ use num_bigint::BigInt;
 use num_rational::BigRational;
 use num_traits::{One, Zero};
 use pyo3::prelude::*;
-use symrs::math::puiseux_power_series;
+use symrs::math::{LaurentError, puiseux_power_series};
 use symrs::{
     Expr, ExprView, Symbol, differentiate, rational_taylor_series_at_point, substitute,
     taylor_series,
@@ -41,34 +41,38 @@ pub(crate) fn series_at_point(
     order: usize,
 ) -> PyResult<Expr> {
     if point.is_zero() {
-        let power_base = match expression.view() {
-            ExprView::RationalPow { base, .. } => Some(base),
-            ExprView::Function {
-                function,
-                args: [base, exponent],
-            } if function.name() == "real_power"
-                && exponent
-                    .as_rational()
-                    .is_some_and(|value| !value.is_integer()) =>
-            {
-                Some(base)
-            }
-            _ => None,
-        };
-        if let Some(base) = power_base
-            && evaluate_at_zero(base, variable)?
-                .as_rational()
-                .is_some_and(Zero::is_zero)
-        {
-            return puiseux_power_series(expression, variable, order).map_err(symrs_error);
-        }
         if let Ok(series) = taylor_series(expression, variable, order) {
             return Ok(series.to_expr());
         }
     } else if let Ok(series) = rational_taylor_series_at_point(expression, variable, point, order) {
         return Ok(coefficient_series(series.coefficients(), variable, point));
     }
-    derivative_series(expression, variable, point, order)
+    let symbol = Expr::symbol(variable.name());
+    let translated = if point.is_zero() {
+        expression.clone()
+    } else {
+        let local = Expr::add([
+            symbol.clone(),
+            Expr::from_normalized_rational(point.clone()),
+        ]);
+        substitute(expression, &HashMap::from([(symbol.clone(), local)])).map_err(symrs_error)?
+    };
+    match puiseux_power_series(&translated, variable, order) {
+        Ok(series) if point.is_zero() => Ok(series),
+        Ok(series) => substitute(
+            &series,
+            &HashMap::from([(symbol, shift_expression(variable, point))]),
+        )
+        .map_err(symrs_error),
+        Err(
+            LaurentError::ExpectedRationalPower
+            | LaurentError::UnsupportedSymbol { .. }
+            | LaurentError::UnsupportedFunction { .. }
+            | LaurentError::NonRationalPowerCoefficient
+            | LaurentError::Taylor(_),
+        ) => derivative_series(translated, variable, point, order),
+        Err(error) => Err(symrs_error(error)),
+    }
 }
 
 fn shift_expression(variable: &Symbol, point: &BigRational) -> Expr {
@@ -101,23 +105,13 @@ fn coefficient_series(
 }
 
 fn derivative_series(
-    expression: &Expr,
+    translated: Expr,
     variable: &Symbol,
     point: &BigRational,
     order: usize,
 ) -> PyResult<Expr> {
-    let symbol = Expr::symbol(variable.name());
-    let translated = if point.is_zero() {
-        expression.clone()
-    } else {
-        let local = Expr::add([
-            symbol.clone(),
-            Expr::from_normalized_rational(point.clone()),
-        ]);
-        substitute(expression, &HashMap::from([(symbol, local)])).map_err(symrs_error)?
-    };
-    let shift = shift_expression(variable, point);
     let mut terms = Vec::new();
+    let shift = shift_expression(variable, point);
     let mut current = translated;
     let mut factorial = BigInt::one();
     let mut power = Expr::integer(1);

@@ -98,6 +98,34 @@ Give the long Weierstrass coefficients $[a_1,a_2,a_3,a_4,a_6]$ and use `None` fo
 >>> assert descent.rank_bounds == (1, 1) and descent.exact_rank == 1
 ```
 
+### Compare the analytic and arithmetic data
+
+`l_value(s)` evaluates at a real rational argument, defaulting to $s=1$. The value and its certified absolute error are exact `Fraction` objects. `l_derivative_at_one(r)` returns the derivative, whereas `bsd_invariants()` reports the leading Taylor coefficient $L^{(r)}(E,1)/r!$. Increase `working_bits` or `max_terms` to request a tighter enclosure. `analytic_rank().rank` is `None` when a lower derivative could not be proved zero; numerical closeness alone does not establish vanishing.
+
+```pycon
+>>> from symrs import ant
+>>> curve = ant.EllipticCurveQ([0, 0, 1, -1, 0])  # 37a1
+>>> rank = curve.analytic_rank(max_order=1)
+>>> assert rank.rank == 1 and rank.root_number == -1
+>>> assert abs(float(rank.derivatives[1].value) - 0.3059997738340523) < 1e-14
+>>> basis = curve.mordell_weil_basis()
+>>> assert basis.is_rank_certified and basis.free_generators == [(0, 0)]
+>>> bsd = curve.bsd_invariants(basis.free_generators, max_order=1)
+>>> sha = bsd.predicted_sha
+>>> assert sha is not None and abs(sha.value - 1) <= sha.error_bound
+```
+
+The comparison uses the full-logarithmic-height pairing for the regulator and the real period summed over real components:
+
+$$
+\frac{L^{(r)}(E,1)}{r!}
+=\frac{\Omega_E R_E\bigl(\prod_p c_p\bigr)|\operatorname{Sha}(E/\mathbf Q)|}{|E(\mathbf Q)_{\mathrm{tors}}|^2}.
+$$
+
+A Sha prediction is conditional on the supplied points generating the free part and on BSD; it is not a computation of the Tate–Shafarevich group. The point search uses an x-coordinate height bound on the minimal model. The rank bounds rely on supported two-descent cases, and only primes with proved saturation are listed. `is_rank_certified` requires matching rank bounds; `is_saturated` requires excluding every possible index prime. Only when both are true do the reported free generators form a basis modulo torsion.
+
+The L-function evaluator supports real $s$ from $-16$ to $16$ and a requested absolute accuracy of 16–512 bits. The two-descent upper bound covers integral models with rational 2-torsion and certain odd-conductor curves with irreducible 2-torsion polynomial. When descent cannot bound the rank, the upper bound is `None`. The regulator uses twice the point-height normalization of `canonical_height()`.
+
 ### Compute modular forms to finite precision
 
 `ModularFormSpace` distinguishes full and cusp spaces for $\Gamma_0(N)$ with trivial character. It gives dimensions and Sturm bounds; explicit cusp bases are available at level one and in supported higher-level cases. `QExpansion` stores exact coefficients through $q^{m-1}$ at precision $m$. Applying $T_n$ consumes coefficients at indices up to $n$ times the output index; it does not certify modularity of arbitrary input.
@@ -126,6 +154,8 @@ $$
 | Local arithmetic and lifting | `Qp`, `PadicNumber` | `padic` |
 | Group and root computations | `galois_group`, `splitting_field`, `radical_roots`, `cyclotomic_radicals` | `galois` |
 | Rational elliptic curves | `EllipticCurveQ`, `TorsionSubgroup`, `MordellWeilResult` | `elliptic` |
+| Elliptic L-values and BSD | `LFunctionResult`, `AnalyticRankReport`, `BsdReport` | `elliptic::l_function` |
+| Rank bounds and rational generators | `MordellWeilBasis` | `elliptic::mordell_weil` |
 | Modular forms and Hecke operators | `ModularFormSpace`, `QExpansion`, `eisenstein_series`, `delta` | `modular` |
 
 [Python API reference](../reference/ant/index.md) · [Documentation Index](../index.md)

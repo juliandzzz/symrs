@@ -400,3 +400,42 @@ def test_twisted_intersection_vanishes_on_exact_form_and_tracks_moving_pole() ->
     dx = hep.RationalOneForm([2], [0, -2, 1])
     assert tower.intersection([(dx, beta)], [(dx, beta)]) == 41
     assert _fraction(tower.fiber_coordinate(4, 1)) == Fraction(1, 2)
+
+
+def test_coupled_fibration_appell_closed_form_and_duality() -> None:
+    x, y = parse("x"), parse("y")
+    a, b, c, d, e = (Fraction(1, k) for k in (2, 3, 7, 5, 11))
+    twist = hep.CoupledTwist2D(x, y, [(x, a), (1 - x, b), (y, c), (1 - y, d), (x - y, e)])
+    engine = hep.GaussManinFibration(twist)
+    square = 1 / (x * (x - 1) * y * (y - 1))
+    triangle = 1 / (x * (x - y) * (y - 1))
+    assert engine.fiber_rank == 2
+    assert len(engine.fiber_intersection_matrix()) == 2
+    off_diagonal = engine.gauss_manin_connection()[0][1].subs({"y": 2}).simplify()
+    assert _fraction(off_diagonal) == (a + b + e - 1) / 2
+    assert len(engine.gauss_manin_connection(dual=True)) == 2
+    assert engine.verify_connection_compatibility()
+    expected = (1 / a + 1 / c) / (a + c + e) + (1 / b + 1 / d) / (b + d + e)
+    expected += 1 / (a * d) + 1 / (b * c)
+    assert engine.intersection_number(square, square) == expected
+    mixed = 1 / (a * (a + c + e)) + 1 / (d * (b + d + e)) + 1 / (a * d)
+    assert engine.intersection_number(square, triangle) == mixed
+    assert hep.GaussManinFibration(twist.dual()).intersection_number(triangle, square) == mixed
+    exact = -(c / y + d / (y - 1) - e / (x - y)) / x
+    assert engine.intersection_number(square + exact, triangle) == mixed
+    assert "u =" in twist._repr_latex_()
+    assert "Coupled twist" in twist._repr_html_()
+    assert "bmatrix" in engine._repr_latex_()
+    assert "Fiber rank" in engine._repr_html_()
+
+
+def test_nonlinear_fibration_pairs_irreducible_base_and_fiber_poles() -> None:
+    x, y = parse("x"), parse("y")
+    a, b, g, h = (Fraction(1, k) for k in (7, 5, 11, 13))
+    shifted = x + y
+    quadratic = y**2 + 1
+    twist = hep.CoupledTwist2D("x", "y", [(shifted, a), (shifted**2 - y, b), (y, g), (quadratic, h)])
+    engine = hep.GaussManinFibration(twist)
+    form = 1 / (shifted * quadratic)
+    assert engine.fiber_rank == 2
+    assert engine.intersection_number(form, form) == (1 / a - 1 / (a + 2 * b)) / (-2 * h)

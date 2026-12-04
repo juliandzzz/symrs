@@ -810,6 +810,37 @@ class EllipticCurveQ:
             Certified rank bounds and square-class evidence for integral a and b.
         """
 
+    def l_value(
+        self, s: _Rational | None = None, *, working_bits: int = 56, max_terms: int = 16_384
+    ) -> LFunctionResult:
+        """Enclose L(E,s) at a real rational argument (default 1)."""
+        ...
+
+    def l_derivative_at_one(
+        self, order: int = 1, *, working_bits: int = 56, max_terms: int = 16_384
+    ) -> LFunctionResult:
+        """Enclose the ordinary central derivative, without division by order factorial."""
+        ...
+
+    def analytic_rank(
+        self, *, working_bits: int = 56, max_terms: int = 16_384, max_order: int = 4
+    ) -> AnalyticRankReport:
+        """Compute central derivative enclosures and separate proved from unresolved vanishing."""
+        ...
+
+    def bsd_invariants(
+        self, generators: Sequence[tuple[_Rational, _Rational]] | None = None, *,
+        working_bits: int = 56, max_terms: int = 16_384, max_order: int = 4,
+    ) -> BsdReport:
+        """Evaluate BSD quantities; the predicted Sha is conditional on the supplied basis."""
+        ...
+
+    def mordell_weil_basis(
+        self, *, max_height: int = 32, max_prime_saturation: int = 13, working_bits: int = 56,
+    ) -> MordellWeilBasis:
+        """Find an independent subgroup with certified rank bounds and local saturation tests."""
+        ...
+
     def count_points(self, prime: int) -> int:
         """Count points on a good reduction, including infinity.
 
@@ -879,6 +910,80 @@ class MordellWeilResult:
 
     def _repr_html_(self) -> str:
         """Render the structured report as notebook HTML."""
+
+class LFunctionResult:
+    """Dyadic estimate with an exact absolute error bound enclosing the value."""
+
+    @property
+    def value(self) -> Fraction: ...
+    @property
+    def error_bound(self) -> Fraction: ...
+    def _repr_html_(self) -> str: ...
+    def _repr_latex_(self) -> str: ...
+
+class AnalyticRankReport:
+    """Central derivative enclosures and rank evidence."""
+
+    @property
+    def rank(self) -> int | None:
+        """Analytic rank when all lower derivatives are proved zero."""
+        ...
+    @property
+    def estimated_rank(self) -> int | None:
+        """First derivative proved nonzero, even if a lower derivative is unresolved."""
+        ...
+    @property
+    def root_number(self) -> int: ...
+    @property
+    def derivatives(self) -> list[LFunctionResult]: ...
+    def _repr_html_(self) -> str: ...
+    def _repr_latex_(self) -> str: ...
+
+class BsdReport:
+    """Numerical comparison of the two sides of the BSD leading-term formula."""
+
+    @property
+    def real_period(self) -> LFunctionResult: ...
+    @property
+    def tamagawa_product(self) -> int: ...
+    @property
+    def torsion_order(self) -> int: ...
+    @property
+    def analytic_rank(self) -> AnalyticRankReport: ...
+    @property
+    def leading_coefficient(self) -> LFunctionResult | None: ...
+    @property
+    def regulator(self) -> LFunctionResult | None: ...
+    @property
+    def predicted_sha(self) -> LFunctionResult | None: ...
+    def _repr_html_(self) -> str: ...
+    def _repr_latex_(self) -> str: ...
+
+class MordellWeilBasis:
+    """Independent rational points, a regulator enclosure, and rank and saturation certificates."""
+
+    @property
+    def torsion_generators(self) -> list[tuple[Fraction, Fraction]]: ...
+    @property
+    def free_generators(self) -> list[tuple[Fraction, Fraction]]: ...
+    @property
+    def regulator(self) -> Fraction: ...
+    @property
+    def regulator_error_bound(self) -> Fraction: ...
+    @property
+    def rank_lower_bound(self) -> int: ...
+    @property
+    def rank_upper_bound(self) -> int | None: ...
+    @property
+    def is_rank_certified(self) -> bool: ...
+    @property
+    def saturation_primes_checked(self) -> list[int]: ...
+    @property
+    def saturation_index_bound(self) -> int | None: ...
+    @property
+    def is_saturated(self) -> bool: ...
+    def _repr_html_(self) -> str: ...
+    def _repr_latex_(self) -> str: ...
 
 class ModularFormSpace:
     """A modular-form or cusp-form space for Γ₀(N) with trivial character.
@@ -1079,6 +1184,10 @@ class _AntModule(Protocol):
     EllipticCurveQ: type[_types.EllipticCurveQ]
     TorsionSubgroup: type[_types.TorsionSubgroup]
     MordellWeilResult: type[_types.MordellWeilResult]
+    AnalyticRankReport: type[_types.AnalyticRankReport]
+    BsdReport: type[_types.BsdReport]
+    LFunctionResult: type[_types.LFunctionResult]
+    MordellWeilBasis: type[_types.MordellWeilBasis]
     ModularFormSpace: type[_types.ModularFormSpace]
     QExpansion: type[_types.QExpansion]
 

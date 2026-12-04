@@ -59,7 +59,7 @@ def test_solve_and_solveset_handle_parametric_and_concrete_radical_equations() -
     pos_roots = solve(Eq((lp / ap) * x / sqrt(1 - x**2 / Dp**2), sp), x)
     assert len(pos_roots) == 1
 
-    y = S("y")
+    y = sr.Symbol("y")
     assert solve(sqrt(y + 1) - 2, y) == [{y: 3}]
     assert solve(sqrt(y + 1) + 1, y) == []
     assert solve(sqrt(y) + sqrt(y + 3) - 3, y) == [{y: 1}]
@@ -101,7 +101,7 @@ def test_cad_decides_three_var_radical_squared_inequality_and_accepts_limits() -
     )
     assert formula.decide().is_true
     assert decide_real_sentence(formula, max_sylvester_dimension=32, max_cells=50_000).is_true
-    qf = eliminate_quantifiers(exists(t, Eq(t**2, S("c"))), max_sylvester_dimension=32)
+    qf = eliminate_quantifiers(exists(t, Eq(t**2, sr.Symbol("c"))), max_sylvester_dimension=32)
     assert qf.evaluate({"c": 4}) and not qf.evaluate({"c": -1})
     tree = cad(["x^2 - 2"], ["x"], max_sylvester_dimension=32)
     assert len(tree.cells_at(1)) == 5
@@ -234,3 +234,90 @@ def test_solve_rational_system_filters_poles_in_multiple_variables() -> None:
     x, y = S("x", "y")
     equations = [(x**2 - 1) / (y - 1), x - y]
     assert solve(equations, [x, y]) == [{x: -1, y: -1}]
+
+
+def test_series_expands_fractional_powers_in_compositions() -> None:
+    r, a, b = S("r a b")
+    half, three_halves = Fraction(1, 2), Fraction(3, 2)
+    cases = [
+        (1 + r**three_halves, 0, 4, 1 + r**three_halves),
+        (r**three_halves, 0, 4, r**three_halves),
+        (a * r**three_halves + b * r**2, 0, 4, a * r**three_halves + b * r**2),
+        (r**half / (1 - r), 0, 2, r**half + r**three_halves),
+        (sr.exp(r**half), 0, 2, 1 + r**half + r / 2 + r**three_halves / 6 + r**2 / 24),
+        (sqrt(1 + r) * r**three_halves, 0, 3, r**three_halves + r**Fraction(5, 2) / 2),
+        (1 + (r - 1)**three_halves, 1, 4, 1 + (r - 1)**three_halves),
+    ]
+    for source, point, order, expected in cases:
+        result = sr.series(source, r, point, order)
+        assert result.without_conditions() == expected.without_conditions()
+        assert set(source.conditions) <= set(result.conditions)
+
+
+@pytest.mark.parametrize("positive", [False, True])
+def test_definite_integrate_accepts_reciprocal_radical_bound(positive: bool) -> None:
+    x = sr.Symbol("x")
+    u = sr.Symbol("u", positive=True) if positive else sr.Symbol("u")
+    upper = 1 / sqrt(u)
+
+    polynomial = sr.integrate(x**2, (x, 0, upper))
+    arctangent = sr.integrate(1 / (1 + x**2), (x, 0, upper))
+    radical = sr.integrate(sqrt(x), (x, 0, upper))
+
+    assert any(guard.endswith("positive(u)") for guard in polynomial.conditions)
+    assert polynomial.subs({u: 16}).without_conditions() == sr.Rational(1, 192)
+    assert arctangent.subs({u: 16}).without_conditions() == sr.atan(sr.Rational(1, 4))
+    assert radical.subs({u: 16}).without_conditions() == sr.Rational(1, 12)
+
+
+def test_definite_integrate_rejects_nonreal_radical_bound() -> None:
+    x = sr.Symbol("x")
+    for upper in (sr.I, sr.E("sqrt(-1)")):
+        with pytest.raises(NotImplementedError, match="exact real bounds"):
+            sr.integrate(x, (x, 0, upper))
+
+
+def test_to_float_evaluates_exact_rational_powers_and_real_odd_roots() -> None:
+    cases = (
+        (sr.E("real_power(2, 3/2)"), 2**1.5),
+        (sr.E(2) ** Fraction(3, 2), 2**1.5),
+        (sr.E("real_power(-8, 1/3)"), -2.0),
+        (sr.E("real_power(-8, 2/3)"), 4.0),
+        (sr.E("real_power(0, 3/2)"), 0.0),
+    )
+    for expression, expected in cases:
+        value = expression.to_float()
+        assert isinstance(value, sr.Float)
+        assert float(value) == pytest.approx(expected)
+
+    with pytest.raises(ValueError, match="negative base"):
+        sr.E("real_power(-8, 1/2)").to_float()
+    with pytest.raises(ValueError, match="zero"):
+        sr.E("real_power(0, -1/2)").to_float()
+
+
+def test_native_and_interpreted_evaluators_agree_on_rational_power_branches() -> None:
+    x, p = S("x p")
+    evaluator = sr.Expr.evaluator_multiple(
+        [sr.E("real_power(x, 1/3)"), x**Fraction(2, 3), sr.E("real_power(4, p)")],
+        [x, p],
+    )
+    compiled = evaluator.native_compile()
+    points = [[-8.0, 1.5], [0.0, 0.5]]
+    for actual in (evaluator.evaluate(points), compiled.evaluate(points)):
+        assert list(actual[0]) == pytest.approx([-2.0, 4.0, 8.0])
+        assert list(actual[1]) == pytest.approx([0.0, 0.0, 2.0])
+
+
+def test_principal_power_uses_complex_branch_in_scalar_and_native_evaluators() -> None:
+    value = sr.E("principal_power(-8, 1/3)").to_float()
+    expected = complex(-8, 0)**(1 / 3)
+    assert isinstance(value, sr.ComplexFloat)
+    assert complex(value) == pytest.approx(expected)
+
+    x = sr.Symbol("x")
+    for expression in (sr.E("principal_power(x, 1/3)"), x**Fraction(1, 3)):
+        evaluator = expression.evaluator([x])
+        native = evaluator.native_compile(mode="complex")
+        assert evaluator.evaluate([[-8.0]], mode="complex")[0][0] == pytest.approx(expected)
+        assert native.evaluate([[-8.0]])[0][0] == pytest.approx(expected)

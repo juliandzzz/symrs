@@ -11,10 +11,14 @@ from . import _symrs
 
 if TYPE_CHECKING:
     from ._ant_stubs import (
+        AnalyticRankReport,
+        BsdReport,
         ClassGroup,
         EllipticCurveQ,
         GaloisGroup,
+        LFunctionResult,
         ModularFormSpace,
+        MordellWeilBasis,
         MordellWeilResult,
         NumberField,
         NumberFieldElement,
@@ -45,6 +49,10 @@ else:
     EllipticCurveQ = _native.EllipticCurveQ
     TorsionSubgroup = _native.TorsionSubgroup
     MordellWeilResult = _native.MordellWeilResult
+    AnalyticRankReport = _native.AnalyticRankReport
+    BsdReport = _native.BsdReport
+    LFunctionResult = _native.LFunctionResult
+    MordellWeilBasis = _native.MordellWeilBasis
     ModularFormSpace = _native.ModularFormSpace
     QExpansion = _native.QExpansion
 
@@ -56,10 +64,14 @@ eisenstein_series = _native.eisenstein_series
 delta = _native.delta
 
 __all__ = [
+    "AnalyticRankReport",
+    "BsdReport",
     "ClassGroup",
     "EllipticCurveQ",
     "GaloisGroup",
+    "LFunctionResult",
     "ModularFormSpace",
+    "MordellWeilBasis",
     "MordellWeilResult",
     "NumberField",
     "NumberFieldElement",

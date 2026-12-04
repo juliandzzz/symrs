@@ -1,9 +1,12 @@
 //! Exact Weierstrass arithmetic and arithmetic invariants over the rationals.
 
 mod descent;
+mod enclosure;
 pub mod functions;
 mod height;
+pub mod l_function;
 mod model;
+pub mod mordell_weil;
 mod point_count;
 mod reduction;
 pub mod schoof;
@@ -26,6 +29,20 @@ use num_traits::Zero;
 use symrs_algebra::modular::number_theory::integer_gcd;
 
 use crate::{AntError, Result};
+
+mod sealed {
+    use super::WeierstrassCurve;
+
+    pub trait Curve {
+        fn as_curve(&self) -> &WeierstrassCurve;
+    }
+
+    impl Curve for WeierstrassCurve {
+        fn as_curve(&self) -> &WeierstrassCurve {
+            self
+        }
+    }
+}
 
 /// A nonsingular curve `y² + a₁xy + a₃y = x³ + a₂x² + a₄x + a₆` over Q.
 #[derive(Clone, Debug, PartialEq, Eq)]

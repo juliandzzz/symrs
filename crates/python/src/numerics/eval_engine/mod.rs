@@ -7,5 +7,6 @@ pub(crate) mod high_prec;
 pub(crate) mod ir;
 pub(crate) mod jet;
 pub(crate) mod numeric;
+mod power;
 mod precision;
 pub(crate) mod python_values;

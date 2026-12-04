@@ -1,14 +1,17 @@
 //! Python bindings for computational algebraic number theory (`symrs.ant`).
 
+use crate::coerce::fraction;
 use num_rational::BigRational;
 use pyo3::Borrowed;
 use pyo3::exceptions::{PyNotImplementedError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use symrs_ant::AntError;
+use symrs_ant::elliptic::RationalPoint;
 
 use crate::core::PyExpr;
 
 mod elliptic;
+mod elliptic_reports;
 mod galois;
 mod modular;
 mod number_field;
@@ -19,10 +22,28 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     padic::register(module)?;
     galois::register(module)?;
     elliptic::register(module)?;
+    elliptic_reports::register(module)?;
     modular::register(module)
 }
 
 struct Rational(BigRational);
+
+type AffinePoint = (Py<PyAny>, Py<PyAny>);
+type Point = Option<AffinePoint>;
+
+fn output_point(py: Python<'_>, point: &RationalPoint) -> PyResult<Point> {
+    match point {
+        RationalPoint::Infinity => Ok(None),
+        RationalPoint::Affine { .. } => output_affine_point(py, point).map(Some),
+    }
+}
+
+fn output_affine_point(py: Python<'_>, point: &RationalPoint) -> PyResult<AffinePoint> {
+    let RationalPoint::Affine { x, y } = point else {
+        unreachable!("basis points are affine")
+    };
+    Ok((fraction(py, x)?, fraction(py, y)?))
+}
 
 impl<'a, 'py> FromPyObject<'a, 'py> for Rational {
     type Error = PyErr;

@@ -1,12 +1,11 @@
 //! Arbitrary-precision real and complex execution of [`super::ir::Program`].
 
 use num_bigint::BigInt;
-use num_rational::BigRational;
-use num_traits::One;
 use symrs::{BinaryPrecision, HighPrecisionComplex, HighPrecisionReal};
 
 use super::execute::{self, register};
 use super::ir::{ExactConstant, Func, Op, Program};
+use super::power::{self, PowerBranch};
 use super::precision::{arctan, arctan2, decimal_pi, halve};
 
 /// High-precision scalar carried through SSA execution.
@@ -68,15 +67,12 @@ fn eval_op(
         }
         Op::Add(left, right) => add(read(*left), read(*right)),
         Op::Mul(left, right) => mul(read(*left), read(*right)),
-        Op::Inv(value) => inv(read(*value), precision),
         Op::Pow(base, exponent) => pow_int(read(*base), *exponent),
-        Op::PowConst(base, index) => {
-            let constant = program
-                .exact_constants
-                .get(*index as usize)
-                .ok_or_else(|| "instruction reads an undefined constant".to_owned())?;
-            pow_const(read(*base), constant, precision)
+        Op::PowConst(base, index, branch) => {
+            let exponent = eval_constant(&program.exact_constants[*index as usize], precision)?;
+            pow(read(*base), &exponent, *branch, precision)
         }
+        Op::Power(base, exponent, branch) => pow(read(*base), read(*exponent), *branch, precision),
         Op::Func(function, arg) => apply_func(*function, read(*arg), precision),
         Op::Call(index, args) => {
             let sub = program
@@ -139,21 +135,6 @@ fn mul(left: &HighPrecScalar, right: &HighPrecScalar) -> Result<HighPrecScalar, 
     }
 }
 
-fn inv(value: &HighPrecScalar, precision: BinaryPrecision) -> Result<HighPrecScalar, String> {
-    match value {
-        HighPrecScalar::Real(real) => Ok(HighPrecScalar::Real(
-            HighPrecisionReal::one(precision)
-                .checked_div(real)
-                .map_err(|e| e.to_string())?,
-        )),
-        HighPrecScalar::Complex(complex) => Ok(HighPrecScalar::Complex(
-            HighPrecisionComplex::one(precision)
-                .checked_div(complex)
-                .map_err(|e| e.to_string())?,
-        )),
-    }
-}
-
 fn pow_int(base: &HighPrecScalar, exponent: i32) -> Result<HighPrecScalar, String> {
     let exp = BigInt::from(exponent);
     match base {
@@ -166,30 +147,24 @@ fn pow_int(base: &HighPrecScalar, exponent: i32) -> Result<HighPrecScalar, Strin
     }
 }
 
-fn pow_const(
+fn pow(
     base: &HighPrecScalar,
-    exponent: &ExactConstant,
+    exponent: &HighPrecScalar,
+    branch: PowerBranch,
     precision: BinaryPrecision,
 ) -> Result<HighPrecScalar, String> {
-    if let ExactConstant::Rational(q) = exponent {
-        if q.is_integer()
-            && let Ok(n) = i32::try_from(q.numer().clone())
-        {
-            return pow_int(base, n);
-        }
-        let half = BigRational::new(BigInt::one(), BigInt::from(2));
-        if q == &half {
-            return apply_func(Func::Sqrt, base, precision);
-        }
-        if q == &(-half) {
-            let root = apply_func(Func::Sqrt, base, precision)?;
-            return inv(&root, precision);
-        }
+    if let (HighPrecScalar::Real(base), HighPrecScalar::Real(exponent)) = (base, exponent)
+        && !(branch == PowerBranch::Principal && base.is_negative())
+    {
+        branch
+            .precise_real(base, exponent)
+            .map(HighPrecScalar::Real)
+            .map_err(|error| error.message())
+    } else {
+        power::precise_complex(&base.to_complex(), &exponent.to_complex(), precision)
+            .map(HighPrecScalar::Complex)
+            .map_err(|error| error.message())
     }
-    let exp_scalar = eval_constant(exponent, precision)?;
-    let logged = apply_func(Func::Log, base, precision)?;
-    let scaled = mul(&exp_scalar, &logged)?;
-    apply_func(Func::Exp, &scaled, precision)
 }
 
 fn apply_func(

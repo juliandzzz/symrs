@@ -6,6 +6,7 @@ use num_complex::Complex64;
 use rayon::prelude::*;
 
 use super::ir::{Func, Op, Program};
+use super::power::{self, PowerBranch};
 
 const MIN_PARALLEL_POINTS: usize = 4096;
 
@@ -245,9 +246,11 @@ fn scalar_op<T: EvaluationScalar>(
         Op::Constant(index) => T::from(constant(*index)),
         Op::Add(left, right) => read(*left) + read(*right),
         Op::Mul(left, right) => read(*left) * read(*right),
-        Op::Inv(value) => read(*value).inverse(),
         Op::Pow(base, exponent) => read(*base).integer_power(*exponent),
-        Op::PowConst(base, index) => read(*base).real_power(constant(*index)),
+        Op::PowConst(base, index, branch) => {
+            read(*base).power(T::from(constant(*index)), *branch)?
+        }
+        Op::Power(base, exponent, branch) => read(*base).power(read(*exponent), *branch)?,
         Op::Func(function, argument) => read(*argument).elementary(*function)?,
         Op::If(..) => unreachable!("conditional register handled by the scheduler"),
         Op::Call(..) | Op::Custom(..) => return call(),
@@ -259,9 +262,8 @@ pub(crate) trait EvaluationScalar:
     Copy + From<f64> + Add<Output = Self> + Mul<Output = Self>
 {
     fn is_nonzero(self) -> bool;
-    fn inverse(self) -> Self;
     fn integer_power(self, exponent: i32) -> Self;
-    fn real_power(self, exponent: f64) -> Self;
+    fn power(self, exponent: Self, branch: PowerBranch) -> Result<Self, String>;
     fn elementary(self, function: Func) -> Result<Self, String>;
     fn imaginary_unit() -> Result<Self, String>;
 }
@@ -270,14 +272,13 @@ impl EvaluationScalar for f64 {
     fn is_nonzero(self) -> bool {
         self != 0.0
     }
-    fn inverse(self) -> Self {
-        1.0 / self
-    }
     fn integer_power(self, exponent: i32) -> Self {
         self.powi(exponent)
     }
-    fn real_power(self, exponent: f64) -> Self {
-        self.powf(exponent)
+    fn power(self, exponent: Self, branch: PowerBranch) -> Result<Self, String> {
+        branch
+            .binary_real(self, exponent)
+            .map_err(|error| error.message())
     }
     fn elementary(self, function: Func) -> Result<Self, String> {
         apply(function, self)
@@ -291,14 +292,11 @@ impl EvaluationScalar for Complex64 {
     fn is_nonzero(self) -> bool {
         self.re != 0.0 || self.im != 0.0
     }
-    fn inverse(self) -> Self {
-        self.inv()
-    }
     fn integer_power(self, exponent: i32) -> Self {
         self.powi(exponent)
     }
-    fn real_power(self, exponent: f64) -> Self {
-        self.powf(exponent)
+    fn power(self, exponent: Self, _branch: PowerBranch) -> Result<Self, String> {
+        power::binary_complex(self, exponent).map_err(|error| error.message())
     }
     fn elementary(self, function: Func) -> Result<Self, String> {
         Ok(match function {

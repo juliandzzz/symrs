@@ -4,7 +4,7 @@ use num_rational::BigRational;
 use num_traits::Zero;
 use symrs_algebra::RationalFunction;
 
-use super::{
+use super::super::{
     LogarithmicTwist, PositiveGeometryError, RationalOneForm, product_twisted_intersection,
 };
 

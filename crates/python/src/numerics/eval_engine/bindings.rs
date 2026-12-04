@@ -42,14 +42,14 @@ impl PyInstruction {
             }
             Op::Add(..) => "add".to_owned(),
             Op::Mul(..) => "multiply".to_owned(),
-            Op::Inv(_) => "inverse".to_owned(),
             Op::Pow(_, exponent) => format!("power:{exponent}"),
-            Op::PowConst(_, index) => {
+            Op::PowConst(_, index, _) => {
                 value = usize::try_from(*index)
                     .ok()
                     .and_then(|index| program.constants.get(index).copied());
                 "power".to_owned()
             }
+            Op::Power(..) => "power".to_owned(),
             Op::Func(function, _) => function.name().to_owned(),
             Op::If(..) => "if".to_owned(),
             Op::Call(index, _) => program

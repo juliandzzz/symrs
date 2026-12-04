@@ -2,21 +2,24 @@
 
 use num_bigint::{BigInt, BigUint};
 use num_rational::BigRational;
-use num_traits::{One, ToPrimitive, Zero};
+use num_traits::{One, Zero};
 use pyo3::prelude::*;
-use symrs_algebra::ntheory::factor_int;
 use symrs_ant::AntError;
+use symrs_ant::elliptic::l_function::{EllipticLFunctionExt, LFunctionLimits};
+use symrs_ant::elliptic::mordell_weil::{MordellWeilExt, MordellWeilLimits};
 use symrs_ant::elliptic::{
     CurveArithmeticLimits, DescentClass, DescentClassStatus, DescentObstruction, HeightLimits,
     MinimalModel, PointCountLimits, RationalPoint, TorsionLimits, TorsionSubgroup,
     TwoIsogenyDescent, TwoIsogenyDescentLimits, WeierstrassCurve,
 };
 
-use super::{Rational, ant_error, polynomial_latex};
+use super::elliptic_reports::{
+    PyAnalyticRankReport, PyBsdReport, PyLFunctionResult, PyMordellWeilBasis,
+};
+use super::{Point, Rational, ant_error, output_point, polynomial_latex};
 use crate::coerce::fraction;
 use crate::display::html;
 
-type Point = Option<(Py<PyAny>, Py<PyAny>)>;
 type DescentEntry = (
     BigInt,
     &'static str,
@@ -73,27 +76,8 @@ impl PyEllipticCurveQ {
     }
 
     fn conductor(&self, py: Python<'_>) -> PyResult<BigUint> {
-        py.detach(|| {
-            let model = MinimalModel::new(&self.0)?;
-            let curve = model.curve();
-            let discriminant = curve.invariants().discriminant.numer().magnitude();
-            if discriminant.bits() > 64 {
-                return Err(AntError::ResourceLimit(
-                    "conductor requires a word-sized minimal discriminant",
-                ));
-            }
-            factor_int(discriminant)
-                .into_keys()
-                .try_fold(BigUint::one(), |n, prime| {
-                    let p = prime
-                        .to_u64()
-                        .expect("factors of a word-sized integer fit a word");
-                    let power = u32::try_from(curve.tate_reduction(p)?.conductor_exponent)
-                        .expect("bounded by discriminant valuation");
-                    Ok(n * prime.pow(power))
-                })
-        })
-        .map_err(ant_error)
+        py.detach(|| MinimalModel::new(&self.0)?.conductor())
+            .map_err(ant_error)
     }
 
     fn contains(&self, point: Option<(Rational, Rational)>) -> bool {
@@ -163,6 +147,90 @@ impl PyEllipticCurveQ {
                 .map(PyMordellWeilResult)
         })
         .map_err(ant_error)
+    }
+
+    /// Encloses L(E,s) at a real rational argument (default 1).
+    #[pyo3(signature = (s = None, *, working_bits = 56, max_terms = 16_384))]
+    fn l_value(
+        &self,
+        py: Python<'_>,
+        s: Option<Rational>,
+        working_bits: u32,
+        max_terms: usize,
+    ) -> PyResult<PyLFunctionResult> {
+        let s = s.map_or_else(BigRational::one, |s| s.0);
+        py.detach(|| self.0.l_value(&s, l_limits(working_bits, max_terms)))
+            .map(PyLFunctionResult)
+            .map_err(ant_error)
+    }
+
+    /// Encloses the ordinary central derivative, without division by order factorial.
+    #[pyo3(signature = (order = 1, *, working_bits = 56, max_terms = 16_384))]
+    fn l_derivative_at_one(
+        &self,
+        py: Python<'_>,
+        order: usize,
+        working_bits: u32,
+        max_terms: usize,
+    ) -> PyResult<PyLFunctionResult> {
+        let limits = l_limits(working_bits, max_terms).with_max_derivative_order(order);
+        py.detach(|| self.0.l_derivative_at_one(order, limits))
+            .map(PyLFunctionResult)
+            .map_err(ant_error)
+    }
+
+    #[pyo3(signature = (*, working_bits = 56, max_terms = 16_384, max_order = 4))]
+    fn analytic_rank(
+        &self,
+        py: Python<'_>,
+        working_bits: u32,
+        max_terms: usize,
+        max_order: usize,
+    ) -> PyResult<PyAnalyticRankReport> {
+        let limits = l_limits(working_bits, max_terms).with_max_derivative_order(max_order);
+        py.detach(|| self.0.analytic_rank(limits))
+            .map(PyAnalyticRankReport)
+            .map_err(ant_error)
+    }
+
+    #[pyo3(signature = (generators = None, *, working_bits = 56, max_terms = 16_384, max_order = 4))]
+    fn bsd_invariants(
+        &self,
+        py: Python<'_>,
+        generators: Option<Vec<(Rational, Rational)>>,
+        working_bits: u32,
+        max_terms: usize,
+        max_order: usize,
+    ) -> PyResult<PyBsdReport> {
+        let limits = l_limits(working_bits, max_terms).with_max_derivative_order(max_order);
+        py.detach(|| {
+            let points = generators.map(|points| {
+                points
+                    .into_iter()
+                    .map(|p| input_point(Some(p)))
+                    .collect::<Vec<_>>()
+            });
+            self.0.bsd_invariants(points.as_deref(), limits)
+        })
+        .map(PyBsdReport)
+        .map_err(ant_error)
+    }
+
+    #[pyo3(signature = (*, max_height = 32, max_prime_saturation = 13, working_bits = 56))]
+    fn mordell_weil_basis(
+        &self,
+        py: Python<'_>,
+        max_height: u32,
+        max_prime_saturation: u32,
+        working_bits: u32,
+    ) -> PyResult<PyMordellWeilBasis> {
+        let limits = MordellWeilLimits::default()
+            .with_max_height(max_height)
+            .with_max_prime_saturation(max_prime_saturation)
+            .with_working_bits(working_bits);
+        py.detach(|| self.0.mordell_weil_basis(limits))
+            .map(PyMordellWeilBasis)
+            .map_err(ant_error)
     }
 
     fn count_points(&self, py: Python<'_>, prime: u64) -> PyResult<u128> {
@@ -275,17 +343,16 @@ impl PyMordellWeilResult {
     }
 }
 
+fn l_limits(working_bits: u32, max_terms: usize) -> LFunctionLimits {
+    LFunctionLimits::default()
+        .with_working_bits(working_bits)
+        .with_max_terms(max_terms)
+}
+
 fn input_point(point: Option<(Rational, Rational)>) -> RationalPoint {
     match point {
         Some((x, y)) => RationalPoint::Affine { x: x.0, y: y.0 },
         None => RationalPoint::Infinity,
-    }
-}
-
-fn output_point(py: Python<'_>, point: &RationalPoint) -> PyResult<Point> {
-    match point {
-        RationalPoint::Affine { x, y } => Ok(Some((fraction(py, x)?, fraction(py, y)?))),
-        RationalPoint::Infinity => Ok(None),
     }
 }
 

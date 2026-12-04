@@ -22,6 +22,12 @@ if TYPE_CHECKING:
         AffineBetaFibration as AffineBetaFibration,
     )
     from ._hep_posgeom_stubs import (
+        CoupledTwist2D as CoupledTwist2D,
+    )
+    from ._hep_posgeom_stubs import (
+        GaussManinFibration as GaussManinFibration,
+    )
+    from ._hep_posgeom_stubs import (
         GrassmannianPoint as GrassmannianPoint,
     )
     from ._hep_posgeom_stubs import (
@@ -205,6 +211,8 @@ else:
     TensorReducer = _impl.TensorReducer
     UfoModel = _impl.UfoModel
     AffineBetaFibration = _impl.AffineBetaFibration
+    CoupledTwist2D = _impl.CoupledTwist2D
+    GaussManinFibration = _impl.GaussManinFibration
     GrassmannianPoint = _impl.GrassmannianPoint
     LogarithmicTwist = _impl.LogarithmicTwist
     PluckerRelation = _impl.PluckerRelation
@@ -273,6 +281,7 @@ __all__ = [
     "BreitWignerChannel",
     "CanonicalSystem",
     "Color",
+    "CoupledTwist2D",
     "CriticalPointSystem",
     "CrossSection",
     "DdmColorMetric",
@@ -282,6 +291,7 @@ __all__ = [
     "FeynmanGraph",
     "FourMomentum",
     "GaugeGroup",
+    "GaussManinFibration",
     "GeneratedDiagram",
     "GoncharovCoproduct",
     "GrassmannianPoint",

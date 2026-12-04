@@ -43,6 +43,33 @@ impl Primitive {
         interval: &Interval<'_>,
         meter: &mut WorkMeter,
     ) -> Result<Option<Self>, DefiniteIntegralError> {
+        let radical_exponent = match source.view() {
+            ExprView::RationalPow { base, exponent }
+                if base.as_symbol() == Some(variable) && exponent > &BigRational::zero() =>
+            {
+                Some(exponent.clone())
+            }
+            ExprView::Function {
+                function,
+                args: [base],
+            } if matches!(function.name(), "sqrt" | "Sqrt")
+                && base.as_symbol() == Some(variable) =>
+            {
+                Some(BigRational::new(1.into(), 2.into()))
+            }
+            _ => None,
+        };
+        if let Some(exponent) = radical_exponent {
+            if !exponent.denom().bit(0) && !interval.nonnegative() {
+                return Err(DefiniteIntegralUnsupported::UncertifiedDomain.into());
+            }
+            let degree = exponent + BigRational::one();
+            let power = Expr::pow_rational(Expr::symbol(variable.name()), degree.clone())?;
+            return Ok(Some(Self::Expression(Expr::mul([
+                Expr::from_normalized_rational(degree.recip()),
+                power.without_conditions(),
+            ]))));
+        }
         let factors = match source.view() {
             ExprView::Mul(factors) => factors,
             _ => std::slice::from_ref(source),
@@ -146,7 +173,7 @@ impl Primitive {
                     expression,
                     &HashMap::from([(Expr::symbol(variable.name()), point.clone())]),
                 )?;
-                let value = normalize_logarithm_at_endpoint(value, interval);
+                let value = normalize_endpoint(value, interval);
                 Ok(simplify_elementary(&value)?)
             }
             (Self::Expression(expression), _) => {
@@ -160,7 +187,16 @@ impl Primitive {
                 },
                 DefiniteIntegralBound::Finite(point),
             ) => {
-                let power = if point.as_rational().is_some_and(One::is_one) {
+                let power = if point.as_rational().is_some_and(Zero::is_zero) {
+                    if interval
+                        .facts
+                        .decide(&Predicate::positive(exponent.clone()))
+                        != PredicateDecision::True
+                    {
+                        return Err(DefiniteIntegralUnsupported::EndpointLimit { endpoint }.into());
+                    }
+                    Expr::integer(0)
+                } else if point.as_rational().is_some_and(One::is_one) {
                     Expr::integer(1)
                 } else {
                     real_power(point.clone(), exponent.clone())
@@ -306,7 +342,16 @@ fn affine_slope(
         .map_or_else(BigRational::zero, |(_, c)| c.clone()))
 }
 
-fn normalize_logarithm_at_endpoint(value: Expr, interval: &Interval<'_>) -> Expr {
+fn normalize_endpoint(value: Expr, interval: &Interval<'_>) -> Expr {
+    if let ExprView::Function {
+        function,
+        args: [argument],
+    } = value.view()
+        && function.name() == "ArcTan"
+        && argument.as_rational().is_some_and(Zero::is_zero)
+    {
+        return Expr::integer(0).with_conditions(value.domain_conditions().iter().cloned());
+    }
     if let ExprView::Function {
         function,
         args: [argument],

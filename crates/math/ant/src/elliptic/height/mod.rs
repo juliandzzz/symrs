@@ -94,10 +94,12 @@ impl WeierstrassCurve {
         Ok(CanonicalHeightEstimate {
             value: 0.5 * scale * log_height(&x, &z),
             // The geometric tail is bounded by C/(6·4ⁿ); round the factor up.
-            truncation_error_bound: 0.25 * scale * d.height_difference_bound(),
+            truncation_error_bound: 0.25 * scale * d.height_difference_bound() as f64,
         })
     }
 }
+
+mod pairing;
 
 struct Duplication<'a> {
     b2: &'a BigInt,
@@ -129,7 +131,7 @@ impl<'a> Duplication<'a> {
         (f / &divisor, g / divisor)
     }
 
-    fn height_difference_bound(&self) -> f64 {
+    fn height_difference_bound(&self) -> u64 {
         // For primitive (x,z), d=gcd(F,G) divides their homogeneous resultant R.
         // The Sylvester adjugate writes R*x^7 and R*z^7 as cubic combinations
         // of the two duplication forms F,G, with coefficients ≤ 7!*M^7.
@@ -144,7 +146,7 @@ impl<'a> Duplication<'a> {
         .into_iter()
         .max()
         .expect("nonempty coefficient bounds");
-        16.0 + 7.0 * bits as f64
+        16 + 7 * bits
     }
 }
 

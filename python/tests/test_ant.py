@@ -146,6 +146,75 @@ def test_two_isogeny_descent_proves_positive_rank() -> None:
     assert "Two-isogeny descent" in descent._repr_html_()
 
 
+@pytest.mark.parametrize(
+    ("coefficients", "rank", "generators", "leading", "torsion"),
+    [
+        ([0, -1, 1, -10, -20], 0, [], 0.2538418608559107, 5),
+        ([0, 0, 1, -1, 0], 1, [(0, 0)], 0.3059997738340523, 1),
+        ([0, 1, 1, -2, 0], 2, [(0, 0), (-1, 1)], 0.7593165002884268, 1),
+    ],
+)
+def test_analytic_rank_and_bsd(
+    coefficients: list[int],
+    rank: int,
+    generators: list[tuple[int, int]],
+    leading: float,
+    torsion: int,
+) -> None:
+    curve = ant.EllipticCurveQ(coefficients)
+    report = curve.bsd_invariants(generators, max_order=rank)
+    assert report.analytic_rank.rank == rank
+    assert report.analytic_rank.root_number == (-1) ** rank
+    assert all(r.value == r.error_bound == 0 for r in report.analytic_rank.derivatives[:rank])
+    assert report.torsion_order == torsion
+    coefficient = report.leading_coefficient
+    assert coefficient is not None
+    assert math.isclose(coefficient.value, leading, rel_tol=1e-13)
+    assert coefficient.error_bound <= Fraction(1, 2**56)
+    sha = report.predicted_sha
+    assert sha is not None and abs(sha.value - 1) <= sha.error_bound
+    assert "Conditional numerical comparison" in report._repr_html_()
+    assert coefficient._repr_latex_().startswith("$")
+
+
+def test_elliptic_l_value_and_derivative_limits() -> None:
+    curve = ant.EllipticCurveQ([0, 0, 1, -1, 0])
+    assert curve.l_value().value == 0
+    assert curve.l_value(-2).value == 0
+    assert math.isclose(curve.l_derivative_at_one().value, 0.3059997738340523, rel_tol=1e-13)
+    with pytest.raises(RuntimeError, match="coefficient cutoff"):
+        curve.l_value(max_terms=1)
+
+
+@pytest.mark.parametrize(
+    ("coefficients", "rank", "torsion", "regulator"),
+    [
+        ([0, -1, 1, -10, -20], 0, 1, 1.0),
+        ([0, 0, 1, -1, 0], 1, 0, 0.0511114082399688),
+        ([0, 1, 1, -2, 0], 2, 0, 0.152460177943144),
+        ([0, 0, 0, -1, 0], 0, 2, 1.0),
+    ],
+)
+def test_mordell_weil_basis(
+    coefficients: list[int], rank: int, torsion: int, regulator: float
+) -> None:
+    curve = ant.EllipticCurveQ(coefficients)
+    basis = curve.mordell_weil_basis()
+    assert basis.is_rank_certified and basis.is_saturated
+    assert basis.rank_lower_bound == basis.rank_upper_bound == rank
+    assert all(curve.contains(point) for point in basis.free_generators)
+    assert len(basis.torsion_generators) == torsion
+    assert math.isclose(basis.regulator, regulator, rel_tol=1e-13)
+    assert "Certified rank" in basis._repr_html_()
+
+
+def test_certified_rank_does_not_imply_saturation() -> None:
+    curve = ant.EllipticCurveQ([0, 1, 1, -2, 0])
+    basis = curve.mordell_weil_basis(max_prime_saturation=0)
+    assert basis.is_rank_certified and not basis.is_saturated
+    assert basis.saturation_index_bound == 2 and basis.saturation_primes_checked == []
+
+
 def test_delta_hecke_and_exact_series_arithmetic() -> None:
     cusp = ant.ModularFormSpace(12, cusp=True)
     delta = ant.delta(8)

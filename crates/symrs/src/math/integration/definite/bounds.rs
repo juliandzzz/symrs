@@ -1,9 +1,13 @@
 //! Domain validation and evaluation of exact, possibly infinite, bounds.
 
+use num_rational::BigRational;
+use num_traits::Signed;
+
 use crate::math::{
-    Assumptions, Predicate, REAL_NONNEGATIVE_DOMAIN_PREDICATE, REAL_POSITIVE_DOMAIN_PREDICATE,
+    Assumptions, Predicate, RATIONAL_POWER_NONNEGATIVE_DOMAIN_PREDICATE,
+    REAL_NONNEGATIVE_DOMAIN_PREDICATE, REAL_POSITIVE_DOMAIN_PREDICATE, REAL_POWER_DOMAIN_PREDICATE,
 };
-use crate::{DomainCondition, Expr, Symbol};
+use crate::{DomainCondition, Expr, ExprView, PredicateDecision, Symbol};
 
 use super::domain::Interval;
 use super::integral::definite_integral_inner;
@@ -18,8 +22,8 @@ use super::{
 
 /// Integrates over exact real bounds, using separate limits at infinite endpoints.
 ///
-/// Integers, rationals, and parameter expressions in the real rational
-/// grammar are finite bounds. Provably non-increasing bounds are rejected,
+/// Finite bounds can be rational expressions or real radical expressions in
+/// parameters. Required parameter domain conditions are preserved. Provably non-increasing bounds are rejected,
 /// while symbolically unordered endpoints use the oriented integral after
 /// certification between the endpoints in either order. The returned value
 /// carries parameter-only source and bound conditions. Assumptions apply to
@@ -43,18 +47,6 @@ pub fn definite_integral_with_bounds(
         .iter()
         .cloned()
         .partition(|condition| condition_depends_on(condition, variable));
-    for bound in [lower, upper] {
-        if let DefiniteIntegralBound::Finite(value) = bound {
-            if value.contains_symbol(variable) {
-                return Err(DefiniteIntegralUnsupported::VariableInBound.into());
-            }
-            check_expression_bounds(value, limits, &mut meter)?;
-            if estimate_rational_degree(value, limits, &mut meter)?.is_none() {
-                return Err(DefiniteIntegralUnsupported::Bounds.into());
-            }
-            guards.extend(value.domain_conditions().iter().cloned());
-        }
-    }
     let mut facts = Assumptions::new();
     for (predicate, truth) in assumptions.facts() {
         if !predicate
@@ -70,6 +62,47 @@ pub fn definite_integral_with_bounds(
             facts.assume(predicate, true)?;
         }
     }
+    let mut prepare_bound = |bound| -> Result<_, DefiniteIntegralError> {
+        let DefiniteIntegralBound::Finite(value) = bound else {
+            return Ok(None);
+        };
+        if value.contains_symbol(variable) {
+            return Err(DefiniteIntegralUnsupported::VariableInBound.into());
+        }
+        check_expression_bounds(value, limits, &mut meter)?;
+        let normalized = if estimate_rational_degree(value, limits, &mut meter)?.is_none()
+            || value
+                .subexprs()
+                .any(|e| e.as_symbol().is_some_and(|s| is_nonreal_symbol(s.name())))
+        {
+            Some(normalize_radical_bound(
+                value,
+                &mut facts,
+                &mut guards,
+                &mut meter,
+            )?)
+        } else {
+            None
+        };
+        for guard in value.domain_conditions() {
+            if let Some(predicate) = guard_predicate(guard) {
+                if facts.decide(&predicate) == PredicateDecision::False {
+                    return Err(DefiniteIntegralUnsupported::Bounds.into());
+                }
+                facts.assume(predicate, true)?;
+            }
+            guards.push(guard.clone());
+        }
+        Ok(normalized)
+    };
+    let lower_value = prepare_bound(lower)?;
+    let upper_value = prepare_bound(upper)?;
+    let lower = lower_value
+        .as_ref()
+        .map_or(lower, DefiniteIntegralBound::Finite);
+    let upper = upper_value
+        .as_ref()
+        .map_or(upper, DefiniteIntegralBound::Finite);
     let interval = Interval {
         lower,
         upper,
@@ -105,6 +138,120 @@ pub fn definite_integral_with_bounds(
     Ok(value.with_conditions(guards))
 }
 
+fn normalize_radical_bound(
+    value: &Expr,
+    facts: &mut Assumptions,
+    guards: &mut Vec<DomainCondition>,
+    meter: &mut WorkMeter,
+) -> Result<Expr, DefiniteIntegralError> {
+    meter.step()?;
+    let (base, exponent, positive_base) = match value.view() {
+        ExprView::Rational(_) => return Ok(value.clone()),
+        ExprView::Symbol(symbol) if !is_nonreal_symbol(symbol.name()) => return Ok(value.clone()),
+        ExprView::Add(terms) | ExprView::Mul(terms) => {
+            let children = terms
+                .iter()
+                .map(|term| normalize_radical_bound(term, facts, guards, meter))
+                .collect::<Result<Vec<_>, _>>()?;
+            return Ok(if matches!(value.view(), ExprView::Add(_)) {
+                Expr::add(children)
+            } else {
+                Expr::mul(children)
+            });
+        }
+        ExprView::Pow { base, exponent } => {
+            let base = normalize_radical_bound(base, facts, guards, meter)?;
+            if !exponent.is_positive() {
+                require_nonzero_bound(&base, facts, guards)?;
+            }
+            return Ok(Expr::pow(base, exponent.clone())?);
+        }
+        _ => bound_radical(value).ok_or(DefiniteIntegralUnsupported::Bounds)?,
+    };
+    let base = normalize_radical_bound(base, facts, guards, meter)?;
+    let predicate = if positive_base || (even_denominator(&exponent) && !exponent.is_positive()) {
+        Some(REAL_POSITIVE_DOMAIN_PREDICATE)
+    } else if even_denominator(&exponent) {
+        Some(RATIONAL_POWER_NONNEGATIVE_DOMAIN_PREDICATE)
+    } else {
+        None
+    };
+    if let Some(predicate) = predicate {
+        require_bound_guard(
+            DomainCondition::predicate(predicate, [base.clone()]),
+            facts,
+            guards,
+        )?;
+    } else if !exponent.is_positive() {
+        require_nonzero_bound(&base, facts, guards)?;
+    }
+    Ok(Expr::pow_rational(base, exponent)?)
+}
+
+fn is_nonreal_symbol(name: &str) -> bool {
+    matches!(name, "I" | "Infinity" | "NaN")
+}
+
+fn bound_radical(value: &Expr) -> Option<(&Expr, BigRational, bool)> {
+    match value.view() {
+        ExprView::RationalPow { base, exponent } => Some((base, exponent.clone(), false)),
+        ExprView::Function { function, args } => match (function.name(), args) {
+            ("sqrt" | "Sqrt", [base]) => Some((base, BigRational::new(1.into(), 2.into()), false)),
+            ("real_power", [base, exponent]) => Some((base, exponent.as_rational()?.clone(), true)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn require_nonzero_bound(
+    value: &Expr,
+    facts: &mut Assumptions,
+    guards: &mut Vec<DomainCondition>,
+) -> Result<(), DefiniteIntegralError> {
+    if let Some((base, exponent, positive_base)) = bound_radical(value) {
+        if positive_base || even_denominator(&exponent) {
+            return require_bound_guard(
+                DomainCondition::predicate(REAL_POSITIVE_DOMAIN_PREDICATE, [base.clone()]),
+                facts,
+                guards,
+            );
+        }
+        return require_nonzero_bound(base, facts, guards);
+    }
+    match value.view() {
+        ExprView::Mul(factors) => {
+            for factor in factors {
+                require_nonzero_bound(factor, facts, guards)?;
+            }
+            Ok(())
+        }
+        ExprView::Pow { base, .. } => require_nonzero_bound(base, facts, guards),
+        _ => require_bound_guard(DomainCondition::NonZero(value.clone()), facts, guards),
+    }
+}
+
+fn require_bound_guard(
+    guard: DomainCondition,
+    facts: &mut Assumptions,
+    guards: &mut Vec<DomainCondition>,
+) -> Result<(), DefiniteIntegralError> {
+    let predicate = guard_predicate(&guard).expect("bound grammar adds supported real predicates");
+    match facts.decide(&predicate) {
+        PredicateDecision::False => Err(DefiniteIntegralUnsupported::Bounds.into()),
+        PredicateDecision::True => Ok(()),
+        PredicateDecision::Unknown => {
+            facts.assume(predicate, true)?;
+            guards.push(guard);
+            Ok(())
+        }
+    }
+}
+
+fn even_denominator(exponent: &BigRational) -> bool {
+    !exponent.denom().bit(0)
+}
+
 fn condition_depends_on(condition: &DomainCondition, variable: &Symbol) -> bool {
     match condition {
         DomainCondition::NonZero(argument) => argument.contains_symbol(variable),
@@ -121,12 +268,14 @@ fn guard_predicate(condition: &DomainCondition) -> Option<Predicate> {
             Expr::integer(0),
         )),
         DomainCondition::Predicate { name, args } => match (name.as_ref(), args.as_ref()) {
-            (REAL_POSITIVE_DOMAIN_PREDICATE | "real.positive", [value]) => {
+            (REAL_POWER_DOMAIN_PREDICATE, [value, _])
+            | (REAL_POSITIVE_DOMAIN_PREDICATE | "real.positive", [value]) => {
                 Some(Predicate::positive(value.without_conditions()))
             }
-            (REAL_NONNEGATIVE_DOMAIN_PREDICATE, [value]) => {
-                Some(Predicate::nonnegative(value.without_conditions()))
-            }
+            (
+                REAL_NONNEGATIVE_DOMAIN_PREDICATE | RATIONAL_POWER_NONNEGATIVE_DOMAIN_PREDICATE,
+                [value],
+            ) => Some(Predicate::nonnegative(value.without_conditions())),
             ("real.negative", [value]) => Some(Predicate::negative(value.without_conditions())),
             ("real.nonpositive", [value]) => {
                 Some(Predicate::nonpositive(value.without_conditions()))
@@ -161,3 +310,7 @@ impl From<ComputationFailure> for DefiniteIntegralError {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "bounds_tests.rs"]
+mod tests;

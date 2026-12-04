@@ -1,9 +1,12 @@
 //! Tate reduction over Q, including residue characteristics 2 and 3.
 
-use num_bigint::BigInt;
+use num_bigint::{BigInt, BigUint};
+use num_traits::One;
 use num_traits::Zero;
 use symrs_algebra::modular::Zp64;
 
+use super::MinimalModel;
+use super::model::word_cofactor_factors;
 use super::{WeierstrassCurve, WeierstrassInvariants, reduce_integer};
 use crate::{AntError, Result};
 
@@ -72,6 +75,29 @@ impl WeierstrassCurve {
 
         let (kodaira, tamagawa) = model.additive_type();
         LocalReduction::new(kodaira, tamagawa, d, None)
+    }
+}
+
+impl MinimalModel {
+    /// Conductor of the globally minimal curve.
+    pub fn conductor(&self) -> Result<BigUint> {
+        Ok(self
+            .bad_reductions()?
+            .into_iter()
+            .fold(BigUint::one(), |n, (p, local)| {
+                n * BigUint::from(p).pow(local.conductor_exponent as u32)
+            }))
+    }
+
+    pub(super) fn bad_reductions(&self) -> Result<Vec<(u64, LocalReduction)>> {
+        let curve = self.curve();
+        word_cofactor_factors(curve.invariants().discriminant.numer().magnitude().clone())?
+            .into_iter()
+            .map(|(p, _)| {
+                let field = Zp64::new(p).expect("certified prime factor");
+                Ok((p, curve.reduction_at(field)))
+            })
+            .collect()
     }
 }
 

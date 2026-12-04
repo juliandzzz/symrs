@@ -5,8 +5,10 @@ use num_rational::BigRational;
 use num_traits::{Signed, Zero};
 
 use crate::math::{
-    Assumptions, Predicate, REAL_NONNEGATIVE_DOMAIN_PREDICATE, REAL_POSITIVE_DOMAIN_PREDICATE,
-    RealAlgebraic, RealAlgebraicError, real_roots_with_limits,
+    Assumptions, Predicate, RATIONAL_POWER_NONNEGATIVE_DOMAIN_PREDICATE,
+    REAL_NONNEGATIVE_DOMAIN_PREDICATE, REAL_POSITIVE_DOMAIN_PREDICATE,
+    REAL_RATIONAL_POWER_DOMAIN_PREDICATE, RealAlgebraic, RealAlgebraicError,
+    real_roots_with_limits,
 };
 use crate::{DomainCondition, Expr, Polynomial, PredicateDecision, RationalFunction, Symbol};
 
@@ -216,8 +218,23 @@ impl Interval<'_> {
         Ok(())
     }
 
+    pub(super) fn nonnegative(&self) -> bool {
+        self.satisfies_sign(Predicate::nonnegative, false, true)
+    }
+
     pub(super) fn strictly_positive(&self) -> bool {
-        self.satisfies_sign(Predicate::positive, false, true)
+        self.satisfies_sign(Predicate::nonnegative, false, true)
+            && [self.lower, self.upper]
+                .into_iter()
+                .any(|bound| match bound {
+                    DefiniteIntegralBound::Finite(value) => {
+                        self.facts
+                            .decide(&Predicate::positive(value.without_conditions()))
+                            == PredicateDecision::True
+                    }
+                    DefiniteIntegralBound::PositiveInfinity => true,
+                    DefiniteIntegralBound::NegativeInfinity => false,
+                })
     }
 
     pub(super) fn discharge_variable_signs(
@@ -236,7 +253,10 @@ impl Interval<'_> {
                         REAL_POSITIVE_DOMAIN_PREDICATE | "real.positive" => {
                             (Predicate::positive, false, true)
                         }
-                        REAL_NONNEGATIVE_DOMAIN_PREDICATE => (Predicate::nonnegative, false, true),
+                        REAL_NONNEGATIVE_DOMAIN_PREDICATE
+                        | RATIONAL_POWER_NONNEGATIVE_DOMAIN_PREDICATE => {
+                            (Predicate::nonnegative, false, true)
+                        }
                         "real.negative" => (Predicate::negative, true, false),
                         "real.nonpositive" => (Predicate::nonpositive, true, false),
                         _ => {
@@ -244,7 +264,11 @@ impl Interval<'_> {
                             continue;
                         }
                     };
-                if !self.satisfies_sign(predicate, negative, positive) {
+                let valid = match name.as_ref() {
+                    REAL_POSITIVE_DOMAIN_PREDICATE | "real.positive" => self.strictly_positive(),
+                    _ => self.satisfies_sign(predicate, negative, positive),
+                };
+                if !valid {
                     return Err(DefiniteIntegralUnsupported::UncertifiedDomain.into());
                 }
             } else {
@@ -342,6 +366,15 @@ impl Interval<'_> {
                     {
                         self.strictly_positive()
                             && estimate_rational_degree(exponent, self.limits, meter)?.is_some()
+                    }
+                    (REAL_RATIONAL_POWER_DOMAIN_PREDICATE, [base, exponent])
+                        if is_variable(base)
+                            && exponent.as_rational().is_some_and(Signed::is_positive) =>
+                    {
+                        exponent
+                            .as_rational()
+                            .is_some_and(|value| value.denom().bit(0))
+                            || self.satisfies_sign(Predicate::nonnegative, false, true)
                     }
                     (REAL_POSITIVE_DOMAIN_PREDICATE, [base]) if is_variable(base) => {
                         self.strictly_positive()

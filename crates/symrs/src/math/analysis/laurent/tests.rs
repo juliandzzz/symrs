@@ -320,3 +320,86 @@ fn puiseux_finds_the_first_nonzero_term_after_initial_precision() {
 
     assert_eq!(expanded.without_conditions(), expected.without_conditions());
 }
+
+#[test]
+fn puiseux_composes_roots_and_preserves_symbolic_outer_coefficients() {
+    let x = Expr::symbol("x");
+    let a = Expr::symbol("a");
+    let b = Expr::symbol("b");
+    let power = |n, d| Expr::pow_rational(x.clone(), q(n, d)).unwrap();
+    let root = Expr::apply("sqrt", [x.clone()]);
+    let geometric = &root * pow(Expr::integer(1) - &x, -1);
+    let exponential = Expr::apply("exp", [root]);
+    let shifted_root = Expr::pow_rational(Expr::integer(1) + &x, q(1, 2)).unwrap();
+    let cases = [
+        (
+            Expr::integer(1) + power(3, 2),
+            4,
+            Expr::integer(1) + power(3, 2),
+        ),
+        (
+            &a * power(3, 2) + &b * power(2, 1),
+            4,
+            a * power(3, 2) + b * power(2, 1),
+        ),
+        (geometric, 2, power(1, 2) + power(3, 2)),
+        (
+            exponential,
+            2,
+            Expr::integer(1)
+                + power(1, 2)
+                + Expr::rational(1, 2).unwrap() * power(1, 1)
+                + Expr::rational(1, 6).unwrap() * power(3, 2)
+                + Expr::rational(1, 24).unwrap() * power(2, 1),
+        ),
+        (
+            shifted_root * power(3, 2),
+            3,
+            power(3, 2) + Expr::rational(1, 2).unwrap() * power(5, 2),
+        ),
+    ];
+    for (source, order, expected) in cases {
+        let result = puiseux_power_series(&source, x.as_symbol().unwrap(), order).unwrap();
+        assert_eq!(result.without_conditions(), expected.without_conditions());
+        assert!(
+            source
+                .domain_conditions()
+                .iter()
+                .all(|guard| result.domain_conditions().contains(guard))
+        );
+    }
+}
+
+#[test]
+fn puiseux_uses_common_grid_without_losing_real_branches() {
+    let x = Expr::symbol("x");
+    let root = |base, n, d| Expr::pow_rational(base, q(n, d)).unwrap();
+    let cusp = root(pow(x.clone(), 2), 1, 2);
+    let cases = [
+        (cusp.clone() + &x, cusp + &x),
+        (
+            root(root(x.clone(), 1, 2), 1, 3) + root(x.clone(), 1, 5),
+            root(x.clone(), 1, 6) + root(x.clone(), 1, 5),
+        ),
+        (
+            Expr::integer(1) + root(-&x, 1, 2),
+            Expr::integer(1) + root(-&x, 1, 2),
+        ),
+    ];
+    for (source, expected) in cases {
+        assert_eq!(
+            puiseux_power_series(&source, x.as_symbol().unwrap(), 1)
+                .unwrap()
+                .without_conditions(),
+            expected.without_conditions()
+        );
+    }
+    assert!(matches!(
+        puiseux_power_series(
+            &(root(x.clone(), 1, 17) + root(x.clone(), 1, 19)),
+            x.as_symbol().unwrap(),
+            1
+        ),
+        Err(LaurentError::RamificationLimitExceeded { .. })
+    ));
+}

@@ -4,11 +4,9 @@ use num_bigint::BigInt;
 use num_rational::BigRational;
 use num_traits::{One, Signed};
 
-use super::{
-    NumericEvaluationError, REAL_POSITIVE_DOMAIN_PREDICATE, REAL_PRODUCT_LOG_DOMAIN_PREDICATE,
-    SpecialEvalError, evaluate_complex, evaluate_real,
-};
+use super::{NumericEvaluationError, SpecialEvalError, evaluate_complex, evaluate_real};
 use crate::math::{BinaryPrecision, HighPrecisionComplex, HighPrecisionReal};
+use crate::math::{REAL_POSITIVE_DOMAIN_PREDICATE, REAL_PRODUCT_LOG_DOMAIN_PREDICATE};
 use crate::{DomainCondition, Expr, Symbol};
 
 fn precision() -> BinaryPrecision {
@@ -220,4 +218,31 @@ fn exactly_proves_nonzero_guards_at_product_log_zero() {
             HighPrecisionReal::one(bits),
         );
     }
+}
+
+#[test]
+fn evaluates_real_rational_powers_and_checks_the_exact_base_domain() {
+    let x = Expr::symbol("x");
+    let bindings = real_bindings("x", real(-8, 1));
+    let tolerance = BigRational::new(BigInt::one(), BigInt::one() << 180);
+    for (exponent, expected) in [(exact(1, 3), exact(-2, 1)), (exact(2, 3), exact(4, 1))] {
+        let value = evaluate_real(
+            &Expr::pow_rational(x.clone(), exponent).unwrap(),
+            &bindings,
+            precision(),
+        )
+        .unwrap();
+        assert!((value.to_rational() - expected).abs() < tolerance);
+    }
+    let invalid = Expr::pow_rational(x.clone(), exact(3, 2)).unwrap();
+    assert!(matches!(
+        evaluate_real(&invalid, &bindings, precision()),
+        Err(NumericEvaluationError::DomainViolation(_))
+    ));
+    let reciprocal = Expr::pow(Expr::pow_rational(x.clone(), exact(1, 2)).unwrap(), -1).unwrap();
+    let value = evaluate_real(&reciprocal, &real_bindings("x", real(4, 1)), precision()).unwrap();
+    assert_eq!(value.to_rational(), exact(1, 2));
+    let named = crate::math::real_power(x, Expr::rational(3, 2).unwrap());
+    let value = evaluate_real(&named, &real_bindings("x", real(4, 1)), precision()).unwrap();
+    assert!((value.to_rational() - exact(8, 1)).abs() < tolerance);
 }

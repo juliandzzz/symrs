@@ -1,5 +1,6 @@
 //! Exact Grassmannian and canonical form bindings for positive geometry.
 
+mod gauss_manin;
 mod twisted;
 
 use num_rational::BigRational;
@@ -23,6 +24,7 @@ pub(in crate::domains::physics::hep) fn register(module: &Bound<'_, PyModule>) -
     module.add_function(wrap_pyfunction!(three_term_plucker_relations, module)?)?;
     module.add_function(wrap_pyfunction!(triangulated_canonical_form, module)?)?;
     module.add_function(wrap_pyfunction!(polar_volume_canonical_form, module)?)?;
+    gauss_manin::register(module)?;
     twisted::register(module)
 }
 

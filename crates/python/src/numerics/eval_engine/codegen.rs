@@ -1,6 +1,7 @@
 //! C99 code generation for native shared-library evaluation.
 
 use super::ir::{Op, Program, SubEvaluator};
+use super::power::PowerBranch;
 
 /// Numeric domain of a generated shared library.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -246,7 +247,6 @@ impl Emitter {
                 register_name(*left, inputs),
                 register_name(*right, inputs)
             ),
-            Op::Inv(value) => format!("(1.0 / {})", register_name(*value, inputs)),
             Op::Pow(base, exponent) => {
                 let base = register_name(*base, inputs);
                 match *exponent {
@@ -260,19 +260,15 @@ impl Emitter {
                     n => format!("symrs_ipow({base}, {n})"),
                 }
             }
-            Op::PowConst(base, index) => {
-                let index = usize::try_from(*index).map_err(|_| "constant overflow")?;
-                let exponent = *program
-                    .constants
-                    .get(index)
-                    .ok_or_else(|| "instruction reads an undefined constant".to_owned())?;
-                let exponent = literal(exponent)?;
-                let base = register_name(*base, inputs);
-                match self.mode {
-                    NativeMode::Real => format!("pow({base}, {exponent})"),
-                    NativeMode::Complex => format!("cpow({base}, {exponent})"),
-                }
+            Op::PowConst(base, index, branch) => {
+                let exponent = program.constants[*index as usize];
+                self.power_expression(&register_name(*base, inputs), &literal(exponent)?, *branch)
             }
+            Op::Power(base, exponent, branch) => self.power_expression(
+                &register_name(*base, inputs),
+                &register_name(*exponent, inputs),
+                *branch,
+            ),
             Op::Func(function, argument) => {
                 let argument = register_name(*argument, inputs);
                 match self.mode {
@@ -310,6 +306,27 @@ impl Emitter {
                 "(1.0 * I)".to_owned()
             }
         })
+    }
+
+    fn power_expression(&self, base: &str, exponent: &str, branch: PowerBranch) -> String {
+        match self.mode {
+            NativeMode::Complex => format!(
+                "({base} == 0.0 ? (cimag({exponent}) == 0.0 && creal({exponent}) > 0.0 ? 0.0 : NAN + NAN * I) : cpow({base}, {exponent}))"
+            ),
+            NativeMode::Real => {
+                let positive = format!("pow({base}, {exponent})");
+                let negative = if let Some(sign) = branch.negative_sign() {
+                    format!("({sign}.0 * pow(-{base}, {exponent}))")
+                } else if branch == PowerBranch::Principal {
+                    positive.clone()
+                } else {
+                    "NAN".to_owned()
+                };
+                format!(
+                    "({base} < 0.0 ? {negative} : ({base} == 0.0 && {exponent} <= 0.0 ? NAN : {positive}))"
+                )
+            }
+        }
     }
 
     fn call_expression(&self, name: &str, arguments: &[u32], inputs: usize) -> String {

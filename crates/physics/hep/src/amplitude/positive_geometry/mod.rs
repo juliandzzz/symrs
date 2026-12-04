@@ -7,7 +7,7 @@ mod twisted;
 
 pub use canonical::polar_volume_canonical_form;
 pub use canonical::{ProjectivePolygon, ProjectiveSimplex, triangulated_canonical_form};
-pub use fibration::AffineBetaFibration;
+pub use fibration::{AffineBetaFibration, CoupledTwist2D, GaussManinFibration};
 pub use grassmannian::{
     DecoratedImage, GrassmannianPoint, PluckerRelation, PositroidCell, plucker_relations,
     three_term_plucker_relations,
@@ -27,6 +27,24 @@ pub enum PositiveGeometryError {
         "twisted intersection requires nonresonant residues and split poles supported on the twist"
     )]
     TwistedPoles,
+    #[error(
+        "coupled twist requires two distinct coordinates and nonzero polynomial factors in those coordinates"
+    )]
+    CoupledCoordinates,
+    #[error("fiber residues at the finite twist poles and infinity must be nonintegral")]
+    FiberResonance,
+    #[error("the form has a fiber pole outside the twist divisor")]
+    UnsupportedFiberPole,
+    #[error("a base one-form has no meromorphic local primitive (resonance)")]
+    BaseResonance,
+    #[error("base Laurent order exceeds the representable range")]
+    BaseLaurentOrder,
+    #[error("could not certify exact base polynomial factorization")]
+    BaseFactorization,
+    #[error("the exact fibration invariants failed: {0}")]
+    FibrationInvariant(&'static str),
+    #[error(transparent)]
+    Extension(#[from] symrs_algebra::extension::ExtensionError),
     #[error(transparent)]
     Matrix(#[from] symrs_algebra::linear::matrix::RationalFunctionMatrixError),
     #[error(transparent)]

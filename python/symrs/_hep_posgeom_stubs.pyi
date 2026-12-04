@@ -336,6 +336,37 @@ class LogarithmicTwist:
             Escaped HTML containing the report.
         """
 
+class CoupledTwist2D:
+    """The twist ``u = ∏ P_i(z1, z2)**alpha_i`` over the rationals."""
+
+    def __init__(
+        self, z1: Expr | str, z2: Expr | str, factors: Sequence[tuple[_Scalar, _Scalar]]
+    ) -> None:
+        """Specify the fiber coordinate, base coordinate, and polynomial/exponent pairs."""
+    def dual(self) -> CoupledTwist2D:
+        """Return the twist with every exponent negated."""
+    def _repr_latex_(self) -> str: ...
+    def _repr_html_(self) -> str: ...
+
+class GaussManinFibration:
+    """Exact recursive intersections of rational two-forms over ``Q(z2)``."""
+
+    def __init__(self, twist: CoupledTwist2D) -> None:
+        """Construct the fiber basis and connections for a fiber-nonresonant twist."""
+    @property
+    def fiber_rank(self) -> int:
+        """Dimension of the generic fiber cohomology."""
+    def fiber_intersection_matrix(self) -> list[list[Expr]]:
+        """Return the fiber pairing matrix C in the monomial logarithmic basis."""
+    def gauss_manin_connection(self, dual: bool = False) -> list[list[Expr]]:
+        """Return the connection in row convention; ``dual=True`` uses the reciprocal twist."""
+    def intersection_number(self, left: _Scalar, right: _Scalar) -> Fraction:
+        """Pair the given coefficients of ``dz1 ∧ dz2`` by local residues."""
+    def verify_connection_compatibility(self) -> bool:
+        """Check ``dC/dz2 = Omega C + C (Omega_dual)^T`` exactly."""
+    def _repr_latex_(self) -> str: ...
+    def _repr_html_(self) -> str: ...
+
 class AffineBetaFibration:
     """Two-dimensional logarithmic fibration with two moving affine poles."""
 
