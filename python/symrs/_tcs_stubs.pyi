@@ -1,5 +1,7 @@
 """Type contracts for the five native theoretical computer science domains."""
 
+from __future__ import annotations
+
 from collections.abc import Iterable, Mapping, Sequence
 from fractions import Fraction
 from typing import ClassVar, Literal, NoReturn, Protocol
@@ -48,6 +50,9 @@ class _TcsModule(Protocol):
     boolean: type[_TcsBoolean]
     proof_complexity: type[_TcsProofComplexity]
     spectral_graph: type[_TcsSpectralGraph]
+    graph: type[_TcsGraph]
+    interactive: type[_TcsInteractive]
+    matroid: type[_TcsMatroid]
 
 class _TcsBoolean:
     """Exact Fourier analysis, query measures, and approximation on Boolean cubes."""
@@ -1992,3 +1997,982 @@ class _TcsSpectralGraph:
         @property
         def is_ramanujan(self) -> bool:
             """Claimed Ramanujan decision."""
+
+
+class _TcsGraph:
+    """Structural graph algorithms and verifiable certificates."""
+
+    class UndirectedGraph:
+        """Finite simple graph with zero-based vertices."""
+
+        def __init__(self, order: int, edges: Sequence[tuple[int, int]]) -> None:
+            """Validate and construct a simple graph.
+
+            Parameters
+            ----------
+            order : int
+                Number of vertices including isolates.
+            edges : Sequence[tuple[int, int]]
+                Undirected edge endpoints.
+            """
+        @property
+        def order(self) -> int:
+            """Return the number of vertices.
+
+            Returns
+            -------
+            int
+                Return the number of vertices.
+            """
+        @property
+        def edges(self) -> list[tuple[int, int]]:
+            """Return the canonical undirected edge list.
+
+            Returns
+            -------
+            list[tuple[int, int]]
+                Return the canonical undirected edge list.
+            """
+        def _repr_svg_(self) -> str | None:
+            """Render the diagram for Jupyter.
+
+            Returns
+            -------
+            str | None
+                SVG markup or None when the diagram exceeds the display budget.
+            """
+    class TreeDecomposition:
+        """Tree of bags that covers vertices and edges and satisfies running intersection."""
+
+        @property
+        def bags(self) -> list[list[int]]:
+            """Return the vertices in each numbered bag.
+
+            Returns
+            -------
+            list[list[int]]
+                Return the vertices in each numbered bag.
+            """
+        @property
+        def tree_edges(self) -> list[tuple[int, int]]:
+            """Return tree edges joining bag indices.
+
+            Returns
+            -------
+            list[tuple[int, int]]
+                Return tree edges joining bag indices.
+            """
+        @property
+        def width(self) -> int:
+            """Return the maximum bag size minus one, or zero for an empty decomposition.
+
+            Returns
+            -------
+            int
+                Return the maximum bag size minus one, or zero for an empty decomposition.
+            """
+        def verify(self, graph: _TcsGraph.UndirectedGraph) -> None:
+            """Raise an error if the decomposition does not certify the graph.
+
+            Parameters
+            ----------
+            graph : _TcsGraph.UndirectedGraph
+                Finite simple undirected graph.
+            """
+        def _repr_html_(self) -> str:
+            """Render the report for Jupyter.
+
+            Returns
+            -------
+            str
+                Escaped HTML containing the report.
+            """
+        def _repr_svg_(self) -> str | None:
+            """Render the diagram for Jupyter.
+
+            Returns
+            -------
+            str | None
+                SVG markup or None when the diagram exceeds the display budget.
+            """
+    class ChordalDecomposition:
+        """Perfect elimination order and maximal-clique tree of a chordal graph."""
+
+        @property
+        def perfect_elimination_order(self) -> list[int]:
+            """Return vertices in perfect elimination order.
+
+            Returns
+            -------
+            list[int]
+                Return vertices in perfect elimination order.
+            """
+        @property
+        def clique_tree(self) -> _TcsGraph.TreeDecomposition:
+            """Return the clique tree with maximal clique bags.
+
+            Returns
+            -------
+            _TcsGraph.TreeDecomposition
+                Return the clique tree with maximal clique bags.
+            """
+        def verify(self, graph: _TcsGraph.UndirectedGraph) -> None:
+            """Raise an error if the order or clique tree is not a valid certificate.
+
+            Parameters
+            ----------
+            graph : _TcsGraph.UndirectedGraph
+                Finite simple undirected graph.
+            """
+        def _repr_html_(self) -> str:
+            """Render the report for Jupyter.
+
+            Returns
+            -------
+            str
+                Escaped HTML containing the report.
+            """
+    class PlanarityCertificate:
+        """Spherical rotation system when planar or Kuratowski paths when nonplanar."""
+
+        @property
+        def is_planar(self) -> bool:
+            """Return whether this certificate proves planarity.
+
+            Returns
+            -------
+            bool
+                Return whether this certificate proves planarity.
+            """
+        @property
+        def rotation_system(self) -> list[list[int]] | None:
+            """Return cyclic neighbor orders for a planar embedding, or None.
+
+            Returns
+            -------
+            list[list[int]] | None
+                Return cyclic neighbor orders for a planar embedding, or None.
+            """
+        @property
+        def kuratowski_paths(self) -> list[list[int]] | None:
+            """Return paths of a forbidden subdivision, including endpoints, or None.
+
+            Returns
+            -------
+            list[list[int]] | None
+                Return paths of a forbidden subdivision, including endpoints, or None.
+            """
+        def verify(self, graph: _TcsGraph.UndirectedGraph) -> bool:
+            """Verify the embedding or subdivision certificate.
+
+            Parameters
+            ----------
+            graph : _TcsGraph.UndirectedGraph
+                Finite simple undirected graph.
+
+            Returns
+            -------
+            bool
+                Whether the certificate holds for this graph.
+            """
+        def _repr_html_(self) -> str:
+            """Render the report for Jupyter.
+
+            Returns
+            -------
+            str
+                Escaped HTML containing the report.
+            """
+    class MatchingCertificate:
+        """A maximum matching and a barrier attaining the Tutte-Berge bound."""
+
+        @property
+        def edges(self) -> list[tuple[int, int]]:
+            """Return the vertex-disjoint edges in the matching.
+
+            Returns
+            -------
+            list[tuple[int, int]]
+                Return the vertex-disjoint edges in the matching.
+            """
+        @property
+        def barrier(self) -> list[int]:
+            """Return the vertices removed before counting odd components.
+
+            Returns
+            -------
+            list[int]
+                Return the vertices removed before counting odd components.
+            """
+        def verify(self, graph: _TcsGraph.UndirectedGraph) -> None:
+            """Raise an error for a matching or barrier that does not prove optimality.
+
+            Parameters
+            ----------
+            graph : _TcsGraph.UndirectedGraph
+                Finite simple undirected graph.
+            """
+        def _repr_html_(self) -> str:
+            """Render the report for Jupyter.
+
+            Returns
+            -------
+            str
+                Escaped HTML containing the report.
+            """
+    class CanonicalLabeling:
+        """Canonical graph code and an order that realizes it."""
+
+        @property
+        def vertex_order(self) -> list[int]:
+            """Return the original vertices in canonical order.
+
+            Returns
+            -------
+            list[int]
+                Return the original vertices in canonical order.
+            """
+        @property
+        def canonical_edges(self) -> list[tuple[int, int]]:
+            """Return the edges labeled by their positions in the canonical order.
+
+            Returns
+            -------
+            list[tuple[int, int]]
+                Return the edges labeled by their positions in the canonical order.
+            """
+        def _repr_html_(self) -> str:
+            """Render the report for Jupyter.
+
+            Returns
+            -------
+            str
+                Escaped HTML containing the report.
+            """
+    class FlowCertificate:
+        """Flow and minimum-cut certificate for an integer-capacitated directed network."""
+
+        @property
+        def value(self) -> int:
+            """Return the maximum net flow out of the source.
+
+            Returns
+            -------
+            int
+                Return the maximum net flow out of the source.
+            """
+        @property
+        def arc_flows(self) -> list[int]:
+            """Return flow on each arc in input order.
+
+            Returns
+            -------
+            list[int]
+                Return flow on each arc in input order.
+            """
+        @property
+        def source_side(self) -> list[bool]:
+            """Return membership in the source side of the minimum cut.
+
+            Returns
+            -------
+            list[bool]
+                Return membership in the source side of the minimum cut.
+            """
+        def verify(self, order: int, arcs: Sequence[tuple[int, int, int]], source: int, sink: int) -> None:
+            """Raise an error if the flow or cut does not certify optimality.
+
+            Parameters
+            ----------
+            order : int
+                Number of vertices.
+            arcs : Sequence[tuple[int, int, int]]
+                Directed arcs with nonnegative capacities in input order.
+            source : int
+                Source vertex index.
+            sink : int
+                Sink vertex index.
+            """
+        def _repr_html_(self) -> str:
+            """Render the report for Jupyter.
+
+            Returns
+            -------
+            str
+                Escaped HTML containing the report.
+            """
+    @staticmethod
+    def exact_treewidth(graph: _TcsGraph.UndirectedGraph) -> _TcsGraph.TreeDecomposition:
+        """Compute exact treewidth and a realizing decomposition.
+
+        Parameters
+        ----------
+        graph : _TcsGraph.UndirectedGraph
+            Finite simple undirected graph.
+
+        Returns
+        -------
+        _TcsGraph.TreeDecomposition
+            Minimum-width tree decomposition.
+        """
+    @staticmethod
+    def chordal_decomposition(graph: _TcsGraph.UndirectedGraph) -> _TcsGraph.ChordalDecomposition | None:
+        """Recognize chordality by perfect elimination.
+
+        Parameters
+        ----------
+        graph : _TcsGraph.UndirectedGraph
+            Finite simple undirected graph.
+
+        Returns
+        -------
+        _TcsGraph.ChordalDecomposition | None
+            Chordal witness, or None if the graph is not chordal.
+        """
+    @staticmethod
+    def certify_planarity(graph: _TcsGraph.UndirectedGraph) -> _TcsGraph.PlanarityCertificate:
+        """Decide planarity and return a certificate.
+
+        Parameters
+        ----------
+        graph : _TcsGraph.UndirectedGraph
+            Finite simple undirected graph.
+
+        Returns
+        -------
+        _TcsGraph.PlanarityCertificate
+            Spherical rotation system or Kuratowski subdivision.
+        """
+    @staticmethod
+    def maximum_matching(graph: _TcsGraph.UndirectedGraph) -> _TcsGraph.MatchingCertificate:
+        """Find a maximum general matching by blossom contraction.
+
+        Parameters
+        ----------
+        graph : _TcsGraph.UndirectedGraph
+            Finite simple undirected graph.
+
+        Returns
+        -------
+        _TcsGraph.MatchingCertificate
+            Optimal matching and Tutte-Berge barrier.
+        """
+    @staticmethod
+    def canonical_labeling(graph: _TcsGraph.UndirectedGraph) -> _TcsGraph.CanonicalLabeling:
+        """Search for a canonical graph labeling.
+
+        Parameters
+        ----------
+        graph : _TcsGraph.UndirectedGraph
+            Finite simple undirected graph.
+
+        Returns
+        -------
+        _TcsGraph.CanonicalLabeling
+            Invariant canonical edge set and realizing order.
+        """
+    @staticmethod
+    def graph_isomorphism(left: _TcsGraph.UndirectedGraph, right: _TcsGraph.UndirectedGraph) -> list[int] | None:
+        """Search for a graph isomorphism.
+
+        Parameters
+        ----------
+        left : _TcsGraph.UndirectedGraph
+            Source graph.
+        right : _TcsGraph.UndirectedGraph
+            Candidate isomorphic target graph.
+
+        Returns
+        -------
+        list[int] | None
+            Map from each left vertex to a right vertex, or None.
+        """
+    @staticmethod
+    def max_flow(order: int, arcs: Sequence[tuple[int, int, int]], source: int, sink: int) -> _TcsGraph.FlowCertificate:
+        """Solve the max-flow min-cut problem.
+
+        Parameters
+        ----------
+        order : int
+            Number of vertices.
+        arcs : Sequence[tuple[int, int, int]]
+            Directed arcs and integer capacities.
+        source : int
+            Source vertex index.
+        sink : int
+            Sink vertex index.
+
+        Returns
+        -------
+        _TcsGraph.FlowCertificate
+            Maximum flow and attaining cut.
+        """
+    @staticmethod
+    def tree_decomposition_from_order(graph: _TcsGraph.UndirectedGraph, order: Sequence[int]) -> _TcsGraph.TreeDecomposition:
+        """Construct a decomposition from a given vertex order.
+
+        Parameters
+        ----------
+        graph : _TcsGraph.UndirectedGraph
+            Finite simple undirected graph.
+        order : Sequence[int]
+            Permutation of all vertices to eliminate.
+
+        Returns
+        -------
+        _TcsGraph.TreeDecomposition
+            Tree decomposition induced by the elimination order.
+        """
+
+class _TcsInteractive:
+    """Exact identity tests and algebraic protocols."""
+
+    class MultilinearExtension:
+        """Tensor-product interpolation of Boolean-cube evaluations."""
+
+        def __init__(self, characteristic: int, evaluations: Sequence[int]) -> None:
+            """Construct the multilinear extension.
+
+            Parameters
+            ----------
+            characteristic : int
+                Prime characteristic of the coefficient field.
+            evaluations : Sequence[int]
+                Values on the Boolean cube, with first variable varying fastest.
+            """
+        @property
+        def variables(self) -> int:
+            """Return the number of Boolean variables.
+
+            Returns
+            -------
+            int
+                Return the number of Boolean variables.
+            """
+        def evaluate(self, point: Sequence[int]) -> int:
+            """Evaluate the extension at an arbitrary field point.
+
+            Parameters
+            ----------
+            point : Sequence[int]
+                Coordinates of the evaluation point.
+
+            Returns
+            -------
+            int
+                Exact value in the prime field.
+            """
+        def prove(self, challenges: Sequence[int]) -> _TcsInteractive.SumCheckTranscript:
+            """Generate round messages for a fixed challenge sequence.
+
+            Parameters
+            ----------
+            challenges : Sequence[int]
+                Canonical verifier challenges in variable order.
+
+            Returns
+            -------
+            _TcsInteractive.SumCheckTranscript
+                Algebraic transcript with one univariate message per challenge.
+            """
+        def _repr_html_(self) -> str:
+            """Render the report for Jupyter.
+
+            Returns
+            -------
+            str
+                Escaped HTML containing the report.
+            """
+    class SumCheckProver:
+        """Sparse prime-field polynomial prover for Boolean-cube sums."""
+
+        def __init__(self, characteristic: int, value: Polynomial | Expr | str | int | Fraction) -> None:
+            """Construct a prover for an exact polynomial.
+
+            Parameters
+            ----------
+            characteristic : int
+                Prime characteristic of the coefficient field.
+            value : Polynomial | Expr | str | int | Fraction
+                Exact sparse polynomial to reduce into the field.
+            """
+        @property
+        def degree_bounds(self) -> list[int]:
+            """Return the individual variable degree bounds.
+
+            Returns
+            -------
+            list[int]
+                Return the individual variable degree bounds.
+            """
+        def evaluate(self, point: Sequence[int]) -> int:
+            """Evaluate the underlying polynomial.
+
+            Parameters
+            ----------
+            point : Sequence[int]
+                Coordinates of the evaluation point.
+
+            Returns
+            -------
+            int
+                Polynomial value at the field point.
+            """
+        def round_polynomial(self, prefix: Sequence[int]) -> list[int]:
+            """Sum over remaining Boolean coordinates to obtain the next message.
+
+            Parameters
+            ----------
+            prefix : Sequence[int]
+                Challenges fixed in preceding rounds.
+
+            Returns
+            -------
+            list[int]
+                Univariate coefficients in ascending degree order.
+            """
+        def prove(self, challenges: Sequence[int]) -> _TcsInteractive.SumCheckTranscript:
+            """Generate round messages for a fixed challenge sequence.
+
+            Parameters
+            ----------
+            challenges : Sequence[int]
+                Canonical verifier challenges in variable order.
+
+            Returns
+            -------
+            _TcsInteractive.SumCheckTranscript
+                Algebraic transcript with one univariate message per challenge.
+            """
+        def _repr_html_(self) -> str:
+            """Render the report for Jupyter.
+
+            Returns
+            -------
+            str
+                Escaped HTML containing the report.
+            """
+    class SumCheckTranscript:
+        """Claimed Boolean-cube total and univariate round messages."""
+
+        def __init__(self, initial_sum: int, rounds: Sequence[Sequence[int]]) -> None:
+            """Assemble a transcript for independent verification.
+
+            Parameters
+            ----------
+            initial_sum : int
+                Claimed field sum.
+            rounds : Sequence[Sequence[int]]
+                Univariate coefficients ordered by ascending degree in each round.
+            """
+        @property
+        def initial_sum(self) -> int:
+            """Return the claimed field sum.
+
+            Returns
+            -------
+            int
+                Return the claimed field sum.
+            """
+        @property
+        def rounds(self) -> list[list[int]]:
+            """Return the univariate messages in challenge order.
+
+            Returns
+            -------
+            list[list[int]]
+                Return the univariate messages in challenge order.
+            """
+        def _repr_html_(self) -> str:
+            """Render the report for Jupyter.
+
+            Returns
+            -------
+            str
+                Escaped HTML containing the report.
+            """
+    class SumCheckVerifier:
+        """Transcript verifier with a trusted final polynomial evaluation."""
+
+        def __init__(self, characteristic: int, degree_bounds: Sequence[int]) -> None:
+            """Construct the prime-field transcript verifier.
+
+            Parameters
+            ----------
+            characteristic : int
+                Prime characteristic of the coefficient field.
+            degree_bounds : Sequence[int]
+                Individual polynomial degrees in challenge order.
+            """
+        def soundness_error(self) -> Fraction:
+            """Return the theoretical soundness bound; it does not apply to preannounced challenges.
+
+            Returns
+            -------
+            Fraction
+                Union-bound failure probability for fresh independent uniform challenges.
+            """
+        def verify(self, claim: int, challenges: Sequence[int], transcript: _TcsInteractive.SumCheckTranscript, oracle_value: int) -> bool:
+            """Check an algebraic transcript against the trusted oracle value.
+
+            Parameters
+            ----------
+            claim : int
+                Claimed initial sum.
+            challenges : Sequence[int]
+                Challenges in variable order.
+            transcript : _TcsInteractive.SumCheckTranscript
+                Messages to verify.
+            oracle_value : int
+                Trusted evaluation of the underlying polynomial at all challenges.
+
+            Returns
+            -------
+            bool
+                Whether the recurrence, degrees, and oracle evaluation agree.
+            """
+        def _repr_html_(self) -> str:
+            """Render the report for Jupyter.
+
+            Returns
+            -------
+            str
+                Escaped HTML containing the report.
+            """
+    @staticmethod
+    def schwartz_zippel_bound(value: Polynomial | Expr | str | int | Fraction, sample_size: int) -> tuple[int, Fraction]:
+        """Compute the Schwartz-Zippel bound.
+
+        Parameters
+        ----------
+        value : Polynomial | Expr | str | int | Fraction
+            Exact polynomial.
+        sample_size : int
+            Cardinality of each independent uniform sample set.
+
+        Returns
+        -------
+        tuple[int, Fraction]
+            Total degree and exact single-draw failure bound.
+        """
+    @staticmethod
+    def deterministic_pit(value: Polynomial | Expr | str | int | Fraction, max_evaluations: int) -> bool:
+        """Run the tensor-product hitting-set identity test.
+
+        Parameters
+        ----------
+        value : Polynomial | Expr | str | int | Fraction
+            Exact polynomial.
+        max_evaluations : int
+            Maximum number of hitting-set points to evaluate.
+
+        Returns
+        -------
+        bool
+            True precisely when the polynomial is identically zero within the completed exact test.
+        """
+
+class _TcsMatroid:
+    """Exact matroid operations and certificates."""
+
+    class Matroid:
+        """Finite matroid with a labeled ground set and an exact rank function."""
+
+        @staticmethod
+        def from_bases(ground: Sequence[int], bases: Sequence[Sequence[int]]) -> _TcsMatroid.Matroid:
+            """Construct a matroid from its bases.
+
+            Parameters
+            ----------
+            ground : Sequence[int]
+                Distinct ground-set labels in column order.
+            bases : Sequence[Sequence[int]]
+                Complete collection of bases by ground-set labels.
+
+            Returns
+            -------
+            _TcsMatroid.Matroid
+                Validated finite matroid.
+            """
+        @staticmethod
+        def from_circuits(ground: Sequence[int], circuits: Sequence[Sequence[int]]) -> _TcsMatroid.Matroid:
+            """Construct a matroid from its circuits.
+
+            Parameters
+            ----------
+            ground : Sequence[int]
+                Distinct ground-set labels in column order.
+            circuits : Sequence[Sequence[int]]
+                Complete collection of circuits by ground-set labels.
+
+            Returns
+            -------
+            _TcsMatroid.Matroid
+                Validated finite matroid.
+            """
+        @staticmethod
+        def from_independent_sets(ground: Sequence[int], independent_sets: Sequence[Sequence[int]]) -> _TcsMatroid.Matroid:
+            """Construct a matroid from its independent sets.
+
+            Parameters
+            ----------
+            ground : Sequence[int]
+                Distinct ground-set labels in column order.
+            independent_sets : Sequence[Sequence[int]]
+                Complete collection of independent sets by ground-set labels.
+
+            Returns
+            -------
+            _TcsMatroid.Matroid
+                Validated finite matroid.
+            """
+        @staticmethod
+        def from_graph(graph: _TcsGraph.UndirectedGraph) -> _TcsMatroid.Matroid:
+            """Construct the cycle matroid of the graph.
+
+            Parameters
+            ----------
+            graph : _TcsGraph.UndirectedGraph
+                Finite simple undirected graph.
+
+            Returns
+            -------
+            _TcsMatroid.Matroid
+                Graphic matroid labeled by edge index.
+            """
+        @staticmethod
+        def from_rational_matrix(ground: Sequence[int], rows: Sequence[Sequence[_Scalar]]) -> _TcsMatroid.Matroid:
+            """Construct a linear matroid from a rational matrix.
+
+            Parameters
+            ----------
+            ground : Sequence[int]
+                Distinct ground-set labels in column order.
+            rows : Sequence[Sequence[_Scalar]]
+                Rational matrix representing ground labels by columns.
+
+            Returns
+            -------
+            _TcsMatroid.Matroid
+                Linear matroid over the rationals.
+            """
+        @property
+        def ground_set(self) -> list[int]:
+            """Return the labels of the finite ground set.
+
+            Returns
+            -------
+            list[int]
+                Return the labels of the finite ground set.
+            """
+        @property
+        def full_rank(self) -> int:
+            """Return the rank of the full ground set.
+
+            Returns
+            -------
+            int
+                Return the rank of the full ground set.
+            """
+        def rank(self, subset: Sequence[int]) -> int:
+            """Evaluate the rank function.
+
+            Parameters
+            ----------
+            subset : Sequence[int]
+                Ground-set labels in the subset.
+
+            Returns
+            -------
+            int
+                Rank of the supplied subset.
+            """
+        def is_independent(self, subset: Sequence[int]) -> bool:
+            """Check independence.
+
+            Parameters
+            ----------
+            subset : Sequence[int]
+                Ground-set labels in the subset.
+
+            Returns
+            -------
+            bool
+                Whether the subset has full cardinality rank.
+            """
+        def closure(self, subset: Sequence[int]) -> list[int]:
+            """Compute closure.
+
+            Parameters
+            ----------
+            subset : Sequence[int]
+                Ground-set labels in the subset.
+
+            Returns
+            -------
+            list[int]
+                The flat spanned by the subset.
+            """
+        def connectivity(self, subset: Sequence[int]) -> int:
+            """Compute the connectivity function.
+
+            Parameters
+            ----------
+            subset : Sequence[int]
+                Ground-set labels in the subset.
+
+            Returns
+            -------
+            int
+                Rank submodularity across this ground-set partition.
+            """
+        def bases(self) -> list[list[int]]:
+            """Enumerate the matroid bases.
+
+            Returns
+            -------
+            list[list[int]]
+                The bases as lists of ground-set labels.
+            """
+        def circuits(self) -> list[list[int]]:
+            """Enumerate the matroid circuits.
+
+            Returns
+            -------
+            list[list[int]]
+                The circuits as lists of ground-set labels.
+            """
+        def flats(self) -> list[list[int]]:
+            """Enumerate the matroid flats.
+
+            Returns
+            -------
+            list[list[int]]
+                The flats as lists of ground-set labels.
+            """
+        def components(self) -> list[list[int]]:
+            """Enumerate the matroid components.
+
+            Returns
+            -------
+            list[list[int]]
+                The components as lists of ground-set labels.
+            """
+        def delete(self, subset: Sequence[int]) -> _TcsMatroid.Matroid:
+            """Delete the selected elements.
+
+            Parameters
+            ----------
+            subset : Sequence[int]
+                Ground-set labels in the subset.
+
+            Returns
+            -------
+            _TcsMatroid.Matroid
+                Matroid on the remaining ground labels.
+            """
+        def contract(self, subset: Sequence[int]) -> _TcsMatroid.Matroid:
+            """Contract the selected subset.
+
+            Parameters
+            ----------
+            subset : Sequence[int]
+                Ground-set labels in the subset.
+
+            Returns
+            -------
+            _TcsMatroid.Matroid
+                Contraction minor on the remaining labels.
+            """
+        def dual(self) -> _TcsMatroid.Matroid:
+            """Dualize the matroid.
+
+            Returns
+            -------
+            _TcsMatroid.Matroid
+                Dual matroid on the same labels.
+            """
+        def tutte_polynomial(self) -> Polynomial:
+            """Compute the Tutte polynomial.
+
+            Returns
+            -------
+            Polynomial
+                Exact bivariate Tutte polynomial in x and y.
+            """
+        def characteristic_polynomial(self) -> Polynomial:
+            """Compute the matroid characteristic polynomial.
+
+            Returns
+            -------
+            Polynomial
+                Exact characteristic polynomial in t.
+            """
+        def _repr_html_(self) -> str:
+            """Render the report for Jupyter.
+
+            Returns
+            -------
+            str
+                Escaped HTML containing the report.
+            """
+    class MatroidIntersectionCertificate:
+        """A common independent set and a rank partition certifying maximum size."""
+
+        @property
+        def common_independent_set(self) -> list[int]:
+            """Return a maximum-cardinality common independent set.
+
+            Returns
+            -------
+            list[int]
+                Return a maximum-cardinality common independent set.
+            """
+        @property
+        def rank_partition(self) -> list[int]:
+            """Return the side whose first rank plus the other side's second rank gives the optimum.
+
+            Returns
+            -------
+            list[int]
+                Return the side whose first rank plus the other side's second rank gives the optimum.
+            """
+        def verify(self, first: _TcsMatroid.Matroid, second: _TcsMatroid.Matroid) -> bool:
+            """Verify the intersection certificate.
+
+            Parameters
+            ----------
+            first : _TcsMatroid.Matroid
+                First rank function.
+            second : _TcsMatroid.Matroid
+                Second rank function on the identical ground set.
+
+            Returns
+            -------
+            bool
+                Whether independence and matching dual ranks hold.
+            """
+        def _repr_html_(self) -> str:
+            """Render the report for Jupyter.
+
+            Returns
+            -------
+            str
+                Escaped HTML containing the report.
+            """
+    @staticmethod
+    def matroid_intersection(first: _TcsMatroid.Matroid, second: _TcsMatroid.Matroid) -> _TcsMatroid.MatroidIntersectionCertificate:
+        """Compute exact matroid intersection.
+
+        Parameters
+        ----------
+        first : _TcsMatroid.Matroid
+            First matroid.
+        second : _TcsMatroid.Matroid
+            Second matroid on the identical ground set.
+
+        Returns
+        -------
+        _TcsMatroid.MatroidIntersectionCertificate
+            Optimal common independent set and certifying partition.
+        """

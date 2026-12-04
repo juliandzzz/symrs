@@ -11,6 +11,8 @@ use crate::metric::{Chart, MetricTensor, determinant};
 use crate::scalar::{check_expression, negate, normalize, partial};
 
 mod frame;
+pub mod gauge;
+pub mod symplectic;
 #[cfg(test)]
 mod tests;
 

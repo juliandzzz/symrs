@@ -7,9 +7,10 @@ use num_rational::BigRational;
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyAnyMethods, PyDict, PyFloat, PyInt};
+use symrs::traversal::substitute_symbols;
 use symrs::{
-    Expr, GeneralLimitOutcome, LimitDirection, LimitTarget, LimitValue, Symbol, free_symbols,
-    substitute,
+    Expr, ExprError, GeneralLimitOutcome, LimitDirection, LimitTarget, LimitValue, Symbol,
+    free_symbols,
 };
 
 use crate::support::{rational_value, symrs_error, type_error};
@@ -107,11 +108,6 @@ impl PyExpr {
         Err(type_error(value, "symbol expression or str"))
     }
 
-    /// Builds an expression-valued symbol node.
-    pub(crate) fn coerce_symbol_expr(value: &Bound<'_, PyAny>) -> PyResult<Expr> {
-        Ok(Expr::symbol(Self::coerce_symbol(value)?.name()))
-    }
-
     /// Extracts an exact rational from a Python integer or `Fraction`.
     pub(crate) fn coerce_rational(value: &Bound<'_, PyAny>) -> PyResult<BigRational> {
         if let Ok(integer) = value.extract::<BigInt>() {
@@ -143,25 +139,25 @@ impl PyExpr {
         Ok(result)
     }
 
-    fn substitution_map(mapping: &Bound<'_, PyAny>) -> PyResult<HashMap<Expr, Expr>> {
+    fn substitution_map(mapping: &Bound<'_, PyAny>) -> PyResult<HashMap<Symbol, Expr>> {
         let mut replacements = HashMap::new();
         let items = mapping.call_method0("items")?;
         for item in items.try_iter()? {
             let item = item?;
-            let key = item.get_item(0)?;
-            let value = item.get_item(1)?;
-            let key = if let Ok(expression) = key.cast::<PyExpr>() {
-                let inner = expression.borrow().inner.clone();
-                if inner.as_symbol().is_none() {
-                    return Err(PyTypeError::new_err(
-                        "substitution keys must be symbols or symbol names",
-                    ));
+            let symbol = Self::coerce_symbol(&item.get_item(0)?)?;
+            let value = Self::coerce_expr(&item.get_item(1)?)?;
+            match replacements.entry(symbol) {
+                std::collections::hash_map::Entry::Vacant(entry) => {
+                    entry.insert(value);
                 }
-                inner
-            } else {
-                Self::coerce_symbol_expr(&key)?
-            };
-            replacements.insert(key, Self::coerce_expr(&value)?);
+                std::collections::hash_map::Entry::Occupied(entry) if entry.get() != &value => {
+                    return Err(PyValueError::new_err(format!(
+                        "conflicting substitutions for symbol {}",
+                        entry.key().name()
+                    )));
+                }
+                std::collections::hash_map::Entry::Occupied(_) => {}
+            }
         }
         Ok(replacements)
     }
@@ -176,8 +172,24 @@ impl PyExpr {
     pub(crate) fn substitute_mapping(&self, mapping: &Bound<'_, PyAny>) -> PyResult<Self> {
         let replacements = Self::substitution_map(mapping)?;
         Ok(Self::from_expr(
-            substitute(&self.inner, &replacements).map_err(symrs_error)?,
+            substitute_symbols(
+                &self.inner,
+                &replacements,
+                Self::rebuild_substituted_function,
+            )
+            .map_err(symrs_error)?,
         ))
+    }
+
+    fn rebuild_substituted_function(name: &str, args: Vec<Expr>) -> Result<Expr, ExprError> {
+        if matches!(name, "real_power" | "principal_power")
+            && let [base, exponent] = args.as_slice()
+            && let Some(value) = exponent.as_rational().filter(|value| value.is_integer())
+        {
+            return Ok(Expr::pow(base.clone(), value.numer().clone())?
+                .with_conditions(exponent.domain_conditions().iter().cloned()));
+        }
+        Ok(Expr::apply(name, args))
     }
 
     /// Coerces a Python iterable of symbols.

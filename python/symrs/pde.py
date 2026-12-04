@@ -42,6 +42,18 @@ if TYPE_CHECKING:
         SolvedJetEquation,
         _PdeDiscretizeModule,
     )
+    from ._pde_ext_stubs import (
+        ButcherTableau,
+        CircumcentricMesh,
+        FeecElement,
+        LinearUpdate,
+        ReferenceForm,
+        RootedTree,
+        StabilityFunction,
+        VonNeumannAmplification,
+        cfl_interval,
+        whitney_form,
+    )
     from ._symrs import SymbolLike
 
     _native: _PdeDiscretizeModule = _symrs._pde
@@ -59,21 +71,40 @@ else:
     SimilarityAnsatz = _native.SimilarityAnsatz
     SimilarityReduction = _native.SimilarityReduction
     SolvedJetEquation = _native.SolvedJetEquation
+    ButcherTableau = _native.ButcherTableau
+    CircumcentricMesh = _native.CircumcentricMesh
+    FeecElement = _native.FeecElement
+    LinearUpdate = _native.LinearUpdate
+    ReferenceForm = _native.ReferenceForm
+    RootedTree = _native.RootedTree
+    StabilityFunction = _native.StabilityFunction
+    VonNeumannAmplification = _native.VonNeumannAmplification
+    cfl_interval = _native.cfl_interval
+    whitney_form = _native.whitney_form
 
 __all__ = [
+    "ButcherTableau",
     "CharacteristicSolution",
+    "CircumcentricMesh",
     "ExponentialTerm",
+    "FeecElement",
     "FemAffineMap",
     "FemElement",
     "FiniteDifferenceStencil",
     "JetSpace",
     "LiePointSymmetry",
+    "LinearUpdate",
     "NoetherCurrent",
     "PdeSolution",
+    "ReferenceForm",
+    "RootedTree",
     "SeparatedEquation",
     "SimilarityAnsatz",
     "SimilarityReduction",
     "SolvedJetEquation",
+    "StabilityFunction",
+    "VonNeumannAmplification",
+    "cfl_interval",
     "fd_stencil",
     "fem_element",
     "hirota_d",
@@ -88,6 +119,7 @@ __all__ = [
     "solve_characteristics",
     "solve_transport_pde",
     "verify_conservation_law",
+    "whitney_form",
 ]
 
 

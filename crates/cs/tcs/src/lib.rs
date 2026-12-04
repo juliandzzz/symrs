@@ -24,6 +24,9 @@
 pub mod algebraic_complexity;
 pub mod algorithms;
 pub mod boolean;
+pub mod graph;
+pub mod interactive;
+pub mod matroid;
 pub mod prelude;
 pub mod proof_complexity;
 pub mod spectral_graph;

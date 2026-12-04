@@ -1,5 +1,6 @@
 pub mod matrix;
 mod modular_solve;
+pub mod normal_forms;
 pub mod sparse_matrix;
 pub mod sparse_zp64;
 

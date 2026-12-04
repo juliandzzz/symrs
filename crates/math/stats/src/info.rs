@@ -206,7 +206,7 @@ fn xlogx(value: Expr) -> Expr {
     }
 }
 
-fn relative_entropy(from: Expr, to: Expr) -> Expr {
+pub(crate) fn relative_entropy(from: Expr, to: Expr) -> Expr {
     if is_zero(&from) || from == to {
         return zero();
     }

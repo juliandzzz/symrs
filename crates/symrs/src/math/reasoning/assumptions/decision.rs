@@ -71,8 +71,10 @@ impl Assumptions {
                 self.decide_raw(&Predicate::not_equal(expression.clone(), Expr::integer(0)))
             }
             DomainCondition::Predicate { name, args } => match (name.as_ref(), args.as_ref()) {
-                ("real.positive", [value]) => self.decide_raw(&Predicate::positive(value.clone())),
-                ("real.nonnegative", [value]) => {
+                ("real.positive" | "symrs::math::real_positive", [value]) => {
+                    self.decide_raw(&Predicate::positive(value.clone()))
+                }
+                ("real.nonnegative" | "symrs::math::real_nonnegative", [value]) => {
                     self.decide_raw(&Predicate::nonnegative(value.clone()))
                 }
                 ("real.negative", [value]) => self.decide_raw(&Predicate::negative(value.clone())),

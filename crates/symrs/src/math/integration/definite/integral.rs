@@ -195,18 +195,7 @@ fn arctangent_integral(
     limits: DefiniteIntegralLimits,
     meter: &mut WorkMeter,
 ) -> Calculation<FiniteDefiniteIntegral> {
-    let antiderivative = Expr::arctan(Expr::symbol(variable.name()));
-    let derivative = differentiate(&antiderivative, variable).map_err(|_| {
-        ComputationFailure::Unsupported(DefiniteIntegralUnsupported::CertificateMismatch)
-    })?;
-    let derivative = RationalFunction::from_expr_algebraic(&derivative).map_err(|_| {
-        ComputationFailure::Unsupported(DefiniteIntegralUnsupported::CertificateMismatch)
-    })?;
-    if derivative != *function {
-        return Err(ComputationFailure::Unsupported(
-            DefiniteIntegralUnsupported::CertificateMismatch,
-        ));
-    }
+    let antiderivative = arctangent_primitive(function, variable)?;
     let mut conditions = source_conditions;
     conditions.extend(antiderivative.domain_conditions().iter().cloned());
     canonicalize_conditions(&mut conditions);
@@ -222,7 +211,26 @@ fn arctangent_integral(
     ))
 }
 
-fn is_arctangent_family(function: &RationalFunction, variable: &Symbol) -> bool {
+pub(super) fn arctangent_primitive(
+    function: &RationalFunction,
+    variable: &Symbol,
+) -> Calculation<Expr> {
+    let antiderivative = Expr::arctan(Expr::symbol(variable.name()));
+    let derivative = differentiate(&antiderivative, variable).map_err(|_| {
+        ComputationFailure::Unsupported(DefiniteIntegralUnsupported::CertificateMismatch)
+    })?;
+    let derivative = RationalFunction::from_expr_algebraic(&derivative).map_err(|_| {
+        ComputationFailure::Unsupported(DefiniteIntegralUnsupported::CertificateMismatch)
+    })?;
+    if derivative != *function {
+        return Err(ComputationFailure::Unsupported(
+            DefiniteIntegralUnsupported::CertificateMismatch,
+        ));
+    }
+    Ok(antiderivative)
+}
+
+pub(super) fn is_arctangent_family(function: &RationalFunction, variable: &Symbol) -> bool {
     if function.numerator() != &Polynomial::one() {
         return false;
     }
@@ -242,7 +250,7 @@ fn is_arctangent_family(function: &RationalFunction, variable: &Symbol) -> bool 
     constant && square
 }
 
-fn filter_removable_rational_conditions(
+pub(super) fn filter_removable_rational_conditions(
     conditions: &[DomainCondition],
     variable: &Symbol,
 ) -> Calculation<Vec<DomainCondition>> {

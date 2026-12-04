@@ -36,6 +36,7 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     model::register(&hep)?;
     pv::register(&hep)?;
     hep.add_function(wrap_pyfunction!(amplitude::tree_amplitude_squared, &hep)?)?;
+    amplitude::register(&hep)?;
     flow::register(&hep)?;
     hyperlog::register(&hep)?;
     sector::register(&hep)?;

@@ -28,7 +28,7 @@ struct PyPlonkishCircuit(PlonkishCircuit);
 /// Private trace assignments are flat, column-major buffers. Public inputs
 /// are scalars in declared order; query them as instance columns.
 #[pyclass(name = "AirCircuit", module = "symrs.crypto")]
-struct PyAirCircuit(AirCircuit);
+pub(super) struct PyAirCircuit(pub(super) AirCircuit);
 
 type Cell = (String, usize, usize);
 type Query = (String, usize, i32);

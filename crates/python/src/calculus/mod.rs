@@ -1,5 +1,6 @@
 //! Exact calculus, transforms, integration, and summation bindings.
 
+mod advanced;
 mod integral_transforms;
 mod integrate;
 mod local_expansions;
@@ -13,6 +14,7 @@ use num_bigint::BigInt;
 use num_rational::BigRational;
 use num_traits::{One, Zero};
 use pyo3::prelude::*;
+use symrs::math::puiseux_power_series;
 use symrs::{
     Expr, ExprView, Symbol, differentiate, rational_taylor_series_at_point, substitute,
     taylor_series,
@@ -27,7 +29,8 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     integrate::register(module)?;
     summation::register(module)?;
     integral_transforms::register(module)?;
-    local_expansions::register(module)
+    local_expansions::register(module)?;
+    advanced::register(module)
 }
 
 /// Expands `expression` in powers of `variable - point` through `order`.
@@ -38,6 +41,27 @@ pub(crate) fn series_at_point(
     order: usize,
 ) -> PyResult<Expr> {
     if point.is_zero() {
+        let power_base = match expression.view() {
+            ExprView::RationalPow { base, .. } => Some(base),
+            ExprView::Function {
+                function,
+                args: [base, exponent],
+            } if function.name() == "real_power"
+                && exponent
+                    .as_rational()
+                    .is_some_and(|value| !value.is_integer()) =>
+            {
+                Some(base)
+            }
+            _ => None,
+        };
+        if let Some(base) = power_base
+            && evaluate_at_zero(base, variable)?
+                .as_rational()
+                .is_some_and(Zero::is_zero)
+        {
+            return puiseux_power_series(expression, variable, order).map_err(symrs_error);
+        }
         if let Ok(series) = taylor_series(expression, variable, order) {
             return Ok(series.to_expr());
         }

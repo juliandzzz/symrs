@@ -430,6 +430,27 @@ impl Connection {
         self.metric.domain_conditions()
     }
 
+    pub(crate) fn transport_coefficients(
+        &self,
+        velocity: &[Expr],
+        pull_back: impl Fn(&Expr) -> Result<Expr, GeometryError>,
+    ) -> Result<Vec<Vec<Expr>>, GeometryError> {
+        let n = velocity.len();
+        (0..n)
+            .map(|rho| {
+                (0..n)
+                    .map(|sigma| {
+                        let terms = velocity.iter().enumerate().map(|(mu, v)| {
+                            let gamma = pull_back(self.second.at(&[rho, mu, sigma]))?;
+                            Ok(Expr::mul([gamma, v.clone()]))
+                        });
+                        normalize(terms.sum::<Result<Expr, GeometryError>>()?)
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
     /// Christoffel symbols Γ_{ρμν}, indexed in this order; not a tensor under chart changes.
     pub fn christoffel_first(&self) -> &CoordinateTensor {
         &self.first
@@ -700,6 +721,27 @@ impl Curvature {
                 Expr::mul([metric_weight.clone(), component]),
             ]))
         })
+    }
+
+    pub(crate) fn jacobi_component(
+        &self,
+        velocity: &[Expr],
+        field: &[Expr],
+        rho: usize,
+        derivative: Expr,
+        pull_back: impl Fn(&Expr) -> Result<Expr, GeometryError>,
+    ) -> Result<Expr, GeometryError> {
+        let mut terms = Vec::with_capacity(1 + velocity.len().pow(3));
+        terms.push(derivative);
+        for (sigma, v_sigma) in velocity.iter().enumerate() {
+            for (mu, j_mu) in field.iter().enumerate() {
+                for (nu, v_nu) in velocity.iter().enumerate() {
+                    let r = pull_back(self.mixed.at(&[rho, sigma, mu, nu]))?;
+                    terms.push(Expr::mul([r, v_sigma.clone(), j_mu.clone(), v_nu.clone()]));
+                }
+            }
+        }
+        normalize(Expr::add(terms))
     }
 
     /// Fully covariant Weyl tensor; identically zero in dimension three.

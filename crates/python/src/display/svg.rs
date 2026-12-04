@@ -1,5 +1,6 @@
 //! Standalone, deterministic scientific diagrams in notebook-friendly SVG.
 
+pub(crate) use super::barcode::barcode_svg;
 use super::html::escape;
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -343,7 +344,7 @@ fn towards(a: Point, b: Point, length: f64) -> Point {
     Point(a.0 + dx * scale, a.1 + dy * scale)
 }
 
-fn canvas(title: &str, w: f64, h: f64) -> String {
+pub(crate) fn canvas(title: &str, w: f64, h: f64) -> String {
     format!(
         r#"<svg xmlns="http://www.w3.org/2000/svg" role="img" width="{w:.1}" height="{h:.1}" viewBox="0 0 {w:.1} {h:.1}" style="max-width:100%;height:auto;background:white;font:13px system-ui,sans-serif"><title>{}</title>"#,
         escape(title)
@@ -367,11 +368,11 @@ fn dot(out: &mut String, x: f64, y: f64, r: f64, color: &str) {
     .unwrap();
 }
 
-fn label(out: &mut String, x: f64, y: f64, name: &str, anchor: &str) {
+pub(crate) fn label(out: &mut String, x: f64, y: f64, name: &str, anchor: &str) {
     write!(out,r##"<text x="{x:.2}" y="{y:.2}" text-anchor="{anchor}" fill="#334155" stroke="white" stroke-width="2" paint-order="stroke">{}</text>"##,escape(name)).unwrap();
 }
 
-fn finish(mut out: String) -> String {
+pub(crate) fn finish(mut out: String) -> String {
     out.push_str("</svg>");
     out
 }

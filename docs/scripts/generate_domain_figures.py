@@ -1,8 +1,8 @@
-"""Generate publication-quality SVG figures for all 40 SymRS Domain Guides.
+"""Generate publication-quality SVG figures for the SymRS Domain Guides.
 
 Run from the repository root with the development virtual environment:
 
-    .venv/bin/python docs/scripts/generate_domain_figures.py
+    uv run --group demos python docs/scripts/generate_domain_figures.py
 
 All mathematical curves, roots, Gröbner projections, CAD witnesses, and LLL
 bases are computed live with `symrs`.
@@ -831,6 +831,79 @@ def fig_stochastic_calculus() -> None:
     save_fig(fig, "stochastic_calculus")
 
 
+def fig_ant() -> None:
+    curve = sr.ant.EllipticCurveQ([0, 0, 0, -1, 0])
+    primes = [p for p in sr.ntheory.sieve_primes(100) if curve.discriminant % p]
+    traces = [curve.a_p(p) for p in primes]
+    delta = sr.ant.delta(13)
+    indices = range(1, delta.precision)
+    normalized = [float(tau) / n**5.5 for n, tau in enumerate(delta.coefficients[1:], 1)]
+
+    fig, (left, right) = plt.subplots(1, 2, figsize=(9.6, 3.9), constrained_layout=True)
+    p_grid = np.linspace(2, 100, 200)
+    hasse = 2 * np.sqrt(p_grid)
+    left.fill_between(p_grid, -hasse, hasse, color=INDIGO, alpha=0.10, label="Hasse bound")
+    left.axhline(0, color=MUTED, lw=0.9)
+    left.scatter(primes, traces, color=INDIGO, edgecolor="white", linewidth=0.6, s=35, zorder=3)
+    left.set(xlabel=r"Good prime $p$", ylabel=r"Frobenius trace $a_p$", xlim=(0, 102))
+    left.set_title(r"(a) Elliptic curve $y^2=x^3-x$", loc="left")
+    left.legend(loc="upper left")
+
+    right.axhline(0, color=MUTED, lw=0.9)
+    right.vlines(indices, 0, normalized, color=TEAL, lw=1.6)
+    right.scatter(indices, normalized, color=TEAL, edgecolor="white", linewidth=0.6, s=39, zorder=3)
+    right.set(xlabel=r"Index $n$", ylabel=r"$\tau(n)/n^{11/2}$", xticks=range(2, delta.precision, 2))
+    right.set_title(r"(b) Weight-12 modular form $\Delta$", loc="left")
+    for ax in (left, right):
+        ax.set_axisbelow(True)
+        ax.grid(axis="x", visible=False)
+        style_axes(ax)
+    save_fig(fig, "ant")
+
+
+def fig_topology() -> None:
+    points = np.array([[0, 0], [1, 0], [1, 1], [0, 1]], dtype=float)
+    filtration = sr.topology.Filtration.vietoris_rips(points.tolist(), max_dimension=3, max_diameter=2)
+    diagram = sr.topology.persistent_homology(filtration, prime=2)
+    _, birth, death = diagram.barcode(1)[0]
+    assert death is not None
+
+    fig, (left, right) = plt.subplots(
+        1, 2, figsize=(8.6, 3.6), width_ratios=(1, 1.65), constrained_layout=True,
+    )
+    for vertices, scale in filtration.simplices:
+        if len(vertices) == 2 and scale <= birth:
+            (x0, y0), (x1, y1) = points[vertices]
+            left.plot([x0, x1], [y0, y1], color=TEAL, lw=2.7)
+    left.scatter(*points.T, color=INDIGO, edgecolor="white", linewidth=1.2, s=95, zorder=3)
+    left.text(0.5, 0.5, r"$H_1$", color=TEAL, ha="center", va="center", fontsize=15)
+    left.set(xlim=(-0.18, 1.18), ylim=(-0.18, 1.18), aspect="equal")
+    left.set_axis_off()
+    left.set_title(rf"(a) Square at diameter ${birth:g}$", loc="left")
+
+    components = diagram.barcode(0)
+    display_end = death + 0.26
+    for y, (_, start, stop) in enumerate(components + diagram.barcode(1)):
+        color = INDIGO if y < len(components) else TEAL
+        if stop is None:
+            right.annotate(
+                "", xy=(display_end, y), xytext=(start, y),
+                arrowprops={"arrowstyle": "->", "color": color, "lw": 2.5, "shrinkA": 0, "shrinkB": 0},
+            )
+        else:
+            right.plot([start, stop], [y, y], color=color, lw=2.7, solid_capstyle="butt")
+    right.set(xlabel=r"Vietoris-Rips diameter $\varepsilon$", xlim=(-0.07, display_end + 0.07))
+    right.set(ylim=(len(components) + 0.65, -0.65), xticks=[0, birth, death])
+    right.set_xticklabels(["0", f"{birth:g}", r"$\sqrt{2}$"])
+    right.set_yticks([(len(components) - 1) / 2, len(components)], [r"$H_0$", r"$H_1$"])
+    right.set_title(r"(b) Persistence over $\mathbb{F}_2$", loc="left")
+    right.set_axisbelow(True)
+    right.grid(axis="y", visible=False)
+    right.tick_params(axis="y", length=0)
+    style_axes(right)
+    save_fig(fig, "topology")
+
+
 def fig_sparse_ad() -> None:
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.6, 3.9), constrained_layout=True)
     # Left: banded sparse Jacobian pattern (8x8 tridiagonal)
@@ -1394,6 +1467,8 @@ GENERATORS = [
     fig_holonomic,
     fig_probability,
     fig_stochastic_calculus,
+    fig_ant,
+    fig_topology,
     fig_sparse_ad,
     fig_mechanics,
     fig_control,

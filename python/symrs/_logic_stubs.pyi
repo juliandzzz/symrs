@@ -1,5 +1,7 @@
 """Type contracts for the five native mathematical logic and automata domains."""
 
+from __future__ import annotations
+
 from collections.abc import Mapping, Sequence
 from fractions import Fraction
 from typing import ClassVar, Literal, NoReturn, Protocol
@@ -1542,6 +1544,9 @@ class _LogicModule(Protocol):
     qe: type[_LogicQe]
     rewriting: type[_LogicRewriting]
     sequent: type[_LogicSequent]
+    cfg: type[_LogicCfg]
+    fol: type[_LogicFol]
+    temporal: type[_LogicTemporal]
 
 class _InferenceRulePropositional(_LogicSequent.InferenceRule):
     def __new__(cls, rule: _LogicSequent.PropositionalRule) -> _InferenceRulePropositional: ...
@@ -1749,3 +1754,1393 @@ class _PropositionalRuleImpLeftIff(_LogicSequent.PropositionalRule):
     @property
     def principal(self, /) -> int:
         """Index of the principal formula in the conclusion."""
+
+
+class _LogicCfg:
+    """Context-free languages, pushdown automata and derivation counts."""
+
+    class GrammarSymbol:
+        """A terminal or nonterminal with an exact name."""
+
+        @staticmethod
+        def terminal(name: str) -> _LogicCfg.GrammarSymbol:
+            """Create a terminal symbol.
+
+            Parameters
+            ----------
+            name : str
+                Symbol name.
+
+            Returns
+            -------
+            _LogicCfg.GrammarSymbol
+                Terminal token symbol.
+            """
+        @staticmethod
+        def nonterminal(name: str) -> _LogicCfg.GrammarSymbol:
+            """Create a nonterminal symbol.
+
+            Parameters
+            ----------
+            name : str
+                Symbol name.
+
+            Returns
+            -------
+            _LogicCfg.GrammarSymbol
+                Nonterminal symbol.
+            """
+        def _repr_latex_(self) -> str:
+            """Render the symbolic object for Jupyter.
+
+            Returns
+            -------
+            str
+                Inline TeX markup for the object.
+            """
+    class ContextFreeGrammar:
+        """A finite set of context-free productions and one start symbol."""
+
+        def __init__(self, start: str, productions: Sequence[tuple[str, Sequence[_LogicCfg.GrammarSymbol]]]) -> None:
+            """Construct a grammar, deduplicating repeated productions.
+
+            Parameters
+            ----------
+            start : str
+                Start nonterminal name.
+            productions : Sequence[tuple[str, Sequence[_LogicCfg.GrammarSymbol]]]
+                Repeated left-hand name and ordered right-hand symbols.
+            """
+        @property
+        def start(self) -> str:
+            """Return the start nonterminal name.
+
+            Returns
+            -------
+            str
+                Return the start nonterminal name.
+            """
+        def is_cnf(self) -> bool:
+            """Check Chomsky normal form.
+
+            Returns
+            -------
+            bool
+                Whether the productions satisfy Chomsky normal form.
+            """
+        def to_cnf(self) -> _LogicCfg.ContextFreeGrammar:
+            """Normalize the grammar for recognition.
+
+            Returns
+            -------
+            _LogicCfg.ContextFreeGrammar
+                Language-equivalent grammar in Chomsky normal form.
+            """
+        def cyk_accepts(self, tokens: Sequence[str]) -> bool:
+            """Recognize a word with CYK, normalizing if necessary.
+
+            Parameters
+            ----------
+            tokens : Sequence[str]
+                Input terminal tokens in order.
+
+            Returns
+            -------
+            bool
+                Whether the token word is generated.
+            """
+        def cyk_parse_count(self, tokens: Sequence[str]) -> int:
+            """Count parses of a word in a grammar already in CNF.
+
+            Parameters
+            ----------
+            tokens : Sequence[str]
+                Input terminal tokens in order.
+
+            Returns
+            -------
+            int
+                Exact number of parse trees in the supplied grammar.
+            """
+        def generating_function(self) -> _LogicCfg.GeneratingFunctionSystem:
+            """Build the Chomsky-Schützenberger derivation equations.
+
+            Returns
+            -------
+            _LogicCfg.GeneratingFunctionSystem
+                One algebraic equation per nonterminal.
+            """
+        def _repr_html_(self) -> str:
+            """Render the report for Jupyter.
+
+            Returns
+            -------
+            str
+                Escaped HTML containing the report.
+            """
+    class PushdownAutomaton:
+        """Finite-state control with a stack, obtained from a grammar."""
+
+        @staticmethod
+        def from_cfg(grammar: _LogicCfg.ContextFreeGrammar) -> _LogicCfg.PushdownAutomaton:
+            """Convert a grammar to a pushdown automaton.
+
+            Parameters
+            ----------
+            grammar : _LogicCfg.ContextFreeGrammar
+                Grammar to simulate.
+
+            Returns
+            -------
+            _LogicCfg.PushdownAutomaton
+                Machine accepting precisely the grammar's language.
+            """
+        def accepts(self, tokens: Sequence[str], *, max_stack_depth: int = 128, max_configurations: int = 100_000) -> bool:
+            """Simulate the automaton with explicit search limits.
+
+            Parameters
+            ----------
+            tokens : Sequence[str]
+                Input terminal tokens in order.
+            max_stack_depth : int, optional
+                Simulation stack-depth budget.
+            max_configurations : int, optional
+                Simulation configuration budget.
+
+            Returns
+            -------
+            bool
+                Whether an accepting run was found.
+            """
+        def is_deterministic(self) -> bool:
+            """Check deterministic pushdown transitions.
+
+            Returns
+            -------
+            bool
+                Whether the transition relation is deterministic.
+            """
+        def to_cfg(self, max_productions: int) -> _LogicCfg.ContextFreeGrammar:
+            """Convert the machine back to a context-free grammar.
+
+            Parameters
+            ----------
+            max_productions : int
+                Candidate production budget.
+
+            Returns
+            -------
+            _LogicCfg.ContextFreeGrammar
+                Equivalent grammar.
+            """
+        def _repr_html_(self) -> str:
+            """Render the report for Jupyter.
+
+            Returns
+            -------
+            str
+                Escaped HTML containing the report.
+            """
+    class GeneratingFunctionSystem:
+        """Algebraic polynomial equations counting grammar derivations."""
+
+        @property
+        def equations(self) -> dict[str, list[tuple[int, list[str], int]]]:
+            """Return each right side as terminal degree, ordered nonterminal factors, and integer multiplicity.
+
+            Returns
+            -------
+            dict[str, list[tuple[int, list[str], int]]]
+                Return each right side as terminal degree, ordered nonterminal factors, and integer multiplicity.
+            """
+        def coefficients(self, degree: int) -> list[int]:
+            """Compute the least formal series solution for the start symbol.
+
+            Parameters
+            ----------
+            degree : int
+                Requested degree bound or truncation degree.
+
+            Returns
+            -------
+            list[int]
+                Exact derivation counts from length zero through degree.
+            """
+        def _repr_latex_(self) -> str:
+            """Render the symbolic object for Jupyter.
+
+            Returns
+            -------
+            str
+                Inline TeX markup for the object.
+            """
+
+class _LogicFol:
+    """First-order syntax, proof search and finite models."""
+
+    class FolTerm:
+        """A first-order variable or a function application."""
+
+        @staticmethod
+        def variable(name: str) -> _LogicFol.FolTerm:
+            """Create a first-order variable.
+
+            Parameters
+            ----------
+            name : str
+                Symbol name.
+
+            Returns
+            -------
+            _LogicFol.FolTerm
+                Variable with the given name.
+            """
+        @staticmethod
+        def constant(name: str) -> _LogicFol.FolTerm:
+            """Create a first-order constant.
+
+            Parameters
+            ----------
+            name : str
+                Symbol name.
+
+            Returns
+            -------
+            _LogicFol.FolTerm
+                Nullary function symbol.
+            """
+        @staticmethod
+        def function(name: str, arguments: Sequence[_LogicFol.FolTerm]) -> _LogicFol.FolTerm:
+            """Apply a first-order function symbol.
+
+            Parameters
+            ----------
+            name : str
+                Symbol name.
+            arguments : Sequence[_LogicFol.FolTerm]
+                Arguments in application order.
+
+            Returns
+            -------
+            _LogicFol.FolTerm
+                Function application term.
+            """
+        def _repr_latex_(self) -> str:
+            """Render the symbolic object for Jupyter.
+
+            Returns
+            -------
+            str
+                Inline TeX markup for the object.
+            """
+    class FolFormula:
+        """A first-order predicate, equality, connective, or quantification."""
+
+        @staticmethod
+        def predicate(name: str, arguments: Sequence[_LogicFol.FolTerm]) -> _LogicFol.FolFormula:
+            """Apply a predicate symbol to terms.
+
+            Parameters
+            ----------
+            name : str
+                Symbol name.
+            arguments : Sequence[_LogicFol.FolTerm]
+                Terms in argument order.
+
+            Returns
+            -------
+            _LogicFol.FolFormula
+                An atomic predicate formula.
+            """
+        @staticmethod
+        def equality(left: _LogicFol.FolTerm, right: _LogicFol.FolTerm) -> _LogicFol.FolFormula:
+            """Construct equality between two terms.
+
+            Parameters
+            ----------
+            left : _LogicFol.FolTerm
+                First term.
+            right : _LogicFol.FolTerm
+                Second term.
+
+            Returns
+            -------
+            _LogicFol.FolFormula
+                A native equality atom.
+            """
+        @staticmethod
+        def negate(child: _LogicFol.FolFormula) -> _LogicFol.FolFormula:
+            """Construct a first-order negation.
+
+            Parameters
+            ----------
+            child : _LogicFol.FolFormula
+                Operand.
+
+            Returns
+            -------
+            _LogicFol.FolFormula
+                The negated formula.
+            """
+        @staticmethod
+        def conjunction(left: _LogicFol.FolFormula, right: _LogicFol.FolFormula) -> _LogicFol.FolFormula:
+            """Construct a first-order conjunction.
+
+            Parameters
+            ----------
+            left : _LogicFol.FolFormula
+                Left operand.
+            right : _LogicFol.FolFormula
+                Right operand.
+
+            Returns
+            -------
+            _LogicFol.FolFormula
+                The conjoined formula.
+            """
+        @staticmethod
+        def disjunction(left: _LogicFol.FolFormula, right: _LogicFol.FolFormula) -> _LogicFol.FolFormula:
+            """Construct a first-order disjunction.
+
+            Parameters
+            ----------
+            left : _LogicFol.FolFormula
+                Left operand.
+            right : _LogicFol.FolFormula
+                Right operand.
+
+            Returns
+            -------
+            _LogicFol.FolFormula
+                The disjoined formula.
+            """
+        @staticmethod
+        def implies(left: _LogicFol.FolFormula, right: _LogicFol.FolFormula) -> _LogicFol.FolFormula:
+            """Construct a first-order implication.
+
+            Parameters
+            ----------
+            left : _LogicFol.FolFormula
+                Left operand.
+            right : _LogicFol.FolFormula
+                Right operand.
+
+            Returns
+            -------
+            _LogicFol.FolFormula
+                The implication formula.
+            """
+        @staticmethod
+        def iff(left: _LogicFol.FolFormula, right: _LogicFol.FolFormula) -> _LogicFol.FolFormula:
+            """Construct a first-order biconditional.
+
+            Parameters
+            ----------
+            left : _LogicFol.FolFormula
+                Left operand.
+            right : _LogicFol.FolFormula
+                Right operand.
+
+            Returns
+            -------
+            _LogicFol.FolFormula
+                The biconditional formula.
+            """
+        @staticmethod
+        def forall(name: str, body: _LogicFol.FolFormula) -> _LogicFol.FolFormula:
+            """Construct a first-order universal quantifier.
+
+            Parameters
+            ----------
+            name : str
+                Bound variable name.
+            body : _LogicFol.FolFormula
+                Formula in the binder scope.
+
+            Returns
+            -------
+            _LogicFol.FolFormula
+                The universally quantified formula.
+            """
+        @staticmethod
+        def exists(name: str, body: _LogicFol.FolFormula) -> _LogicFol.FolFormula:
+            """Construct a first-order existential quantifier.
+
+            Parameters
+            ----------
+            name : str
+                Bound variable name.
+            body : _LogicFol.FolFormula
+                Formula in the binder scope.
+
+            Returns
+            -------
+            _LogicFol.FolFormula
+                The existentially quantified formula.
+            """
+        def free_variables(self) -> set[str]:
+            """Collect free first-order variables.
+
+            Returns
+            -------
+            set[str]
+                Names occurring free in the formula.
+            """
+        def to_pnf(self) -> _LogicFol.FolFormula:
+            """Compute prenex normal form.
+
+            Returns
+            -------
+            _LogicFol.FolFormula
+                Equivalent prenex formula.
+            """
+        def to_nnf(self) -> _LogicFol.FolFormula:
+            """Compute negation normal form.
+
+            Returns
+            -------
+            _LogicFol.FolFormula
+                Equivalent negation-normal formula.
+            """
+        def skolemize(self) -> _LogicFol.FolFormula:
+            """Compute a Skolemized formula.
+
+            Returns
+            -------
+            _LogicFol.FolFormula
+                Equisatisfiable Skolem form.
+            """
+        def clauses(self, *, max_work: int = 20_000) -> list[_LogicFol.FolClause]:
+            """Convert to conjunctive clausal form.
+
+            Parameters
+            ----------
+            max_work : int, optional
+                Upper bound on clausal conversion work.
+
+            Returns
+            -------
+            list[_LogicFol.FolClause]
+                Clauses of a Skolemized formula.
+            """
+        def _repr_latex_(self) -> str:
+            """Render the symbolic object for Jupyter.
+
+            Returns
+            -------
+            str
+                Inline TeX markup for the object.
+            """
+    class FolClause:
+        """Canonical set of signed equality or predicate literals."""
+
+        def is_empty(self) -> bool:
+            """Test whether this is the contradiction clause.
+
+            Returns
+            -------
+            bool
+                Whether no literal remains.
+            """
+        def _repr_latex_(self) -> str:
+            """Render the symbolic object for Jupyter.
+
+            Returns
+            -------
+            str
+                Inline TeX markup for the object.
+            """
+    class FolProof:
+        """Bounded first-order proof-search report."""
+
+        @property
+        def status(self) -> str:
+            """Return refuted, saturated, closed, or open. Only refuted and closed certify validity.
+
+            Returns
+            -------
+            str
+                Return refuted, saturated, closed, or open. Only refuted and closed certify validity.
+            """
+        @property
+        def steps(self) -> list[tuple[str, str]]:
+            """Return trace rows as inference label and rendered statement.
+
+            Returns
+            -------
+            list[tuple[str, str]]
+                Return trace rows as inference label and rendered statement.
+            """
+        def _repr_html_(self) -> str:
+            """Render the report for Jupyter.
+
+            Returns
+            -------
+            str
+                Escaped HTML containing the report.
+            """
+    class FiniteModel:
+        """Finite first-order interpretation, including native equality."""
+
+        @property
+        def domain_size(self) -> int:
+            """Return the number of elements in the finite domain.
+
+            Returns
+            -------
+            int
+                Return the number of elements in the finite domain.
+            """
+        def satisfies(self, formula: _LogicFol.FolFormula) -> bool:
+            """Evaluate a formula in this interpretation.
+
+            Parameters
+            ----------
+            formula : _LogicFol.FolFormula
+                Formula to test by universal closure.
+
+            Returns
+            -------
+            bool
+                Whether the model satisfies the formula.
+            """
+        def function_value(self, name: str, arguments: Sequence[int]) -> int | None:
+            """Read the function interpretation.
+
+            Parameters
+            ----------
+            name : str
+                Symbol name.
+            arguments : Sequence[int]
+                Zero-based domain elements in argument order.
+
+            Returns
+            -------
+            int | None
+                Value, or None for a missing function application.
+            """
+        def predicate_value(self, name: str, arguments: Sequence[int]) -> bool | None:
+            """Read the predicate interpretation.
+
+            Parameters
+            ----------
+            name : str
+                Symbol name.
+            arguments : Sequence[int]
+                Zero-based domain elements in argument order.
+
+            Returns
+            -------
+            bool | None
+                Truth value, or None for a missing predicate application.
+            """
+        def _repr_html_(self) -> str:
+            """Render the report for Jupyter.
+
+            Returns
+            -------
+            str
+                Escaped HTML containing the report.
+            """
+    @staticmethod
+    def prove_by_resolution(premises: Sequence[_LogicFol.FolFormula], goal: _LogicFol.FolFormula) -> _LogicFol.FolProof:
+        """Search for a resolution refutation of premises and not goal.
+
+        Parameters
+        ----------
+        premises : Sequence[_LogicFol.FolFormula]
+            Assumed formulas.
+        goal : _LogicFol.FolFormula
+            Conclusion to establish.
+
+        Returns
+        -------
+        _LogicFol.FolProof
+            Resolution and paramodulation trace ending in refutation or saturation.
+        """
+    @staticmethod
+    def prove_by_tableau(premises: Sequence[_LogicFol.FolFormula], goal: _LogicFol.FolFormula) -> _LogicFol.FolProof:
+        """Check validity by closing the refutation tableau.
+
+        Parameters
+        ----------
+        premises : Sequence[_LogicFol.FolFormula]
+            Assumed formulas.
+        goal : _LogicFol.FolFormula
+            Conclusion to establish.
+
+        Returns
+        -------
+        _LogicFol.FolProof
+            Bounded semantic tableau trace with open or closed branches.
+        """
+    @staticmethod
+    def herbrand_universe(clauses: Sequence[_LogicFol.FolClause], *, max_depth: int = 2) -> list[_LogicFol.FolTerm]:
+        """Compute the bounded Herbrand universe.
+
+        Parameters
+        ----------
+        clauses : Sequence[_LogicFol.FolClause]
+            Clauses defining the term language.
+        max_depth : int, optional
+            Maximum depth of generated ground terms.
+
+        Returns
+        -------
+        list[_LogicFol.FolTerm]
+            Canonical finite set of ground terms.
+        """
+    @staticmethod
+    def herbrand_expansion(clauses: Sequence[_LogicFol.FolClause], *, max_depth: int = 2) -> list[_LogicFol.FolClause]:
+        """Compute the bounded Herbrand expansion.
+
+        Parameters
+        ----------
+        clauses : Sequence[_LogicFol.FolClause]
+            Clauses defining the term language.
+        max_depth : int, optional
+            Maximum depth of generated ground terms.
+
+        Returns
+        -------
+        list[_LogicFol.FolClause]
+            Ground instances of the supplied clauses.
+        """
+    @staticmethod
+    def paramodulate(source: _LogicFol.FolClause, target: _LogicFol.FolClause) -> list[_LogicFol.FolClause]:
+        """Apply paramodulation from the source clause into the target.
+
+        Parameters
+        ----------
+        source : _LogicFol.FolClause
+            Clause containing a positive equality.
+        target : _LogicFol.FolClause
+            Clause containing a rewrite position.
+
+        Returns
+        -------
+        list[_LogicFol.FolClause]
+            Eligible single-position paramodulation consequences.
+        """
+    @staticmethod
+    def find_finite_model(formula: _LogicFol.FolFormula, *, max_domain_size: int = 3) -> _LogicFol.FiniteModel | None:
+        """Enumerate interpretations in ascending domain size.
+
+        Parameters
+        ----------
+        formula : _LogicFol.FolFormula
+            Formula interpreted by universal closure.
+        max_domain_size : int, optional
+            Largest finite domain to enumerate.
+
+        Returns
+        -------
+        _LogicFol.FiniteModel | None
+            First finite witness found, or None after exhaustive bounded search.
+        """
+
+class _LogicTemporal:
+    """Temporal specifications and finite-state model checking."""
+
+    class KripkeStructure:
+        """Finite total transition system with state propositions."""
+
+        def __init__(self, propositions: Sequence[Sequence[str]], initial: Sequence[int], edges: Sequence[tuple[int, int]]) -> None:
+            """Construct and validate a Kripke structure.
+
+            Parameters
+            ----------
+            propositions : Sequence[Sequence[str]]
+                Atomic labels at each state index.
+            initial : Sequence[int]
+                Initial state indices.
+            edges : Sequence[tuple[int, int]]
+                Directed edges, with at least one successor per state.
+            """
+        @property
+        def initial_states(self) -> list[int]:
+            """Return initial indices in ascending order.
+
+            Returns
+            -------
+            list[int]
+                Return initial indices in ascending order.
+            """
+        def _repr_html_(self) -> str:
+            """Render the report for Jupyter.
+
+            Returns
+            -------
+            str
+                Escaped HTML containing the report.
+            """
+        def _repr_svg_(self) -> str | None:
+            """Render the diagram for Jupyter.
+
+            Returns
+            -------
+            str | None
+                SVG markup or None when the diagram exceeds the display budget.
+            """
+    class CtlFormula:
+        """Branching-time CTL formula."""
+
+        @staticmethod
+        def atom(name: str) -> _LogicTemporal.CtlFormula:
+            """Construct an atomic label test.
+
+            Parameters
+            ----------
+            name : str
+                Symbol name.
+
+            Returns
+            -------
+            _LogicTemporal.CtlFormula
+                Atomic proposition formula.
+            """
+        @staticmethod
+        def negate(child: _LogicTemporal.CtlFormula) -> _LogicTemporal.CtlFormula:
+            """Construct the Not formula.
+
+            Parameters
+            ----------
+            child : _LogicTemporal.CtlFormula
+                Operand formula.
+
+            Returns
+            -------
+            _LogicTemporal.CtlFormula
+                Formula with operator Not.
+            """
+        @staticmethod
+        def conjunction(left: _LogicTemporal.CtlFormula, right: _LogicTemporal.CtlFormula) -> _LogicTemporal.CtlFormula:
+            """Construct the And formula.
+
+            Parameters
+            ----------
+            left : _LogicTemporal.CtlFormula
+                First operand.
+            right : _LogicTemporal.CtlFormula
+                Second operand.
+
+            Returns
+            -------
+            _LogicTemporal.CtlFormula
+                Formula with operator And.
+            """
+        @staticmethod
+        def disjunction(left: _LogicTemporal.CtlFormula, right: _LogicTemporal.CtlFormula) -> _LogicTemporal.CtlFormula:
+            """Construct the Or formula.
+
+            Parameters
+            ----------
+            left : _LogicTemporal.CtlFormula
+                First operand.
+            right : _LogicTemporal.CtlFormula
+                Second operand.
+
+            Returns
+            -------
+            _LogicTemporal.CtlFormula
+                Formula with operator Or.
+            """
+        @staticmethod
+        def ex(child: _LogicTemporal.CtlFormula) -> _LogicTemporal.CtlFormula:
+            """Construct the EX formula.
+
+            Parameters
+            ----------
+            child : _LogicTemporal.CtlFormula
+                Operand formula.
+
+            Returns
+            -------
+            _LogicTemporal.CtlFormula
+                Formula with operator EX.
+            """
+        @staticmethod
+        def ax(child: _LogicTemporal.CtlFormula) -> _LogicTemporal.CtlFormula:
+            """Construct the AX formula.
+
+            Parameters
+            ----------
+            child : _LogicTemporal.CtlFormula
+                Operand formula.
+
+            Returns
+            -------
+            _LogicTemporal.CtlFormula
+                Formula with operator AX.
+            """
+        @staticmethod
+        def ef(child: _LogicTemporal.CtlFormula) -> _LogicTemporal.CtlFormula:
+            """Construct the EF formula.
+
+            Parameters
+            ----------
+            child : _LogicTemporal.CtlFormula
+                Operand formula.
+
+            Returns
+            -------
+            _LogicTemporal.CtlFormula
+                Formula with operator EF.
+            """
+        @staticmethod
+        def af(child: _LogicTemporal.CtlFormula) -> _LogicTemporal.CtlFormula:
+            """Construct the AF formula.
+
+            Parameters
+            ----------
+            child : _LogicTemporal.CtlFormula
+                Operand formula.
+
+            Returns
+            -------
+            _LogicTemporal.CtlFormula
+                Formula with operator AF.
+            """
+        @staticmethod
+        def eg(child: _LogicTemporal.CtlFormula) -> _LogicTemporal.CtlFormula:
+            """Construct the EG formula.
+
+            Parameters
+            ----------
+            child : _LogicTemporal.CtlFormula
+                Operand formula.
+
+            Returns
+            -------
+            _LogicTemporal.CtlFormula
+                Formula with operator EG.
+            """
+        @staticmethod
+        def ag(child: _LogicTemporal.CtlFormula) -> _LogicTemporal.CtlFormula:
+            """Construct the AG formula.
+
+            Parameters
+            ----------
+            child : _LogicTemporal.CtlFormula
+                Operand formula.
+
+            Returns
+            -------
+            _LogicTemporal.CtlFormula
+                Formula with operator AG.
+            """
+        @staticmethod
+        def eu(left: _LogicTemporal.CtlFormula, right: _LogicTemporal.CtlFormula) -> _LogicTemporal.CtlFormula:
+            """Construct the EU formula.
+
+            Parameters
+            ----------
+            left : _LogicTemporal.CtlFormula
+                First operand.
+            right : _LogicTemporal.CtlFormula
+                Second operand.
+
+            Returns
+            -------
+            _LogicTemporal.CtlFormula
+                Formula with operator EU.
+            """
+        @staticmethod
+        def au(left: _LogicTemporal.CtlFormula, right: _LogicTemporal.CtlFormula) -> _LogicTemporal.CtlFormula:
+            """Construct the AU formula.
+
+            Parameters
+            ----------
+            left : _LogicTemporal.CtlFormula
+                First operand.
+            right : _LogicTemporal.CtlFormula
+                Second operand.
+
+            Returns
+            -------
+            _LogicTemporal.CtlFormula
+                Formula with operator AU.
+            """
+        def _repr_latex_(self) -> str:
+            """Render the symbolic object for Jupyter.
+
+            Returns
+            -------
+            str
+                Inline TeX markup for the object.
+            """
+    class LtlFormula:
+        """Linear-time LTL formula."""
+
+        @staticmethod
+        def atom(name: str) -> _LogicTemporal.LtlFormula:
+            """Construct an atomic label test.
+
+            Parameters
+            ----------
+            name : str
+                Symbol name.
+
+            Returns
+            -------
+            _LogicTemporal.LtlFormula
+                Atomic proposition formula.
+            """
+        @staticmethod
+        def negate(child: _LogicTemporal.LtlFormula) -> _LogicTemporal.LtlFormula:
+            """Construct the Not formula.
+
+            Parameters
+            ----------
+            child : _LogicTemporal.LtlFormula
+                Operand formula.
+
+            Returns
+            -------
+            _LogicTemporal.LtlFormula
+                Formula with operator Not.
+            """
+        @staticmethod
+        def conjunction(left: _LogicTemporal.LtlFormula, right: _LogicTemporal.LtlFormula) -> _LogicTemporal.LtlFormula:
+            """Construct the And formula.
+
+            Parameters
+            ----------
+            left : _LogicTemporal.LtlFormula
+                First operand.
+            right : _LogicTemporal.LtlFormula
+                Second operand.
+
+            Returns
+            -------
+            _LogicTemporal.LtlFormula
+                Formula with operator And.
+            """
+        @staticmethod
+        def disjunction(left: _LogicTemporal.LtlFormula, right: _LogicTemporal.LtlFormula) -> _LogicTemporal.LtlFormula:
+            """Construct the Or formula.
+
+            Parameters
+            ----------
+            left : _LogicTemporal.LtlFormula
+                First operand.
+            right : _LogicTemporal.LtlFormula
+                Second operand.
+
+            Returns
+            -------
+            _LogicTemporal.LtlFormula
+                Formula with operator Or.
+            """
+        @staticmethod
+        def next(child: _LogicTemporal.LtlFormula) -> _LogicTemporal.LtlFormula:
+            """Construct the Next formula.
+
+            Parameters
+            ----------
+            child : _LogicTemporal.LtlFormula
+                Operand formula.
+
+            Returns
+            -------
+            _LogicTemporal.LtlFormula
+                Formula with operator Next.
+            """
+        @staticmethod
+        def until(left: _LogicTemporal.LtlFormula, right: _LogicTemporal.LtlFormula) -> _LogicTemporal.LtlFormula:
+            """Construct the Until formula.
+
+            Parameters
+            ----------
+            left : _LogicTemporal.LtlFormula
+                First operand.
+            right : _LogicTemporal.LtlFormula
+                Second operand.
+
+            Returns
+            -------
+            _LogicTemporal.LtlFormula
+                Formula with operator Until.
+            """
+        @staticmethod
+        def release(left: _LogicTemporal.LtlFormula, right: _LogicTemporal.LtlFormula) -> _LogicTemporal.LtlFormula:
+            """Construct the Release formula.
+
+            Parameters
+            ----------
+            left : _LogicTemporal.LtlFormula
+                First operand.
+            right : _LogicTemporal.LtlFormula
+                Second operand.
+
+            Returns
+            -------
+            _LogicTemporal.LtlFormula
+                Formula with operator Release.
+            """
+        @staticmethod
+        def eventually(child: _LogicTemporal.LtlFormula) -> _LogicTemporal.LtlFormula:
+            """Construct the Eventually formula.
+
+            Parameters
+            ----------
+            child : _LogicTemporal.LtlFormula
+                Operand formula.
+
+            Returns
+            -------
+            _LogicTemporal.LtlFormula
+                Formula with operator Eventually.
+            """
+        @staticmethod
+        def globally(child: _LogicTemporal.LtlFormula) -> _LogicTemporal.LtlFormula:
+            """Construct the Globally formula.
+
+            Parameters
+            ----------
+            child : _LogicTemporal.LtlFormula
+                Operand formula.
+
+            Returns
+            -------
+            _LogicTemporal.LtlFormula
+                Formula with operator Globally.
+            """
+        def _repr_latex_(self) -> str:
+            """Render the symbolic object for Jupyter.
+
+            Returns
+            -------
+            str
+                Inline TeX markup for the object.
+            """
+    class MuFormula:
+        """Modal least and greatest fixed-point formula."""
+
+        @staticmethod
+        def atom(name: str) -> _LogicTemporal.MuFormula:
+            """Construct an atomic label test.
+
+            Parameters
+            ----------
+            name : str
+                Symbol name.
+
+            Returns
+            -------
+            _LogicTemporal.MuFormula
+                Atomic proposition formula.
+            """
+        @staticmethod
+        def variable(name: str) -> _LogicTemporal.MuFormula:
+            """Construct a reference to a lexical fixed-point variable.
+
+            Parameters
+            ----------
+            name : str
+                Symbol name.
+
+            Returns
+            -------
+            _LogicTemporal.MuFormula
+                Fixed-point variable reference.
+            """
+        @staticmethod
+        def negate(child: _LogicTemporal.MuFormula) -> _LogicTemporal.MuFormula:
+            """Construct the Not formula.
+
+            Parameters
+            ----------
+            child : _LogicTemporal.MuFormula
+                Operand formula.
+
+            Returns
+            -------
+            _LogicTemporal.MuFormula
+                Formula with operator Not.
+            """
+        @staticmethod
+        def conjunction(left: _LogicTemporal.MuFormula, right: _LogicTemporal.MuFormula) -> _LogicTemporal.MuFormula:
+            """Construct the And formula.
+
+            Parameters
+            ----------
+            left : _LogicTemporal.MuFormula
+                First operand.
+            right : _LogicTemporal.MuFormula
+                Second operand.
+
+            Returns
+            -------
+            _LogicTemporal.MuFormula
+                Formula with operator And.
+            """
+        @staticmethod
+        def disjunction(left: _LogicTemporal.MuFormula, right: _LogicTemporal.MuFormula) -> _LogicTemporal.MuFormula:
+            """Construct the Or formula.
+
+            Parameters
+            ----------
+            left : _LogicTemporal.MuFormula
+                First operand.
+            right : _LogicTemporal.MuFormula
+                Second operand.
+
+            Returns
+            -------
+            _LogicTemporal.MuFormula
+                Formula with operator Or.
+            """
+        @staticmethod
+        def diamond(child: _LogicTemporal.MuFormula) -> _LogicTemporal.MuFormula:
+            """Construct the Diamond formula.
+
+            Parameters
+            ----------
+            child : _LogicTemporal.MuFormula
+                Operand formula.
+
+            Returns
+            -------
+            _LogicTemporal.MuFormula
+                Formula with operator Diamond.
+            """
+        @staticmethod
+        def box_(child: _LogicTemporal.MuFormula) -> _LogicTemporal.MuFormula:
+            """Construct the Box formula.
+
+            Parameters
+            ----------
+            child : _LogicTemporal.MuFormula
+                Operand formula.
+
+            Returns
+            -------
+            _LogicTemporal.MuFormula
+                Formula with operator Box.
+            """
+        @staticmethod
+        def mu(name: str, body: _LogicTemporal.MuFormula) -> _LogicTemporal.MuFormula:
+            """Construct the Mu formula.
+
+            Parameters
+            ----------
+            name : str
+                Bound fixed-point variable.
+            body : _LogicTemporal.MuFormula
+                Formula inside the binder.
+
+            Returns
+            -------
+            _LogicTemporal.MuFormula
+                Formula with operator Mu.
+            """
+        @staticmethod
+        def nu(name: str, body: _LogicTemporal.MuFormula) -> _LogicTemporal.MuFormula:
+            """Construct the Nu formula.
+
+            Parameters
+            ----------
+            name : str
+                Bound fixed-point variable.
+            body : _LogicTemporal.MuFormula
+                Formula inside the binder.
+
+            Returns
+            -------
+            _LogicTemporal.MuFormula
+                Formula with operator Nu.
+            """
+        def _repr_latex_(self) -> str:
+            """Render the symbolic object for Jupyter.
+
+            Returns
+            -------
+            str
+                Inline TeX markup for the object.
+            """
+    class Lasso:
+        """Infinite path represented by a finite prefix and a nonempty repeating cycle."""
+
+        @property
+        def prefix(self) -> list[int]:
+            """Return the leading states before the cycle entry.
+
+            Returns
+            -------
+            list[int]
+                Return the leading states before the cycle entry.
+            """
+        @property
+        def cycle(self) -> list[int]:
+            """Return the repeating states, with the last returning to the first.
+
+            Returns
+            -------
+            list[int]
+                Return the repeating states, with the last returning to the first.
+            """
+        def _repr_html_(self) -> str:
+            """Render the report for Jupyter.
+
+            Returns
+            -------
+            str
+                Escaped HTML containing the report.
+            """
+    class CtlResult:
+        """CTL satisfaction set and diagnostics for failing initial states."""
+
+        @property
+        def satisfying(self) -> list[int]:
+            """Return sorted satisfying state indices.
+
+            Returns
+            -------
+            list[int]
+                Return sorted satisfying state indices.
+            """
+        @property
+        def counterexamples(self) -> list[tuple[int, list[int], _LogicTemporal.Lasso | None]]:
+            """Return failing initial states, finite diagnostic paths, and optional infinite lassos.
+
+            Returns
+            -------
+            list[tuple[int, list[int], _LogicTemporal.Lasso | None]]
+                Return failing initial states, finite diagnostic paths, and optional infinite lassos.
+            """
+        def _repr_html_(self) -> str:
+            """Render the report for Jupyter.
+
+            Returns
+            -------
+            str
+                Escaped HTML containing the report.
+            """
+    class BuchiAutomaton:
+        """Generalized Büchi automaton with proposition guards."""
+
+        @staticmethod
+        def from_ltl(formula: _LogicTemporal.LtlFormula) -> _LogicTemporal.BuchiAutomaton:
+            """Construct a generalized Büchi automaton from an LTL formula.
+
+            Parameters
+            ----------
+            formula : _LogicTemporal.LtlFormula
+                Specification of accepted infinite words.
+
+            Returns
+            -------
+            _LogicTemporal.BuchiAutomaton
+                Automaton recognizing precisely the LTL language.
+            """
+        @property
+        def initial_states(self) -> list[int]:
+            """Return sorted initial automaton states.
+
+            Returns
+            -------
+            list[int]
+                Return sorted initial automaton states.
+            """
+        @property
+        def accepting_sets(self) -> list[list[int]]:
+            """Return sets that must each be visited infinitely often.
+
+            Returns
+            -------
+            list[list[int]]
+                Return sets that must each be visited infinitely often.
+            """
+        def successors(self, state: int) -> list[int] | None:
+            """Read outgoing automaton transitions.
+
+            Parameters
+            ----------
+            state : int
+                State index.
+
+            Returns
+            -------
+            list[int] | None
+                Sorted successors, or None for an unknown state.
+            """
+        def matches(self, state: int, propositions: Sequence[str]) -> bool:
+            """Test a state guard against true propositions.
+
+            Parameters
+            ----------
+            state : int
+                State index.
+            propositions : Sequence[str]
+                True propositions at one input position.
+
+            Returns
+            -------
+            bool
+                Whether the automaton state's guard matches.
+            """
+        def _repr_html_(self) -> str:
+            """Render the report for Jupyter.
+
+            Returns
+            -------
+            str
+                Escaped HTML containing the report.
+            """
+        def _repr_svg_(self) -> str | None:
+            """Render the diagram for Jupyter.
+
+            Returns
+            -------
+            str | None
+                SVG markup or None when the diagram exceeds the display budget.
+            """
+    @staticmethod
+    def check_ctl(model: _LogicTemporal.KripkeStructure, formula: _LogicTemporal.CtlFormula) -> _LogicTemporal.CtlResult:
+        """Model-check a CTL formula.
+
+        Parameters
+        ----------
+        model : _LogicTemporal.KripkeStructure
+            Finite transition system used for evaluation.
+        formula : _LogicTemporal.CtlFormula
+            Formula to evaluate in the supplied model.
+
+        Returns
+        -------
+        _LogicTemporal.CtlResult
+            Satisfaction set and failing initial-state diagnostics.
+        """
+    @staticmethod
+    def check_ltl(model: _LogicTemporal.KripkeStructure, formula: _LogicTemporal.LtlFormula) -> _LogicTemporal.Lasso | None:
+        """Search for a counterexample to an LTL property.
+
+        Parameters
+        ----------
+        model : _LogicTemporal.KripkeStructure
+            Finite transition system used for evaluation.
+        formula : _LogicTemporal.LtlFormula
+            Formula to evaluate in the supplied model.
+
+        Returns
+        -------
+        _LogicTemporal.Lasso | None
+            Violating path lasso, or None if all initial paths satisfy the property.
+        """
+    @staticmethod
+    def eval_mu_calculus(model: _LogicTemporal.KripkeStructure, formula: _LogicTemporal.MuFormula) -> list[int]:
+        """Evaluate the positive modal mu-calculus formula.
+
+        Parameters
+        ----------
+        model : _LogicTemporal.KripkeStructure
+            Finite transition system used for evaluation.
+        formula : _LogicTemporal.MuFormula
+            Formula to evaluate in the supplied model.
+
+        Returns
+        -------
+        list[int]
+            Indices that satisfy the modal fixed-point formula.
+        """

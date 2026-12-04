@@ -406,6 +406,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "symrs-ant"
+version = "0.1.0"
+dependencies = [
+ "num-bigint",
+ "num-integer",
+ "num-rational",
+ "num-traits",
+ "symrs-algebra",
+ "symrs-core",
+ "thiserror",
+]
+
+[[package]]
 name = "symrs-bio"
 version = "0.1.0"
 dependencies = [
@@ -746,6 +759,18 @@ dependencies = [
  "num-rational",
  "num-traits",
  "symrs",
+ "thiserror",
+]
+
+[[package]]
+name = "symrs-topology"
+version = "0.1.0"
+dependencies = [
+ "num-bigint",
+ "num-rational",
+ "num-traits",
+ "symrs-algebra",
+ "symrs-core",
  "thiserror",
 ]
 

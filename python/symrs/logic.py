@@ -21,6 +21,9 @@ where the second variable is true.
 
 >>> is_equivalent(sop_form(["a", "b"], [1, 3]), b)
 True
+
+First-order proof search, finite-state temporal checking, and context-free
+languages are available through ``fol``, ``temporal``, and ``cfg``.
 """
 
 from __future__ import annotations
@@ -41,11 +44,14 @@ from ._symrs import (
 
 if TYPE_CHECKING:
     from ._logic_stubs import _LogicAutomata as automata
+    from ._logic_stubs import _LogicCfg as cfg
+    from ._logic_stubs import _LogicFol as fol
     from ._logic_stubs import _LogicLambdaCalc as lambda_calc
     from ._logic_stubs import _LogicLimits as LogicLimits
     from ._logic_stubs import _LogicQe as qe
     from ._logic_stubs import _LogicRewriting as rewriting
     from ._logic_stubs import _LogicSequent as sequent
+    from ._logic_stubs import _LogicTemporal as temporal
 else:
     from sys import modules as _modules
 
@@ -58,7 +64,11 @@ else:
     rewriting = _logic.rewriting
     sequent = _logic.sequent
 
-    for _domain in (automata, lambda_calc, qe, rewriting, sequent):
+    cfg = _logic.cfg
+    fol = _logic.fol
+    temporal = _logic.temporal
+
+    for _domain in (cfg, fol, temporal, automata, lambda_calc, qe, rewriting, sequent):
         _modules[_domain.__name__] = _domain
 
 __all__ = [
@@ -66,7 +76,9 @@ __all__ = [
     "LogicLimits",
     "all_models",
     "automata",
+    "cfg",
     "entails",
+    "fol",
     "is_equivalent",
     "is_tautology",
     "lambda_calc",
@@ -77,4 +89,5 @@ __all__ = [
     "sequent",
     "simplify_logic",
     "sop_form",
+    "temporal",
 ]

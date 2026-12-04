@@ -3,6 +3,9 @@
 Construct univariate and multivariate probability laws, perform conjugate
 Bayesian updates, compute information measures, or infer posterior distributions
 in discrete factor graphs.
+
+Analyze finite Markov chains, fit likelihood models, or compute exact
+large-deviation rates from cumulant-generating functions.
 """
 
 from __future__ import annotations
@@ -16,6 +19,12 @@ from .core import Expr
 
 if TYPE_CHECKING:
     from ._domain_stubs import (
+        Ctmc as Ctmc,
+    )
+    from ._domain_stubs import (
+        CumulantGeneratingFunction as CumulantGeneratingFunction,
+    )
+    from ._domain_stubs import (
         Dirichlet,
         Distribution,
         Factor,
@@ -26,6 +35,78 @@ if TYPE_CHECKING:
         PiecewiseValue,
         Wishart,
         _SystemsModule,
+    )
+    from ._domain_stubs import (
+        GlmFamily as GlmFamily,
+    )
+    from ._domain_stubs import (
+        MarkovChain as MarkovChain,
+    )
+    from ._domain_stubs import (
+        SufficientFactorization as SufficientFactorization,
+    )
+    from ._domain_stubs import (
+        bernoulli_mle as bernoulli_mle,
+    )
+    from ._domain_stubs import (
+        cramer_rao_bound as cramer_rao_bound,
+    )
+    from ._domain_stubs import (
+        ctmc_occupation_cgf as ctmc_occupation_cgf,
+    )
+    from ._domain_stubs import (
+        dtmc_occupation_cgf as dtmc_occupation_cgf,
+    )
+    from ._domain_stubs import (
+        expected_fisher_information as expected_fisher_information,
+    )
+    from ._domain_stubs import (
+        exponential_mle as exponential_mle,
+    )
+    from ._domain_stubs import (
+        gamma_rate_mle as gamma_rate_mle,
+    )
+    from ._domain_stubs import (
+        gartner_ellis_rate as gartner_ellis_rate,
+    )
+    from ._domain_stubs import (
+        likelihood_ratio_statistic as likelihood_ratio_statistic,
+    )
+    from ._domain_stubs import (
+        linear_regression_mle as linear_regression_mle,
+    )
+    from ._domain_stubs import (
+        log_likelihood as log_likelihood,
+    )
+    from ._domain_stubs import (
+        normal_mle as normal_mle,
+    )
+    from ._domain_stubs import (
+        observed_fisher_information as observed_fisher_information,
+    )
+    from ._domain_stubs import (
+        order_statistic_cdf as order_statistic_cdf,
+    )
+    from ._domain_stubs import (
+        order_statistic_pdf as order_statistic_pdf,
+    )
+    from ._domain_stubs import (
+        poisson_mle as poisson_mle,
+    )
+    from ._domain_stubs import (
+        sanov_rate as sanov_rate,
+    )
+    from ._domain_stubs import (
+        score as score,
+    )
+    from ._domain_stubs import (
+        score_statistic as score_statistic,
+    )
+    from ._domain_stubs import (
+        sufficient_factorization as sufficient_factorization,
+    )
+    from ._domain_stubs import (
+        wald_statistic as wald_statistic,
     )
 
     _native: _SystemsModule = _symrs._stats
@@ -41,24 +122,78 @@ else:
     PiecewiseValue = _native.PiecewiseValue
     Wishart = _native.Wishart
 
+    Ctmc = _native.Ctmc
+    CumulantGeneratingFunction = _native.CumulantGeneratingFunction
+    GlmFamily = _native.GlmFamily
+    MarkovChain = _native.MarkovChain
+    SufficientFactorization = _native.SufficientFactorization
+    bernoulli_mle = _native.bernoulli_mle
+    cramer_rao_bound = _native.cramer_rao_bound
+    ctmc_occupation_cgf = _native.ctmc_occupation_cgf
+    dtmc_occupation_cgf = _native.dtmc_occupation_cgf
+    expected_fisher_information = _native.expected_fisher_information
+    exponential_mle = _native.exponential_mle
+    gamma_rate_mle = _native.gamma_rate_mle
+    gartner_ellis_rate = _native.gartner_ellis_rate
+    likelihood_ratio_statistic = _native.likelihood_ratio_statistic
+    linear_regression_mle = _native.linear_regression_mle
+    log_likelihood = _native.log_likelihood
+    normal_mle = _native.normal_mle
+    observed_fisher_information = _native.observed_fisher_information
+    order_statistic_cdf = _native.order_statistic_cdf
+    order_statistic_pdf = _native.order_statistic_pdf
+    poisson_mle = _native.poisson_mle
+    sanov_rate = _native.sanov_rate
+    score = _native.score
+    score_statistic = _native.score_statistic
+    sufficient_factorization = _native.sufficient_factorization
+    wald_statistic = _native.wald_statistic
+
+
 __all__ = [
+    "Ctmc",
+    "CumulantGeneratingFunction",
     "Dirichlet",
     "Distribution",
     "Factor",
     "FactorGraph",
+    "GlmFamily",
+    "MarkovChain",
     "MultivariateNormal",
     "NormalInverseGamma",
     "NormalInverseWishart",
     "PiecewiseValue",
+    "SufficientFactorization",
     "Wishart",
+    "bernoulli_mle",
     "beta_binomial",
+    "cramer_rao_bound",
+    "ctmc_occupation_cgf",
+    "dtmc_occupation_cgf",
     "entropy",
+    "expected_fisher_information",
+    "exponential_mle",
     "fisher_information",
     "gamma_poisson",
+    "gamma_rate_mle",
+    "gartner_ellis_rate",
     "kl_divergence",
+    "likelihood_ratio_statistic",
+    "linear_regression_mle",
+    "log_likelihood",
     "normal_inverse_gamma",
+    "normal_mle",
     "normal_normal",
+    "observed_fisher_information",
+    "order_statistic_cdf",
+    "order_statistic_pdf",
+    "poisson_mle",
+    "sanov_rate",
+    "score",
+    "score_statistic",
     "shannon_entropy",
+    "sufficient_factorization",
+    "wald_statistic",
 ]
 
 _Scalar = Union[Expr, str, int, Fraction]

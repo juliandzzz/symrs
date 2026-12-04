@@ -34,12 +34,14 @@
 mod readme_examples {}
 
 pub mod automata;
+pub mod fol;
 pub mod lambda_calc;
 mod limits;
 pub mod prelude;
 pub mod qe;
 pub mod rewriting;
 pub mod sequent;
+pub mod temporal;
 
 pub(crate) use limits::Budget;
 pub use limits::{LogicError, LogicLimits};

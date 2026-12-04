@@ -15,7 +15,7 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyOrthonormalFrame>()
 }
 
-fn form_latex(form: &DifferentialForm) -> String {
+pub(super) fn form_latex(form: &DifferentialForm) -> String {
     if form.is_zero() {
         return "0".to_owned();
     }
@@ -50,7 +50,7 @@ fn form_latex(form: &DifferentialForm) -> String {
     module = "symrs.diffgeom"
 )]
 #[derive(Clone, PartialEq, Eq)]
-struct PyDifferentialForm(DifferentialForm);
+pub(super) struct PyDifferentialForm(pub(super) DifferentialForm);
 
 #[pymethods]
 impl PyDifferentialForm {

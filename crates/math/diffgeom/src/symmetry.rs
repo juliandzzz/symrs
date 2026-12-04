@@ -10,6 +10,8 @@ use crate::metric::{Connection, MetricTensor};
 use crate::scalar::{check_expression, is_zero, negate, normalize, partial, scale};
 use crate::tensor::CoordinateTensor;
 
+pub mod geometric_flows;
+
 /// Failure to construct a Killing first integral.
 #[derive(Debug, Error)]
 #[non_exhaustive]

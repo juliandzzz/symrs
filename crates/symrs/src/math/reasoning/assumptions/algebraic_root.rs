@@ -90,8 +90,10 @@ impl Assumptions {
                 Some(Predicate::not_equal(expression.clone(), Expr::integer(0)))
             }
             DomainCondition::Predicate { name, args } => match (name.as_ref(), args.as_ref()) {
-                ("real.positive", [expression]) => Some(Predicate::positive(expression.clone())),
-                ("real.nonnegative", [expression]) => {
+                ("real.positive" | "symrs::math::real_positive", [expression]) => {
+                    Some(Predicate::positive(expression.clone()))
+                }
+                ("real.nonnegative" | "symrs::math::real_nonnegative", [expression]) => {
                     Some(Predicate::nonnegative(expression.clone()))
                 }
                 ("real.negative", [expression]) => Some(Predicate::negative(expression.clone())),

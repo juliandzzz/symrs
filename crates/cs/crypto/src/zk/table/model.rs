@@ -98,6 +98,15 @@ impl TableModel {
         public: &[u64],
         private: &[u64],
     ) -> Result<bool, TableAuditError> {
+        self.validate_assignments(public, private)?;
+        Ok(self.satisfies(public, private, |_| Ok(()))?)
+    }
+
+    pub(super) fn validate_assignments(
+        &self,
+        public: &[u64],
+        private: &[u64],
+    ) -> Result<(PrimeField, usize), TableAuditError> {
         self.layout.check_public(public.len())?;
         if private.len() != self.layout.private_len() {
             return Err(TableAuditError::PrivateLength {
@@ -105,7 +114,15 @@ impl TableModel {
                 actual: private.len(),
             });
         }
-        Ok(self.satisfies(public, private, |_| Ok(()))?)
+        Ok((self.layout.field(), self.layout.rows()))
+    }
+
+    pub(super) fn active_constraints(
+        &self,
+    ) -> impl Iterator<Item = (Vec<usize>, &TablePolynomial)> {
+        self.gates
+            .iter()
+            .map(|(rows, constraint)| (rows.iter(self.layout.rows()).collect(), constraint))
     }
 
     pub(super) fn classify(

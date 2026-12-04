@@ -1,6 +1,7 @@
 //! Exact symbolic PDE analysis, finite-difference stencils, and finite elements.
 
 mod analysis;
+mod feec_stability;
 mod fem;
 mod stencil;
 
@@ -13,7 +14,8 @@ use crate::support::type_error;
 pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     analysis::register(module)?;
     stencil::register(module)?;
-    fem::register(module)
+    fem::register(module)?;
+    feec_stability::register(module)
 }
 
 #[derive(Clone, Copy)]

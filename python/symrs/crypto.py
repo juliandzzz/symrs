@@ -4,6 +4,9 @@ Work with finite fields, elliptic curves, integer lattices, polynomial ideals,
 local R1CS, PlonKish and AIR constraints, and linear and Reed-Solomon codes.
 These research algorithms use variable-time arithmetic; do not use them
 on production secrets.
+
+List decoding, code constructions, polynomial commitments, and secret
+sharing are exposed as exact reference implementations.
 """
 
 from __future__ import annotations
@@ -36,6 +39,60 @@ if TYPE_CHECKING:
         VeluIsogeny,
         _CryptoModule,
     )
+    from ._domain_stubs import (
+        BeaverTriple as BeaverTriple,
+    )
+    from ._domain_stubs import (
+        CyclicCode as CyclicCode,
+    )
+    from ._domain_stubs import (
+        FriDomain as FriDomain,
+    )
+    from ._domain_stubs import (
+        FriProof as FriProof,
+    )
+    from ._domain_stubs import (
+        KzgOpening as KzgOpening,
+    )
+    from ._domain_stubs import (
+        KzgSrs as KzgSrs,
+    )
+    from ._domain_stubs import (
+        LinearSecretSharing as LinearSecretSharing,
+    )
+    from ._domain_stubs import (
+        ReedMullerCode as ReedMullerCode,
+    )
+    from ._domain_stubs import (
+        Shamir as Shamir,
+    )
+    from ._domain_stubs import (
+        TannerCode as TannerCode,
+    )
+    from ._domain_stubs import (
+        WeightEnumerator as WeightEnumerator,
+    )
+    from ._domain_stubs import (
+        air_composition_quotient as air_composition_quotient,
+    )
+    from ._domain_stubs import (
+        fri_commit as fri_commit,
+    )
+    from ._domain_stubs import (
+        fri_prove as fri_prove,
+    )
+    from ._domain_stubs import (
+        fri_verify as fri_verify,
+    )
+    from ._domain_stubs import (
+        guruswami_sudan_list_decode as guruswami_sudan_list_decode,
+    )
+    from ._domain_stubs import (
+        johnson_radius as johnson_radius,
+    )
+    from ._domain_stubs import (
+        sudan_list_decode as sudan_list_decode,
+    )
 
     _impl: _CryptoModule = _symrs._crypto
 else:
@@ -59,27 +116,65 @@ else:
     VeluIsogeny = _impl.VeluIsogeny
 
 
+    BeaverTriple = _impl.BeaverTriple
+    CyclicCode = _impl.CyclicCode
+    FriDomain = _impl.FriDomain
+    FriProof = _impl.FriProof
+    KzgOpening = _impl.KzgOpening
+    KzgSrs = _impl.KzgSrs
+    LinearSecretSharing = _impl.LinearSecretSharing
+    ReedMullerCode = _impl.ReedMullerCode
+    Shamir = _impl.Shamir
+    TannerCode = _impl.TannerCode
+    WeightEnumerator = _impl.WeightEnumerator
+    air_composition_quotient = _impl.air_composition_quotient
+    fri_commit = _impl.fri_commit
+    fri_prove = _impl.fri_prove
+    fri_verify = _impl.fri_verify
+    guruswami_sudan_list_decode = _impl.guruswami_sudan_list_decode
+    johnson_radius = _impl.johnson_radius
+    sudan_list_decode = _impl.sudan_list_decode
+
+
 __all__ = [
     "AirCircuit",
+    "BeaverTriple",
     "BooleanGroebnerBasis",
     "CvpCertificate",
+    "CyclicCode",
     "CyclotomicRing",
     "ExtFieldElem",
     "FiniteExtField",
     "FqGroebnerBasis",
+    "FriDomain",
+    "FriProof",
+    "KzgOpening",
+    "KzgSrs",
     "LatticeBasis",
     "LinearCode",
+    "LinearSecretSharing",
     "PlonkishCircuit",
     "PrimeCurve",
     "PrimePoint",
     "Qap",
     "R1csSystem",
+    "ReedMullerCode",
     "ReedSolomonCode",
+    "Shamir",
     "SvpCertificate",
+    "TannerCode",
     "VeluIsogeny",
+    "WeightEnumerator",
+    "air_composition_quotient",
     "babai_nearest_plane",
     "bkz_reduce",
+    "fri_commit",
+    "fri_prove",
+    "fri_verify",
+    "guruswami_sudan_list_decode",
+    "johnson_radius",
     "lll_reduce",
+    "sudan_list_decode",
 ]
 
 

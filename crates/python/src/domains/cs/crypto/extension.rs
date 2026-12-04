@@ -10,12 +10,12 @@ use crate::support::symrs_error;
 /// The polynomial-basis field F_p[t]/(modulus), with an irreducible modulus.
 #[pyclass(frozen, eq, name = "FiniteExtField", module = "symrs.crypto")]
 #[derive(PartialEq)]
-pub(super) struct PyFiniteExtField(FiniteExtField);
+pub(super) struct PyFiniteExtField(pub(super) FiniteExtField);
 
 /// A canonical element of a specific FiniteExtField presentation.
 #[pyclass(frozen, eq, name = "ExtFieldElem", module = "symrs.crypto")]
 #[derive(PartialEq)]
-pub(super) struct PyExtFieldElem(ExtFieldElem);
+pub(super) struct PyExtFieldElem(pub(super) ExtFieldElem);
 
 #[pymethods]
 impl PyFiniteExtField {

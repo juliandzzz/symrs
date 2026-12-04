@@ -1,6 +1,6 @@
 # SymRS Documentation Index
 
-Path-verified documentation map for the 30-crate `SymRS` Rust workspace and `symrs` Python package. Every link below maps directly to live files in this repository, mirroring the 2D horizontal/vertical workspace layout 1:1.
+Path-verified documentation map for the 32-crate `SymRS` Rust workspace and `symrs` Python package. Every link below maps directly to live files in this repository, mirroring the 2D horizontal/vertical workspace layout 1:1.
 
 ## 1. Start Here
 
@@ -11,7 +11,7 @@ Path-verified documentation map for the 30-crate `SymRS` Rust workspace and `sym
 | **Python Developers** | [crates/python/README.md](../crates/python/README.md) | PyO3 build/test workflow, module layout, and Python API semantics |
 | **AI Users of `symrs`** | [skills/symrs/SKILL.md](../skills/symrs/SKILL.md) | Concise SymPy-to-`symrs` reference skill for coding agents |
 | **Contributors & Repo Agents** | [AGENTS.md](../AGENTS.md) | 2D ownership, anti-debt governance rules, and mandatory verification gates |
-| **System Architects** | [ARCHITECTURE.md](../ARCHITECTURE.md) | Acyclic 30-crate virtual workspace topology, FR–DP coupling matrix, and quality status |
+| **System Architects** | [ARCHITECTURE.md](../ARCHITECTURE.md) | Acyclic 32-crate virtual workspace topology, FR–DP coupling matrix, and quality status |
 | **Performance & Audits** | [BENCHMARKS.md](BENCHMARKS.md) | Reproducible SymPy/Z3/FLINT/F4/Lazard/IBP/RUBI benchmarks and soundness audits |
 
 ## 2. Core Architecture & Mathematical Semantics
@@ -27,19 +27,21 @@ Path-verified documentation map for the 30-crate `SymRS` Rust workspace and `sym
 | :--- | :--- | :--- | :--- |
 | Symbolic Core | [symbolic_core.md](math/symbolic_core.md) | `symrs.core`, `symrs.abc`, `symrs.simplification`, `symrs.logic` | `crates/core/src/`, `crates/symrs/src/math/reasoning/logic/` |
 | Polynomials | [polynomials.md](math/polynomials.md) | `symrs.algebra`, `symrs.ntheory` | `crates/algebra/src/{polynomial,rational,modular,factorization,extension,ntheory}/` |
-| Linear Algebra | [linear_algebra.md](math/linear_algebra.md) | `symrs.algebra` (`Matrix`) | `crates/symrs/src/math/structures/symbolic_expr_matrix/` |
+| Linear Algebra & Exact Normal Forms | [linear_algebra.md](math/linear_algebra.md) | `symrs.algebra` | `crates/algebra/src/linear/normal_forms/`, `crates/symrs/src/math/structures/symbolic_expr_matrix/` |
 | Gröbner Bases | [groebner.md](math/groebner.md) | `symrs.commutative` | `crates/algebra/src/ideal/` |
 | Real Algebraic Geometry | [real_geometry.md](math/real_geometry.md) | `symrs.real_geometry`, `symrs.formula` | `crates/symrs/src/math/solving/{real_geometry,real_algebraic}/` |
+| Algebraic Number Theory: Maximal Orders, $p$-adics, Galois, Elliptic Curves & Modular Forms | [ant.md](math/ant.md) | `symrs.ant` | `crates/math/ant/src/` |
 | Tensor Algebra and Canonicalization | [tensor_algebra.md](math/tensor_algebra.md) | `symrs.tensor` | `crates/math/tensor/src/` |
-| Differential Geometry | [differential_geometry.md](math/differential_geometry.md) | `symrs.diffgeom` | `crates/math/diffgeom/src/` |
+| Differential, Symplectic & Gauge Geometry | [differential_geometry.md](math/differential_geometry.md) | `symrs.diffgeom` | `crates/math/diffgeom/src/` |
 | Lie Algebras | [lie_algebras.md](math/lie_algebras.md) | `symrs.lie` | `crates/symrs/src/math/structures/algebras/lie/` |
 | Clifford Algebras | [clifford_algebras.md](math/clifford_algebras.md) | `symrs.clifford` | `crates/symrs/src/math/structures/algebras/clifford/` |
+| Algebraic Topology: (Co)homology, Persistence, Morse, Fundamental Groups & Derived Functors | [topology.md](math/topology.md) | `symrs.topology` | `crates/math/topology/src/` |
 | Calculus & Integration | [calculus.md](math/calculus.md) | `symrs.calculus` | `crates/symrs/src/math/analysis/`, `crates/integrate/src/` |
 | Special Functions & Transforms | [special_functions.md](math/special_functions.md) | `symrs.special` | `crates/symrs/src/math/{special,analysis/transforms}/` |
 | Ordinary Differential Equations | [ode.md](math/ode.md) | `symrs.ode` | `crates/symrs/src/math/diffeq/ode/` |
-| Partial Differential Equations | [pde.md](math/pde.md) | `symrs.pde` | `crates/symrs/src/math/diffeq/pde/` |
+| Partial Differential Equations, FEEC & Stability | [pde.md](math/pde.md) | `symrs.pde` | `crates/symrs/src/math/diffeq/pde/`, `crates/symrs/src/math/numeric/discretize/` |
 | Holonomic & $q$-Hypergeometric | [holonomic.md](math/holonomic.md) | `symrs.holonomic` | `crates/symrs/src/math/summation/` |
-| Symbolic Probability | [probability.md](math/probability.md) | `symrs.stats` | `crates/math/stats/src/` |
+| Probability, Markov Chains & Likelihood Inference | [probability.md](math/probability.md) | `symrs.stats` | `crates/math/stats/src/` |
 | Stochastic Calculus (SDEs) | [stochastic_calculus.md](math/stochastic_calculus.md) | `symrs.sde` | `crates/math/sde/src/` |
 
 ## 4. Compute, HPC & Interoperability (`docs/compute/`)
@@ -56,7 +58,7 @@ Path-verified documentation map for the 30-crate `SymRS` Rust workspace and `sym
 | Topic | Guide | Python Namespace | Rust Source |
 | :--- | :--- | :--- | :--- |
 | General Relativity & Metric Field Equations | [general_relativity.md](physics/general_relativity.md) | `symrs.diffgeom`, `symrs.tensor` | `crates/math/diffgeom/src/`, `crates/math/tensor/src/` |
-| High-Energy Physics: Scattering & Loop Integrals | [hep.md](physics/hep.md) | `symrs.hep` | `crates/physics/hep/src/` |
+| High-Energy Physics: Scattering, Loop Integrals & Positive Geometry | [hep.md](physics/hep.md) | `symrs.hep` | `crates/physics/hep/src/` |
 | Quantum Many-Body, Circuits & Information | [quantum.md](physics/quantum.md) | `symrs.quantum` | `crates/physics/quantum/src/` |
 | String Theory, CFT, SUGRA & Bootstrap | [string.md](physics/string.md) | `symrs.string` | `crates/physics/string/src/` |
 | Condensed Matter & Topological Phases | [condmat.md](physics/condmat.md) | `symrs.condmat` | `crates/physics/condmat/src/` |
@@ -70,10 +72,10 @@ Path-verified documentation map for the 30-crate `SymRS` Rust workspace and `sym
 
 | Topic | Guide | Python Namespace | Rust Source |
 | :--- | :--- | :--- | :--- |
-| Formal Logic, QE, Rewriting & Automata | [logic.md](cs/logic.md) | `symrs.logic` | `crates/cs/logic/src/` |
+| Logic, QE, First-Order Proofs, Temporal Logic & Automata | [logic.md](cs/logic.md) | `symrs.logic` | `crates/cs/logic/src/` |
 | Program & Polynomial Verification (SMT-NRA, Presburger, Craig, SOS) | [verification.md](cs/verification.md) | `symrs.verify` | `crates/cs/verify/src/` |
-| Theoretical Computer Science & Algorithms | [tcs.md](cs/tcs.md) | `symrs.tcs` | `crates/cs/tcs/src/` |
-| Cryptography: Lattices, Fields & Circuits | [cryptography.md](cs/cryptography.md) | `symrs.crypto` | `crates/cs/crypto/src/` |
+| Theoretical Computer Science: Algorithms, Matroids & Interactive Proofs | [tcs.md](cs/tcs.md) | `symrs.tcs` | `crates/cs/tcs/src/` |
+| Cryptography: Lattices, Fields, Coding & Commitments | [cryptography.md](cs/cryptography.md) | `symrs.crypto` | `crates/cs/crypto/src/` |
 | Machine Learning, LLM Theory, RL & Causal | [ml.md](cs/ml.md) | `symrs.ml` | `crates/cs/ml/src/` |
 
 ## 7. Engineering Guides (`docs/engineering/`)

@@ -8,6 +8,7 @@ pub use symrs_core::{
 
 #[path = "polynomial/compact/mod.rs"]
 mod compact;
+pub mod curves;
 pub mod extension;
 pub mod factorization;
 pub mod fields;

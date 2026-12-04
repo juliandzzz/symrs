@@ -1,4 +1,4 @@
-//! Exact definite integrals and a bounded one-sided Laplace-transform slice.
+//! Exact definite integrals and bounded one-sided Laplace transforms.
 //!
 //! Definite integration uses exact antiderivative certificates and proves the
 //! rational denominator is root-free on the closed rational interval before
@@ -10,22 +10,64 @@ use num_rational::BigRational;
 use thiserror::Error;
 
 use crate::math::{
-    IntegrationError, IntegrationReductionLimits, IntegrationReductionResource, RealAlgebraicError,
-    RealAlgebraicLimits,
+    AssumptionError, ElementarySimplifyError, IntegrationError, IntegrationReductionLimits,
+    IntegrationReductionResource, LimitError, RealAlgebraicError, RealAlgebraicLimits,
 };
-use crate::{DomainCondition, Expr, Polynomial, Symbol};
+use crate::{DomainCondition, Expr, ExprError, Polynomial, Symbol};
 
+mod bounds;
 mod domain;
 mod evaluation;
 mod integral;
 mod inverse_laplace;
 mod laplace;
+mod primitive;
 mod work;
+
+pub use self::bounds::definite_integral_with_bounds;
 
 use self::integral::definite_integral_inner;
 use self::inverse_laplace::inverse_laplace_inner;
 use self::laplace::laplace_transform_inner;
 use self::work::{ComputationFailure, WorkMeter};
+
+/// An exact real endpoint or a signed infinity.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DefiniteIntegralBound<'a> {
+    /// A finite endpoint independent of the integration variable.
+    Finite(&'a Expr),
+    /// Negative real infinity.
+    NegativeInfinity,
+    /// Positive real infinity.
+    PositiveInfinity,
+}
+
+/// Failure to establish an exact finite value on the requested interval.
+#[derive(Debug, Error)]
+#[non_exhaustive]
+pub enum DefiniteIntegralError {
+    /// The integral is proved divergent.
+    #[error(transparent)]
+    Divergent(#[from] DefiniteIntegralDivergence),
+    /// The interval, primitive, domain, or limit is outside the supported class.
+    #[error(transparent)]
+    Unsupported(#[from] DefiniteIntegralUnsupported),
+    /// An exact computation exhausted its finite budget.
+    #[error(transparent)]
+    ResourceLimit(#[from] DefiniteIntegralResourceLimit),
+    /// The domain guards and supplied assumptions could not be combined.
+    #[error(transparent)]
+    Assumptions(#[from] AssumptionError),
+    /// Exact endpoint substitution failed.
+    #[error(transparent)]
+    EndpointEvaluation(#[from] ExprError),
+    /// The exact limit engine could not perform the coordinate change.
+    #[error(transparent)]
+    Limit(#[from] LimitError),
+    /// Exact endpoint simplification failed.
+    #[error(transparent)]
+    Simplification(#[from] ElementarySimplifyError),
+}
 
 /// Predicate meaning Re(s) is strictly greater than the supplied rational rate.
 pub const LAPLACE_CONVERGENCE_DOMAIN_PREDICATE: &str = "symrs::math::laplace_re_part_greater_than";
@@ -63,6 +105,15 @@ pub enum DefiniteIntegralUnsupported {
     /// The antiderivative contains a value that this exact endpoint evaluator cannot represent.
     #[error("antiderivative endpoint value is outside the exact evaluator")]
     EndpointValue,
+    /// An endpoint is not a supported real expression.
+    #[error("definite integration requires exact real bounds")]
+    Bounds,
+    /// A finite endpoint depends on the variable being integrated.
+    #[error("definite integration bounds must not depend on the integration variable")]
+    VariableInBound,
+    /// The antiderivative limit could not be established.
+    #[error("antiderivative limit at the {endpoint} endpoint could not be established")]
+    EndpointLimit { endpoint: DefiniteIntegralEndpoint },
     /// An exact derivative or transform round-trip check failed.
     #[error("exact integration certificate did not match the source")]
     CertificateMismatch,
@@ -93,6 +144,9 @@ pub enum DefiniteIntegralResourceLimit {
     /// A delegated rational integration resource limit was reached.
     #[error(transparent)]
     RationalIntegration(IntegrationError),
+    /// The exact limit engine exhausted its work budget.
+    #[error("antiderivative limit work exhausted at the {endpoint} endpoint")]
+    EndpointLimit { endpoint: DefiniteIntegralEndpoint },
     /// A real-root isolation or algebraic-comparison resource limit was reached.
     #[error(transparent)]
     RealAlgebraic(RealAlgebraicError),
@@ -101,7 +155,7 @@ pub enum DefiniteIntegralResourceLimit {
     IntegrationReduction(IntegrationReductionResource),
 }
 
-/// Which singularity prevented a proper finite integral.
+/// Why a finite integral does not exist.
 #[derive(Clone, Copy, Debug, Error, Eq, PartialEq)]
 pub enum DefiniteIntegralDivergence {
     /// A non-removable rational pole lies strictly inside the interval.
@@ -110,15 +164,18 @@ pub enum DefiniteIntegralDivergence {
     /// A non-removable rational pole occurs at one endpoint.
     #[error("rational integrand has a pole at the {endpoint} endpoint")]
     EndpointBlowup { endpoint: DefiniteIntegralEndpoint },
+    /// The exact antiderivative has no finite limit at an infinite endpoint.
+    #[error("definite integral diverges at the {endpoint} infinite endpoint")]
+    InfiniteEndpoint { endpoint: DefiniteIntegralEndpoint },
 }
 
-/// Endpoint of the closed interval where a rational pole occurs.
+/// Endpoint of the integration interval.
 #[derive(Clone, Copy, Debug, Error, Eq, PartialEq)]
 pub enum DefiniteIntegralEndpoint {
-    /// Lower rational endpoint.
+    /// Lower endpoint.
     #[error("lower")]
     Lower,
-    /// Upper rational endpoint.
+    /// Upper endpoint.
     #[error("upper")]
     Upper,
 }

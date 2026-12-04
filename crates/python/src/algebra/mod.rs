@@ -8,6 +8,7 @@ mod ntheory;
 pub(crate) mod poly;
 pub(crate) mod rational_ops;
 pub(crate) mod rational_poly;
+mod structures;
 mod vector_calculus;
 
 use pyo3::prelude::*;
@@ -24,5 +25,6 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     matrix::register(module)?;
     extension::register(module)?;
     ntheory::register(module)?;
-    vector_calculus::register(module)
+    vector_calculus::register(module)?;
+    structures::register(module)
 }

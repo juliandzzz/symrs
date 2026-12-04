@@ -297,7 +297,7 @@ impl PyExpr {
         self.free_symbol_values()
     }
 
-    /// Structurally substitutes symbols or symbol-valued expressions.
+    /// Simultaneously substitutes symbols, preserving transformed domain conditions.
     fn subs(&self, mapping: &Bound<'_, PyAny>) -> PyResult<Self> {
         self.substitute_mapping(mapping)
     }

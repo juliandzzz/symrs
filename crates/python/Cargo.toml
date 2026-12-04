@@ -21,9 +21,11 @@ num-rational = "0.4"
 num-traits = "0.2"
 pyo3 = { version = "0.30", features = ["abi3-py39", "multiple-pymethods", "num-bigint", "num-complex"] }
 rayon = "1"
+sha2 = "0.10"
 symrs = { path = "../symrs" }
 symrs-algebra = { path = "../algebra" }
 symrs-amo-optics = { path = "../physics/amo-optics" }
+symrs-ant = { path = "../math/ant" }
 symrs-bio = { path = "../bioscience/bio" }
 symrs-circuits = { path = "../engineering/circuits" }
 symrs-condmat = { path = "../physics/condmat" }
@@ -49,6 +51,7 @@ symrs-stats = { path = "../math/stats" }
 symrs-string = { path = "../physics/string" }
 symrs-tcs = { path = "../cs/tcs" }
 symrs-tensor = { path = "../math/tensor" }
+symrs-topology = { path = "../math/topology" }
 symrs-verify = { path = "../cs/verify" }
 thiserror = "2"
 

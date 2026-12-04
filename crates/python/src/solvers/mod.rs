@@ -1,5 +1,6 @@
 //! Exact and numerical equation, inequality, and optimization solvers.
 
+mod advanced;
 mod differential_equation;
 mod domain;
 mod higher_order_ode;
@@ -35,7 +36,8 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     roots::register(module)?;
     module.add_function(wrap_pyfunction!(solve::solve_polynomial, module)?)?;
     module.add_function(wrap_pyfunction!(solve::linsolve, module)?)?;
-    transcendental::register(module)
+    transcendental::register(module)?;
+    advanced::register(module)
 }
 
 /// Normalizes an exact expression or public Eq to an expression equal to zero.

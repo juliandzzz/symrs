@@ -1,5 +1,7 @@
-use super::{LaurentDomain, LaurentError, MAX_LAURENT_SERIES_ORDER, laurent_series};
-use crate::math::REAL_POSITIVE_DOMAIN_PREDICATE;
+use super::{
+    LaurentDomain, LaurentError, MAX_LAURENT_SERIES_ORDER, laurent_series, puiseux_power_series,
+};
+use crate::math::{REAL_POSITIVE_DOMAIN_PREDICATE, real_power};
 use crate::{DomainCondition, Expr, Symbol};
 use num_bigint::BigInt;
 use num_rational::BigRational;
@@ -177,4 +179,144 @@ fn unsupported_symbols_functions_and_resource_limits_are_typed() {
         laurent_series(&too_large, &v, 2),
         Err(LaurentError::PowerLimitExceeded { .. })
     ));
+}
+
+#[test]
+fn puiseux_expands_the_radical_difference_through_absolute_order() {
+    let x = Expr::symbol("x");
+    let variable = Symbol::new("x");
+    let shifted = Expr::add([Expr::integer(1), x.clone()]);
+    let root = Expr::pow_rational(shifted, q(1, 2)).unwrap();
+    let base = Expr::add([root, Expr::integer(-1)]);
+    let sources = [
+        Expr::pow_rational(base.clone(), q(3, 2)).unwrap(),
+        real_power(base, Expr::from_normalized_rational(q(3, 2))),
+    ];
+    let expected = Expr::mul([
+        Expr::pow_rational(Expr::from_normalized_rational(q(1, 2)), q(3, 2)).unwrap(),
+        Expr::pow_rational(x.clone(), q(3, 2)).unwrap(),
+        Expr::add([
+            Expr::integer(1),
+            Expr::mul([Expr::from_normalized_rational(q(-3, 8)), x.clone()]),
+            Expr::mul([
+                Expr::from_normalized_rational(q(27, 128)),
+                pow(x.clone(), 2),
+            ]),
+            Expr::mul([Expr::from_normalized_rational(q(-143, 1024)), pow(x, 3)]),
+        ]),
+    ]);
+    for source in sources {
+        let expanded = puiseux_power_series(&source, &variable, 5).unwrap();
+        assert_eq!(expanded.without_conditions(), expected.without_conditions());
+        assert!(
+            source
+                .domain_conditions()
+                .iter()
+                .all(|c| expanded.domain_conditions().contains(c))
+        );
+        let empty = puiseux_power_series(&source, &variable, 1).unwrap();
+        assert_eq!(empty.as_rational(), Some(&BigRational::zero()));
+        assert_eq!(empty.domain_conditions(), source.domain_conditions());
+    }
+}
+
+#[test]
+fn puiseux_preserves_both_sided_cusps_and_left_hand_branches() {
+    let x = Expr::symbol("x");
+    let variable = Symbol::new("x");
+    let left = Expr::mul([Expr::integer(-1), x.clone()]);
+    let left_unit = Expr::add([Expr::integer(1), x.clone()]);
+    let left_branch = Expr::pow_rational(Expr::mul([left.clone(), left_unit]), q(1, 2)).unwrap();
+    let left_expected = Expr::mul([
+        Expr::pow_rational(left, q(1, 2)).unwrap(),
+        Expr::add([
+            Expr::integer(1),
+            Expr::mul([Expr::from_normalized_rational(q(1, 2)), x.clone()]),
+        ]),
+    ]);
+    let even_monomial = pow(x.clone(), 2);
+    let cusp = Expr::pow_rational(even_monomial.clone(), q(1, 2)).unwrap();
+    let negative_even = Expr::mul([Expr::integer(-1), even_monomial]);
+    let no_real_branch = Expr::pow_rational(negative_even.clone(), q(1, 2)).unwrap();
+    let no_positive_branch = real_power(
+        negative_even.clone(),
+        Expr::from_normalized_rational(q(1, 3)),
+    );
+    let odd_root = Expr::pow_rational(negative_even, q(1, 3)).unwrap();
+
+    assert_eq!(puiseux_power_series(&cusp, &variable, 1).unwrap(), cusp);
+    assert_eq!(
+        puiseux_power_series(&left_branch, &variable, 2)
+            .unwrap()
+            .without_conditions(),
+        left_expected.without_conditions(),
+    );
+    assert!(puiseux_power_series(&odd_root, &variable, 1).is_ok());
+    assert_eq!(
+        puiseux_power_series(&no_positive_branch, &variable, 1),
+        Err(LaurentError::NoRealPowerBranch),
+    );
+    assert_eq!(
+        puiseux_power_series(&no_real_branch, &variable, 0),
+        Err(LaurentError::NoRealPowerBranch),
+    );
+}
+
+#[test]
+fn puiseux_negative_powers_retain_the_fractional_pole_and_tail() {
+    let x = Expr::symbol("x");
+    let variable = Symbol::new("x");
+    let base = Expr::mul([x.clone(), Expr::add([Expr::integer(1), x.clone()])]);
+    let source = Expr::pow_rational(base, q(-1, 2)).unwrap();
+    let expected = Expr::mul([
+        Expr::pow_rational(x.clone(), q(-1, 2)).unwrap(),
+        Expr::add([
+            Expr::integer(1),
+            Expr::mul([Expr::from_normalized_rational(q(-1, 2)), x.clone()]),
+            Expr::mul([Expr::from_normalized_rational(q(3, 8)), pow(x, 2)]),
+        ]),
+    ]);
+
+    let expanded = puiseux_power_series(&source, &variable, 2).unwrap();
+
+    assert_eq!(expanded.without_conditions(), expected.without_conditions());
+    assert!(
+        source
+            .domain_conditions()
+            .iter()
+            .all(|c| expanded.domain_conditions().contains(c))
+    );
+}
+
+#[test]
+fn puiseux_finds_the_first_nonzero_term_after_initial_precision() {
+    let x = Expr::symbol("x");
+    let variable = Symbol::new("x");
+    let factorial_coefficient =
+        |n: u32| BigRational::new(BigInt::one(), (1..=n).map(BigInt::from).product());
+    let base = Expr::add(
+        std::iter::once(Expr::apply("exp", [x.clone()])).chain((0..=12).map(|degree| {
+            Expr::mul([
+                Expr::from_normalized_rational(-factorial_coefficient(degree)),
+                if degree == 0 {
+                    Expr::integer(1)
+                } else {
+                    pow(x.clone(), i64::from(degree))
+                },
+            ])
+        })),
+    );
+    let source = Expr::pow_rational(base, q(1, 2)).unwrap();
+    let expected = Expr::mul([
+        Expr::pow_rational(
+            Expr::from_normalized_rational(factorial_coefficient(13)),
+            q(1, 2),
+        )
+        .unwrap(),
+        Expr::pow_rational(x, q(13, 2)).unwrap(),
+    ]);
+
+    let expanded = puiseux_power_series(&source, &variable, 7).unwrap();
+
+    assert_eq!(expanded.without_conditions(), expected.without_conditions());
 }

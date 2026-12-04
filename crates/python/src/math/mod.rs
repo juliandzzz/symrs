@@ -4,6 +4,7 @@ use pyo3::prelude::*;
 
 use crate::coerce::register_submodule;
 
+mod ant;
 mod clifford;
 mod commutative;
 mod diffgeom;
@@ -14,8 +15,10 @@ pub(crate) mod real_geometry;
 pub(crate) mod sde;
 pub(crate) mod stats;
 pub(crate) mod tensor;
+mod topology;
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    register_submodule(module, "_ant", ant::register)?;
     register_submodule(module, "_clifford", clifford::register)?;
     register_submodule(module, "_commutative", commutative::register)?;
     register_submodule(module, "_diffgeom", diffgeom::register)?;
@@ -25,5 +28,6 @@ pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     register_submodule(module, "_real_geometry", real_geometry::register)?;
     register_submodule(module, "_sde", sde::register)?;
     register_submodule(module, "_stats", stats::register)?;
-    register_submodule(module, "_tensor", tensor::register)
+    register_submodule(module, "_tensor", tensor::register)?;
+    register_submodule(module, "_topology", topology::register)
 }

@@ -1,18 +1,23 @@
 //! Python access to definite and rule-based indefinite integration.
 
-use num_rational::BigRational;
 use pyo3::exceptions::{PyNotImplementedError, PyOverflowError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
-use symrs::{
-    DefiniteIntegralOutcome, DefiniteIntegralUnsupported, Expr, Symbol, definite_integral,
+use pyo3::types::{PyDict, PyString};
+use symrs::math::{
+    DefiniteIntegralBound, DefiniteIntegralError, ElementarySimplifyError,
+    REAL_NONNEGATIVE_DOMAIN_PREDICATE, REAL_POSITIVE_DOMAIN_PREDICATE,
+    definite_integral_with_bounds,
 };
+use symrs::{DefiniteIntegralUnsupported, DomainCondition, ExactConstant, Expr, Symbol};
 use symrs_integrate::{
     IntegrateLimits, IntegrateOptions, IntegrateOutcome, IntegrateResult, IntegrateStop,
     IntegrationTrace, NumericVerification, VerificationMode,
 };
 
 use crate::core::PyExpr;
+use crate::core::assumptions::{
+    kernel_assumptions, strip_symbol_declarations_for, symbol_declarations,
+};
 use crate::core::latex::{inline_math, latex};
 use crate::display::html::{self, Tone};
 use crate::support::symrs_error;
@@ -223,14 +228,7 @@ fn trace_html(trace: &IntegrationTrace) -> String {
     )
 }
 
-/// Integrate exactly on a strictly increasing finite interval.
-///
-/// Rational bounds use the general checked integrator. Rational multiples of
-/// Pi use a restricted, globally smooth trigonometric-polynomial path.
-///
-/// Raises ValueError for invalid intervals, other variables, or poles;
-/// NotImplementedError for unsupported integrands or uncertified domains;
-/// and OverflowError if a native work limit is reached.
+/// Integrate exactly over supported real bounds, including signed infinities.
 #[pyfunction]
 fn definite_integrate(
     expr: &Bound<'_, PyAny>,
@@ -240,43 +238,156 @@ fn definite_integrate(
 ) -> PyResult<PyExpr> {
     let py = expr.py();
     let expr = PyExpr::coerce_expr(expr)?;
-    let var = PyExpr::coerce_symbol(var)?;
-    let lower = PyExpr::coerce_expr(lower)?;
-    let upper = PyExpr::coerce_expr(upper)?;
-    if !lower.domain_conditions().is_empty() || !upper.domain_conditions().is_empty() {
-        return Err(PyNotImplementedError::new_err(
-            "definite integration bounds must not carry domain conditions",
-        ));
-    }
-    py.detach(|| match (lower.as_rational(), upper.as_rational()) {
-        (Some(lower), Some(upper)) => integrate_rational_interval(&expr, &var, lower, upper),
-        _ => integrate_pi_interval(&expr, &var, &lower, &upper),
-    })
-    .map(PyExpr::from_expr)
+    let variable = PyExpr::coerce_symbol(var)?;
+    let expr = if var.is_instance_of::<PyExpr>() {
+        expr.with_conditions(
+            PyExpr::coerce_expr(var)?
+                .domain_conditions()
+                .iter()
+                .cloned(),
+        )
+    } else {
+        expr
+    };
+    let lower = IntegrationBound::coerce(lower)?;
+    let upper = IntegrationBound::coerce(upper)?;
+    let value = py.detach(|| integrate_interval(&expr, &variable, &lower, &upper))?;
+    Ok(PyExpr::from_expr(value))
 }
 
-fn integrate_rational_interval(
+fn integrate_interval(
     expr: &Expr,
     var: &Symbol,
-    lower: &BigRational,
-    upper: &BigRational,
+    lower: &IntegrationBound,
+    upper: &IntegrationBound,
 ) -> PyResult<Expr> {
-    match definite_integral(expr, var, lower.clone(), upper.clone()) {
-        DefiniteIntegralOutcome::Finite(result) => Ok(result.value().clone()),
-        DefiniteIntegralOutcome::Divergent(reason) => Err(symrs_error(reason)),
-        DefiniteIntegralOutcome::Unsupported(
+    if [lower, upper]
+        .into_iter()
+        .filter_map(IntegrationBound::finite)
+        .any(|endpoint| endpoint.contains_symbol(var))
+    {
+        return Err(PyNotImplementedError::new_err(
+            DefiniteIntegralUnsupported::VariableInBound.to_string(),
+        ));
+    }
+    let expressions = std::iter::once(expr)
+        .chain(lower.finite())
+        .chain(upper.finite());
+    let declarations = symbol_declarations(expressions.map(Expr::domain_conditions))?;
+    if declarations
+        .values()
+        .any(|flags| flags.get("real") == Some(&false))
+    {
+        return Err(PyNotImplementedError::new_err(
+            "definite integration requires real bounds and parameters",
+        ));
+    }
+    let expr = strip_symbol_declarations_for(expr, var).with_conditions(
+        declarations
+            .get(var.name())
+            .into_iter()
+            .flatten()
+            .map(|(name, truth)| variable_condition(var, name, *truth))
+            .collect::<PyResult<Vec<_>>>()?
+            .into_iter()
+            .flatten(),
+    );
+    if let (IntegrationBound::Finite(lower), IntegrationBound::Finite(upper)) = (lower, upper) {
+        let [lower_value, upper_value] = [lower, upper].map(Expr::without_conditions);
+        let pi = Expr::exact_constant(ExactConstant::Pi);
+        if [&lower_value, &upper_value]
+            .into_iter()
+            .any(|bound| bound.subexprs().any(|expr| expr == &pi))
+        {
+            let value = integrate_pi_interval(&expr, var, &lower_value, &upper_value)?;
+            return Ok(value.with_conditions(
+                lower
+                    .domain_conditions()
+                    .iter()
+                    .chain(upper.domain_conditions())
+                    .cloned(),
+            ));
+        }
+    }
+    let assumptions = kernel_assumptions(
+        None,
+        std::iter::once(&expr)
+            .chain(lower.finite())
+            .chain(upper.finite()),
+    )?;
+    definite_integral_with_bounds(&expr, var, lower.as_bound(), upper.as_bound(), &assumptions)
+        .map_err(definite_integral_error)
+}
+
+fn variable_condition(var: &Symbol, name: &str, holds: bool) -> PyResult<Option<DomainCondition>> {
+    let variable = Expr::symbol(var.name());
+    let predicate = match (name, holds) {
+        ("real", true) => return Ok(None),
+        ("positive", true) | ("nonpositive", false) => REAL_POSITIVE_DOMAIN_PREDICATE,
+        ("nonnegative", true) | ("negative", false) => REAL_NONNEGATIVE_DOMAIN_PREDICATE,
+        ("negative", true) | ("nonnegative", false) => "real.negative",
+        ("nonpositive", true) | ("positive", false) => "real.nonpositive",
+        ("nonzero", true) => return Ok(Some(DomainCondition::NonZero(variable))),
+        ("nonzero", false) | ("integer" | "real", _) => {
+            return Err(PyNotImplementedError::new_err(
+                "integration variable declarations do not certify a continuous real domain",
+            ));
+        }
+        _ => unreachable!("symbol declarations only contain supported flags"),
+    };
+    Ok(Some(DomainCondition::predicate(predicate, [variable])))
+}
+
+enum IntegrationBound {
+    Finite(Expr),
+    PositiveInfinity,
+    NegativeInfinity,
+}
+
+impl IntegrationBound {
+    fn coerce(value: &Bound<'_, PyAny>) -> PyResult<Self> {
+        if let Ok(value) = value.cast::<PyString>() {
+            match value.extract::<String>()?.as_str() {
+                "oo" => return Ok(Self::PositiveInfinity),
+                "-oo" => return Ok(Self::NegativeInfinity),
+                _ => {}
+            }
+        }
+        PyExpr::coerce_expr(value).map(Self::Finite)
+    }
+
+    fn finite(&self) -> Option<&Expr> {
+        match self {
+            Self::Finite(value) => Some(value),
+            Self::PositiveInfinity | Self::NegativeInfinity => None,
+        }
+    }
+
+    fn as_bound(&self) -> DefiniteIntegralBound<'_> {
+        match self {
+            Self::Finite(value) => DefiniteIntegralBound::Finite(value),
+            Self::PositiveInfinity => DefiniteIntegralBound::PositiveInfinity,
+            Self::NegativeInfinity => DefiniteIntegralBound::NegativeInfinity,
+        }
+    }
+}
+
+fn definite_integral_error(error: DefiniteIntegralError) -> PyErr {
+    match error {
+        DefiniteIntegralError::Divergent(reason) => symrs_error(reason),
+        DefiniteIntegralError::Unsupported(
             reason @ (DefiniteIntegralUnsupported::InvalidInterval
             | DefiniteIntegralUnsupported::OtherVariables),
-        ) => Err(symrs_error(reason)),
-        DefiniteIntegralOutcome::Unsupported(
-            reason @ DefiniteIntegralUnsupported::CertificateMismatch,
-        ) => Err(PyRuntimeError::new_err(reason.to_string())),
-        DefiniteIntegralOutcome::Unsupported(reason) => {
-            Err(PyNotImplementedError::new_err(reason.to_string()))
+        ) => symrs_error(reason),
+        DefiniteIntegralError::Unsupported(DefiniteIntegralUnsupported::CertificateMismatch) => {
+            PyRuntimeError::new_err(error.to_string())
         }
-        DefiniteIntegralOutcome::ResourceLimit(limit) => {
-            Err(PyOverflowError::new_err(limit.to_string()))
-        }
+        DefiniteIntegralError::ResourceLimit(_)
+        | DefiniteIntegralError::Simplification(ElementarySimplifyError::ResourceLimit {
+            ..
+        }) => PyOverflowError::new_err(error.to_string()),
+        DefiniteIntegralError::Assumptions(_) => symrs_error(error),
+        _ => PyNotImplementedError::new_err(error.to_string()),
     }
 }
 

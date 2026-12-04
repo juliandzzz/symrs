@@ -51,10 +51,8 @@ def test_pi_bounds_do_not_bypass_interval_or_domain_checks() -> None:
         sr.integrate(sr.sin(x), (x, sr.pi, 0))
     with pytest.raises(NotImplementedError, match="globally smooth"):
         sr.integrate(1 / x, (x, -sr.pi, sr.pi))
-    with pytest.raises(NotImplementedError, match="bounds must not carry domain conditions"):
+    with pytest.raises(NotImplementedError, match="integration variable"):
         sr.definite_integrate(sr.sin(x), x, 0, sr.pi * (x / x))
-    with pytest.raises(NotImplementedError, match="infinite bounds"):
-        sr.integrate(sr.exp(-x), (x, 0, sr.oo))
 
 
 def test_named_constants_round_trip_through_sympy() -> None:

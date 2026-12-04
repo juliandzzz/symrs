@@ -1,6 +1,6 @@
 //! Python symbol declarations and scoped, three-valued assumptions.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use num_traits::One;
 use pyo3::exceptions::{PyTypeError, PyValueError};
@@ -283,38 +283,47 @@ pub(crate) fn strip_symbol_declarations_for(expression: &Expr, symbol: &Symbol) 
 }
 
 fn strip_declarations(expression: &Expr, symbol: Option<&Symbol>) -> Expr {
+    strip_declarations_inner(expression, symbol, &mut HashMap::new())
+}
+
+fn strip_declarations_inner<'a>(
+    expression: &'a Expr,
+    symbol: Option<&Symbol>,
+    stripped: &mut HashMap<&'a Expr, Expr>,
+) -> Expr {
+    if let Some(result) = stripped.get(expression) {
+        return result.clone();
+    }
+    let mut strip = |node: &'a Expr| strip_declarations_inner(node, symbol, stripped);
     let rebuilt = match expression.view() {
         ExprView::Rational(value) => Expr::from_normalized_rational(value.clone()),
         ExprView::Symbol(symbol) => Expr::symbol(symbol.name()),
-        ExprView::Add(terms) => {
-            Expr::add(terms.iter().map(|term| strip_declarations(term, symbol)))
-        }
-        ExprView::Mul(factors) => Expr::mul(
-            factors
-                .iter()
-                .map(|factor| strip_declarations(factor, symbol)),
-        ),
-        ExprView::Pow { base, exponent } => {
-            Expr::pow(strip_declarations(base, symbol), exponent.clone())
-                .expect("stripping declaration guards preserves a defined power")
-        }
+        ExprView::Add(terms) => Expr::add(terms.iter().map(&mut strip)),
+        ExprView::Mul(factors) => Expr::mul(factors.iter().map(&mut strip)),
+        ExprView::Pow { base, exponent } => Expr::pow(strip(base), exponent.clone())
+            .expect("stripping declaration guards preserves a defined power"),
         ExprView::RationalPow { base, exponent } => {
-            Expr::pow_rational(strip_declarations(base, symbol), exponent.clone())
+            Expr::pow_rational(strip(base), exponent.clone())
                 .expect("stripping declaration guards preserves a defined real power")
         }
-        ExprView::Function { function, args } => Expr::apply(
-            function.name(),
-            args.iter()
-                .map(|argument| strip_declarations(argument, symbol)),
-        ),
+        ExprView::Function { function, args } => {
+            Expr::apply(function.name(), args.iter().map(&mut strip))
+        }
     };
-    rebuilt.with_conditions(
+    let result = rebuilt.with_conditions(
         expression
             .domain_conditions()
             .iter()
             .filter(|condition| !is_declaration_of(condition, symbol))
-            .cloned(),
-    )
+            .map(|condition| match condition {
+                DomainCondition::NonZero(argument) => DomainCondition::NonZero(strip(argument)),
+                DomainCondition::Predicate { name, args } => {
+                    DomainCondition::predicate(name.clone(), args.iter().map(&mut strip))
+                }
+            }),
+    );
+    stripped.insert(expression, result.clone());
+    result
 }
 
 fn is_declaration_of(condition: &DomainCondition, symbol: Option<&Symbol>) -> bool {
@@ -706,4 +715,30 @@ pub(crate) fn simplify_with_assumptions(
 pub(crate) fn parameter_assumptions(expr: &Expr, excluded: &Symbol) -> PyResult<Assumptions> {
     let stripped = strip_symbol_declarations_for(expr, excluded);
     Ok(Environment::new(None, [&stripped])?.inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use symrs::math::real_power;
+
+    #[test]
+    fn stripping_declarations_rewrites_operands_of_retained_conditions() {
+        let t = Expr::symbol("t");
+        let a = Expr::symbol("a");
+        let positive = |value: &Expr| {
+            DomainCondition::predicate(DECLARATION, [value.clone(), Expr::integer(3)])
+        };
+        let guarded_t = t.with_domain_condition(positive(&t));
+        let guarded_a = a.with_domain_condition(positive(&a));
+        let expression = |base: &Expr, parameter: &Expr| {
+            real_power(base.clone(), -parameter)
+                .with_domain_condition(DomainCondition::NonZero(base * parameter))
+        };
+        let source = expression(&guarded_t, &guarded_a);
+
+        let selected = strip_symbol_declarations_for(&source, t.as_symbol().unwrap());
+        assert_eq!(selected, expression(&t, &guarded_a));
+        assert_eq!(strip_symbol_declarations(&source), expression(&t, &a));
+    }
 }

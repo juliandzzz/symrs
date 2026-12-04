@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
+from fractions import Fraction
+
+import pytest
+import symrs as sr
 from symrs import (
     Eq,
     S,
@@ -100,3 +105,132 @@ def test_cad_decides_three_var_radical_squared_inequality_and_accepts_limits() -
     assert qf.evaluate({"c": 4}) and not qf.evaluate({"c": -1})
     tree = cad(["x^2 - 2"], ["x"], max_sylvester_dimension=32)
     assert len(tree.cells_at(1)) == 5
+
+
+@pytest.mark.parametrize("assume_r_positive", [False, True])
+def test_subs_matches_assumed_symbol_in_a_guarded_exponent(assume_r_positive: bool) -> None:
+    g = sr.Symbol("g", positive=True)
+    r = sr.Symbol("r", positive=True) if assume_r_positive else sr.Symbol("r")
+    base = sqrt(1 + r) - 1
+
+    substituted = (base ** (1 + g)).subs({g: 1})
+
+    assert substituted.without_conditions() == (base**2).without_conditions()
+    assert substituted.free_symbols() == [sr.Symbol("r")]
+    assert any("real_power_domain" in guard for guard in substituted.conditions)
+
+
+def test_subs_rejects_conflicting_spellings_of_the_same_symbol() -> None:
+    x = sr.Symbol("x", positive=True)
+    replacements: dict[sr.Expr | str, int] = {x: 1, "x": 2}
+    with pytest.raises(ValueError, match="conflicting substitutions for symbol x"):
+        (x + 1).subs(replacements)
+
+
+def test_series_expands_fractional_power_of_a_vanishing_base() -> None:
+    r = sr.Symbol("r")
+    expression = (sqrt(1 + r) - 1) ** sr.Rational(3, 2)
+    exponent = Fraction(3, 2)
+    expected = (
+        sr.Rational(1, 2) ** exponent
+        * r**exponent
+        * (1 - 3 * r / 8 + 27 * r**2 / 128 - 143 * r**3 / 1024)
+    )
+
+    result = sr.series(expression, r, 0, 5)
+
+    assert result.expand().without_conditions() == expected.expand().without_conditions()
+    at_point = result.subs({r: sr.Rational(1, 100)}).without_conditions()
+    reference = (Decimal("1.01").sqrt() - 1) ** Decimal("1.5")
+    assert float(sr.to_sympy(at_point).evalf(40)) == pytest.approx(
+        float(reference), abs=5e-13, rel=0
+    )
+
+
+def test_definite_integrate_preserves_assumptions_on_symbolic_bound() -> None:
+    a, t = S("a", "t")
+    upper = sr.Symbol("U", positive=True)
+
+    result = sr.integrate(a * t ** (-a), (t, 1, upper))
+
+    assert "positive(U)" in result.conditions
+    assert result.subs({a: 2, upper: 3}).without_conditions() == sr.Rational(4, 3)
+
+
+def test_definite_integrate_preserves_pole_on_reciprocal_bound() -> None:
+    t, u = S("t", "u")
+
+    result = sr.integrate(t, (t, 0, 1 / u))
+
+    assert "nonzero(u)" in result.conditions
+    assert result.without_conditions() == (sr.Rational(1, 2) * u**-2).without_conditions()
+
+
+def test_definite_integrate_preserves_parameter_guard_on_pi_bound() -> None:
+    t, u = S("t", "u")
+    result = sr.definite_integrate(sr.sin(t), t, 0, sr.pi * (u / u))
+
+    assert "nonzero(u)" in result.conditions
+    assert result.without_conditions() == (sr.cos(0) - sr.cos(sr.pi)).simplify()
+
+
+def test_definite_integrate_checks_dummy_assumption_on_the_interval() -> None:
+    t = sr.Symbol("t", positive=True)
+    with pytest.raises(NotImplementedError, match="domain"):
+        sr.integrate(t, (t, -1, 1))
+
+
+def test_improper_integrate_uses_parametric_power_tail_limit() -> None:
+    a, t, upper = sr.symbols("a", "t", "U", positive=True)
+
+    result = sr.integrate(a * t ** (-a - 1), (t, upper, sr.oo))
+
+    expected = upper ** (-a)
+    assert result.without_conditions() == expected.without_conditions()
+    assert result.conditions == expected.conditions
+
+
+def test_improper_integrate_subtracts_signed_infinite_endpoints() -> None:
+    t = sr.Symbol("t")
+    assert sr.integrate(sr.exp(-t), (t, 0, sr.oo)) == 1
+    assert sr.integrate(sr.exp(t), (t, -sr.oo, 0)) == 1
+    assert sr.integrate(1 / (1 + t**2), (t, -sr.oo, sr.oo)) == sr.pi
+
+
+@pytest.mark.parametrize(
+    ("exponent", "lower", "message"),
+    [(0, 1, "diverges"), (-1, 1, "diverges"), (-2, -1, "interior pole")],
+)
+def test_improper_integrate_rejects_proved_divergence(
+    exponent: int, lower: int, message: str
+) -> None:
+    t = sr.Symbol("t")
+    integrand = t**exponent if exponent else 1
+    with pytest.raises(ValueError, match=message):
+        sr.integrate(integrand, (t, lower, sr.oo))
+
+
+def test_solve_rational_stationary_equation_retains_parameter_domain() -> None:
+    w, rho = S("w", "rho")
+    solutions = solve(diff(w + rho / w, w), w)
+
+    assert len(solutions) == 2
+    roots = []
+    for solution in solutions:
+        root = solution[w]
+        assert isinstance(root, sr.Expr)
+        assert any(condition.startswith("nonzero(") for condition in root.conditions)
+        roots.append(float(sr.to_sympy(root.subs({rho: 4}).without_conditions()).evalf(40)))
+    assert sorted(roots) == [-2, 2]
+
+
+def test_solve_rational_equation_filters_a_cancelled_pole() -> None:
+    x = sr.Symbol("x")
+    assert solve((x**2 - 1) / (x - 1), x) == [{x: -1}]
+    assert solve((x - 1) ** 2 / (x - 1), x) == []
+
+
+def test_solve_rational_system_filters_poles_in_multiple_variables() -> None:
+    x, y = S("x", "y")
+    equations = [(x**2 - 1) / (y - 1), x - y]
+    assert solve(equations, [x, y]) == [{x: -1, y: -1}]

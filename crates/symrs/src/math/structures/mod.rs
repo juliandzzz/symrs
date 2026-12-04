@@ -1,12 +1,13 @@
 mod algebras;
 
-pub use algebras::{clifford, lie};
+pub use algebras::{clifford, fusion, lie, quantum_group, superalgebra};
 
 pub mod classical_mechanics;
 pub mod combinatorics;
 pub mod geometry;
 pub mod group_theory;
 pub mod noncommutative;
+pub mod order;
 pub mod permutation_group;
 pub mod quantum_operators;
 pub mod statistics;

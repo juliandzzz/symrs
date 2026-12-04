@@ -7,29 +7,60 @@ from typing import TYPE_CHECKING, Literal, SupportsIndex, overload
 
 from ._symrs import (
     AsymptoticSeries,
+    BarycentricInterpolator,
+    BSpline,
+    ChebyshevSeries,
+    Contour,
     CreativeTelescopingCertificate,
+    FourierSeries,
+    GevreyTransseries,
     GosperCertificate,
+    IntegralExpansion,
+    Mobius,
+    PadeApproximant,
+    RemezApproximation,
     RuleIntegrateResult,
     StepOverview,
+    WkbExpansion,
     batch_integrate,
     batch_integrate_rubi_ir,
+    borel_pade,
+    borel_ray_poles,
+    borel_transform,
+    bspline_basis,
+    chebyshev_interpolant,
     creative_telescoping_geometric,
     dirac_delta,
+    distributional_derivative,
+    dominant_balances,
     fourier_transform,
     gosper_sum,
     heaviside,
+    hilbert_transform,
     integrate_rubi_ir,
     integrate_rules,
     inverse_fourier_transform,
     inverse_laplace_transform,
     inverse_mellin_transform,
+    joukowski,
+    laplace_interior,
     laplace_transform,
     mellin_transform,
     multivariate_taylor,
+    pade_approximant,
+    piecewise_jump_derivative,
+    principal_value_reciprocal,
+    remez_minimax,
     residue,
     residue_at_infinity,
     rubi_ir_rule_count,
+    schwarz_christoffel_integrand,
+    slow_manifold_expansion,
+    sokhotski_plemelj,
+    stationary_phase,
+    stirling_coefficients,
     summation,
+    wkb_expansion,
 )
 from ._symrs import (
     definite_integrate as _definite_integrate,
@@ -41,38 +72,69 @@ if TYPE_CHECKING:
     from ._symrs import RationalLike, SymbolLike, VerificationMode
 
     LimitTarget = _NativeLimitTarget | _Infinity
-    IntegrationBound = RationalLike | Expr
+    IntegrationBound = RationalLike | Expr | _Infinity
 
 __all__ = [
     "AsymptoticSeries",
+    "BSpline",
+    "BarycentricInterpolator",
+    "ChebyshevSeries",
+    "Contour",
     "CreativeTelescopingCertificate",
+    "FourierSeries",
+    "GevreyTransseries",
     "GosperCertificate",
+    "IntegralExpansion",
+    "Mobius",
+    "PadeApproximant",
+    "RemezApproximation",
     "RuleIntegrateResult",
     "StepOverview",
+    "WkbExpansion",
     "batch_integrate",
     "batch_integrate_rubi_ir",
+    "borel_pade",
+    "borel_ray_poles",
+    "borel_transform",
+    "bspline_basis",
+    "chebyshev_interpolant",
     "creative_telescoping_geometric",
     "definite_integrate",
     "diff",
     "dirac_delta",
+    "distributional_derivative",
+    "dominant_balances",
     "fourier_transform",
     "gosper_sum",
     "heaviside",
+    "hilbert_transform",
     "integrate",
     "integrate_rubi_ir",
     "integrate_rules",
     "inverse_fourier_transform",
     "inverse_laplace_transform",
     "inverse_mellin_transform",
+    "joukowski",
+    "laplace_interior",
     "laplace_transform",
     "limit",
     "mellin_transform",
     "multivariate_taylor",
+    "pade_approximant",
+    "piecewise_jump_derivative",
+    "principal_value_reciprocal",
+    "remez_minimax",
     "residue",
     "residue_at_infinity",
     "rubi_ir_rule_count",
+    "schwarz_christoffel_integrand",
     "series",
+    "slow_manifold_expansion",
+    "sokhotski_plemelj",
+    "stationary_phase",
+    "stirling_coefficients",
     "summation",
+    "wkb_expansion",
 ]
 
 
@@ -185,7 +247,7 @@ def integrate(
     verify: VerificationMode | None = None,
     trace: bool = False,
 ) -> Expr | RuleIntegrateResult:
-    """Find an antiderivative or compute an exact integral over a finite interval.
+    """Find an antiderivative or compute an exact definite integral.
 
     Parameters
     ----------
@@ -248,7 +310,7 @@ def integrate(
 def definite_integrate(
     expr: ExprLike, var: SymbolLike, lower: IntegrationBound, upper: IntegrationBound
 ) -> Expr:
-    """Integrate exactly over a supported finite interval with strictly increasing bounds.
+    """Integrate exactly over supported real bounds.
 
     Parameters
     ----------
@@ -257,9 +319,12 @@ def definite_integrate(
     var : SymbolLike
         Integration variable, given as a symbol or its name.
     lower, upper : IntegrationBound
-        Exact endpoints without domain conditions. Rational bounds use the
-        general checked integrator. Rational multiples of pi are supported
-        for trigonometric-polynomial integrands with a verifiable primitive.
+        Exact real endpoints independent of the integration variable, or
+        signed infinities ``-oo`` and ``oo``. Symbolic finite bounds may
+        carry domain conditions, which are retained in the result. Unordered
+        symbolic endpoints use the oriented integral after domain checking;
+        provably non-increasing bounds are rejected. Rational multiples of pi
+        are supported for trigonometric-polynomial integrands.
 
     Returns
     -------
@@ -272,8 +337,8 @@ def definite_integrate(
         If the interval is invalid, the integrand has other variables, or
         the integral diverges.
     NotImplementedError
-        If the bounds are infinite or the integrand or its domain cannot
-        be handled by the integrator.
+        If the interval domain, antiderivative, or an endpoint limit cannot
+        be established.
 
     Examples
     --------
@@ -282,9 +347,9 @@ def definite_integrate(
     >>> definite_integrate(cos(x), x, 0, pi / 2) == 1
     True
     """
-    if isinstance(lower, _Infinity) or isinstance(upper, _Infinity):
-        raise NotImplementedError("definite integration does not support infinite bounds")
-    return _definite_integrate(E(expr), var, lower, upper)
+    lower_bound = ("-oo" if lower.negative else "oo") if isinstance(lower, _Infinity) else lower
+    upper_bound = ("-oo" if upper.negative else "oo") if isinstance(upper, _Infinity) else upper
+    return _definite_integrate(E(expr), var, lower_bound, upper_bound)
 
 
 def limit(expr: ExprLike, var: SymbolLike, target: LimitTarget) -> Expr | float:
@@ -320,7 +385,10 @@ def limit(expr: ExprLike, var: SymbolLike, target: LimitTarget) -> Expr | float:
 
 
 def series(expr: ExprLike, var: SymbolLike, point: RationalLike = 0, order: int = 6) -> Expr:
-    """Expand an expression as a Taylor polynomial about an exact point.
+    """Expand an expression about an exact point.
+
+    At zero, supported fractional powers of a vanishing base return a Puiseux
+    expansion on its valid real branch instead of a Taylor polynomial.
 
     Parameters
     ----------
@@ -336,7 +404,7 @@ def series(expr: ExprLike, var: SymbolLike, point: RationalLike = 0, order: int 
     Returns
     -------
     Expr
-        The truncated polynomial in ``var - point``, without a remainder term.
+        The truncated expansion in ``var - point``, without a remainder term.
 
     Examples
     --------

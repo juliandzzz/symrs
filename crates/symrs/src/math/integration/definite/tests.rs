@@ -305,3 +305,275 @@ fn removable_endpoint_pole_in_rational_definite_integral_cancels() {
     ));
     assert_eq!(result.value(), &Expr::integer(2));
 }
+
+#[test]
+fn symbolic_power_uses_the_positive_endpoint_fact_and_keeps_the_exceptional_exponent_guard() {
+    use crate::math::{Assumptions, REAL_POSITIVE_DOMAIN_PREDICATE, real_power};
+    use DefiniteIntegralBound::Finite;
+
+    let t = Expr::symbol("t");
+    let a = Expr::symbol("a");
+    let upper = Expr::symbol("U");
+    let positive = DomainCondition::predicate(REAL_POSITIVE_DOMAIN_PREDICATE, [upper.clone()]);
+    let guarded_upper = upper.with_domain_condition(positive.clone());
+    let one = Expr::integer(1);
+    let source = &a * real_power(t.clone(), -&a);
+    let result = definite_integral_with_bounds(
+        &source,
+        t.as_symbol().unwrap(),
+        Finite(&one),
+        Finite(&guarded_upper),
+        &Assumptions::new(),
+    )
+    .unwrap();
+    let shifted = one - &a;
+    let coefficient = a * Expr::pow(shifted.clone(), -1).unwrap();
+    let expected = &coefficient * real_power(upper, shifted.clone()) - &coefficient;
+    assert_eq!(result.without_conditions(), expected.without_conditions());
+    assert!(result.domain_conditions().contains(&positive));
+    assert!(
+        result
+            .domain_conditions()
+            .contains(&DomainCondition::NonZero(shifted))
+    );
+}
+
+#[test]
+fn symbolic_reciprocal_bound_retains_its_domain_even_without_an_ordering_fact() {
+    use crate::math::Assumptions;
+    use DefiniteIntegralBound::Finite;
+
+    let t = Expr::symbol("t");
+    let u = Expr::symbol("u");
+    let upper = Expr::pow(u.clone(), -1).unwrap();
+    let result = definite_integral_with_bounds(
+        &t,
+        t.as_symbol().unwrap(),
+        Finite(&Expr::integer(0)),
+        Finite(&upper),
+        &Assumptions::new(),
+    )
+    .unwrap();
+    let expected = Expr::rational(1, 2).unwrap() * Expr::pow(u.clone(), -2).unwrap();
+    assert_eq!(result.without_conditions(), expected.without_conditions());
+    assert!(
+        result
+            .domain_conditions()
+            .contains(&DomainCondition::NonZero(u))
+    );
+}
+
+#[test]
+fn guarded_power_tail_certifies_parameter_decay_without_ignoring_nested_domain_guards() {
+    use crate::math::{
+        Assumptions, Predicate, REAL_POSITIVE_DOMAIN_PREDICATE, REAL_POWER_DOMAIN_PREDICATE,
+        real_power,
+    };
+    use DefiniteIntegralBound::{Finite, PositiveInfinity};
+
+    let t = Expr::symbol("t");
+    let a = Expr::symbol("a");
+    let upper = Expr::symbol("U");
+    let parameter_marker =
+        |symbol: &Expr| DomainCondition::predicate("test.parameter_declaration", [symbol.clone()]);
+    let guarded_t = t.with_domain_condition(DomainCondition::predicate(
+        REAL_POSITIVE_DOMAIN_PREDICATE,
+        [t.clone()],
+    ));
+    let guarded_a = a.with_domain_condition(parameter_marker(&a));
+    let guarded_upper = upper.with_domain_condition(parameter_marker(&upper));
+    let exponent = -&guarded_a - Expr::integer(1);
+    let source = &guarded_a * real_power(guarded_t.clone(), exponent.clone());
+    let var = t.as_symbol().unwrap();
+    let mut facts = Assumptions::new();
+    facts
+        .assume(Predicate::positive(upper.clone()), true)
+        .unwrap();
+    assert!(matches!(
+        definite_integral_with_bounds(
+            &source,
+            var,
+            Finite(&guarded_upper),
+            PositiveInfinity,
+            &facts
+        ),
+        Err(DefiniteIntegralError::Unsupported(
+            DefiniteIntegralUnsupported::EndpointLimit {
+                endpoint: DefiniteIntegralEndpoint::Upper,
+            }
+        ))
+    ));
+    facts.assume(Predicate::positive(a.clone()), true).unwrap();
+    let value = definite_integral_with_bounds(
+        &source,
+        var,
+        Finite(&guarded_upper),
+        PositiveInfinity,
+        &facts,
+    )
+    .unwrap();
+    assert_eq!(
+        value.without_conditions(),
+        real_power(upper.clone(), -&a).without_conditions()
+    );
+    let guards = value.domain_conditions();
+    assert!(guards.contains(&parameter_marker(&a)));
+    assert!(guards.contains(&parameter_marker(&upper)));
+    assert!(guards.iter().any(|guard| matches!(
+        guard,
+        DomainCondition::Predicate { name, args }
+            if name.as_ref() == REAL_POWER_DOMAIN_PREDICATE
+                && args.iter().map(Expr::without_conditions).eq([upper.clone(), -&a])
+    )));
+
+    let opaque_dummy_guard = parameter_marker(&t);
+    let opaque_source = guarded_a
+        * real_power(
+            guarded_t.with_domain_condition(opaque_dummy_guard.clone()),
+            exponent,
+        );
+    assert!(
+        opaque_source
+            .domain_conditions()
+            .contains(&opaque_dummy_guard)
+    );
+    assert!(matches!(
+        definite_integral_with_bounds(
+            &opaque_source,
+            var,
+            Finite(&guarded_upper),
+            PositiveInfinity,
+            &facts
+        ),
+        Err(DefiniteIntegralError::Unsupported(
+            DefiniteIntegralUnsupported::UncertifiedDomain
+        ))
+    ));
+}
+
+#[test]
+fn signed_limits_handle_decay_at_each_endpoint_and_on_the_whole_line() {
+    use crate::ExactConstant;
+    use crate::math::Assumptions;
+    use DefiniteIntegralBound::{Finite, NegativeInfinity, PositiveInfinity};
+
+    let t = Expr::symbol("t");
+    let var = t.as_symbol().unwrap();
+    let zero = Expr::integer(0);
+    let unit = Expr::integer(1);
+    let facts = Assumptions::new();
+    let negative_exp = Expr::apply("exp", [-&t]);
+    let positive_exp = Expr::apply("exp", [t.clone()]);
+    let cauchy = Expr::pow(&unit + Expr::pow(t.clone(), 2).unwrap(), -1).unwrap();
+    assert_eq!(
+        definite_integral_with_bounds(&negative_exp, var, Finite(&zero), PositiveInfinity, &facts)
+            .unwrap(),
+        unit
+    );
+    assert_eq!(
+        definite_integral_with_bounds(&positive_exp, var, NegativeInfinity, Finite(&zero), &facts)
+            .unwrap(),
+        unit
+    );
+    assert_eq!(
+        definite_integral_with_bounds(&cauchy, var, NegativeInfinity, PositiveInfinity, &facts)
+            .unwrap(),
+        Expr::exact_constant(ExactConstant::Pi)
+    );
+}
+
+#[test]
+fn proved_tail_divergence_and_poles_are_distinct_from_unknown_domain() {
+    use crate::math::Assumptions;
+    use DefiniteIntegralBound::{Finite, NegativeInfinity, PositiveInfinity};
+
+    let t = Expr::symbol("t");
+    let var = t.as_symbol().unwrap();
+    let upper = Expr::symbol("U");
+    let facts = Assumptions::new();
+    let one = Expr::integer(1);
+    let reciprocal = Expr::pow(t.clone(), -1).unwrap();
+    let positive_exp = Expr::apply("exp", [t.clone()]);
+    assert!(matches!(
+        definite_integral_with_bounds(
+            &positive_exp,
+            var,
+            NegativeInfinity,
+            PositiveInfinity,
+            &facts
+        ),
+        Err(DefiniteIntegralError::Divergent(
+            DefiniteIntegralDivergence::InfiniteEndpoint {
+                endpoint: DefiniteIntegralEndpoint::Upper
+            }
+        ))
+    ));
+    assert!(matches!(
+        definite_integral_with_bounds(&reciprocal, var, NegativeInfinity, PositiveInfinity, &facts),
+        Err(DefiniteIntegralError::Divergent(
+            DefiniteIntegralDivergence::InteriorPole
+        ))
+    ));
+    assert!(matches!(
+        definite_integral_with_bounds(&reciprocal, var, Finite(&one), Finite(&upper), &facts),
+        Err(DefiniteIntegralError::Unsupported(
+            DefiniteIntegralUnsupported::UncertifiedDomain
+        ))
+    ));
+    assert!(matches!(
+        definite_integral_with_bounds(&reciprocal, var, Finite(&one), PositiveInfinity, &facts),
+        Err(DefiniteIntegralError::Divergent(
+            DefiniteIntegralDivergence::InfiniteEndpoint {
+                endpoint: DefiniteIntegralEndpoint::Upper
+            }
+        ))
+    ));
+}
+
+#[test]
+fn variable_dependent_guard_on_a_bound_is_rejected_after_value_cancellation() {
+    use crate::math::Assumptions;
+    use DefiniteIntegralBound::Finite;
+
+    let t = Expr::symbol("t");
+    let hidden_dependency =
+        Expr::integer(1).with_domain_condition(DomainCondition::NonZero(t.clone()));
+    assert!(matches!(
+        definite_integral_with_bounds(
+            &t,
+            t.as_symbol().unwrap(),
+            Finite(&Expr::integer(0)),
+            Finite(&hidden_dependency),
+            &Assumptions::new()
+        ),
+        Err(DefiniteIntegralError::Unsupported(
+            DefiniteIntegralUnsupported::VariableInBound
+        ))
+    ));
+}
+
+#[test]
+fn variable_domain_restriction_is_not_used_as_a_global_parameter_assumption() {
+    use crate::math::{Assumptions, REAL_POSITIVE_DOMAIN_PREDICATE};
+    use DefiniteIntegralBound::Finite;
+
+    let t = Expr::symbol("t");
+    let source = t.with_domain_condition(DomainCondition::predicate(
+        REAL_POSITIVE_DOMAIN_PREDICATE,
+        [t.clone()],
+    ));
+    let facts = Assumptions::new();
+    let var = t.as_symbol().unwrap();
+    let one = Expr::integer(1);
+    let three = Expr::integer(3);
+    assert!(matches!(
+        definite_integral_with_bounds(&source, var, Finite(&(-&one)), Finite(&one), &facts),
+        Err(DefiniteIntegralError::Unsupported(
+            DefiniteIntegralUnsupported::UncertifiedDomain
+        ))
+    ));
+    assert_eq!(
+        definite_integral_with_bounds(&source, var, Finite(&one), Finite(&three), &facts).unwrap(),
+        Expr::integer(4)
+    );
+}

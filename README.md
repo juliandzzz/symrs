@@ -1,23 +1,23 @@
 # SymRS (`symrs`) — Fast, MIT-Licensed Rust Computer Algebra System
 
-`SymRS` (`symrs`) is a cleanroom, MIT-licensed computer algebra system built as a **30-crate Rust workspace** with first-class Python bindings and Jupyter Notebook rich display. It pairs a high-performance exact symbolic kernel (**F4 Gröbner bases**, **Lazard CAD**, **7,426 offline-compiled MIT RUBI integration rules**, **L1/L2 streaming SIMD & AOT C99/Rust codegen**, and **4-layer binomial-tree / native MPI + Rayon HPC**) with **horizontal reasoning backbones** (`symrs-logic`, `symrs-verify`, `symrs-sparse-ad`, `symrs-distributed`) and **vertical domains across Physics (9), Computer Science (5), Engineering (4), and Bioscience (2)**.
+`SymRS` (`symrs`) is a cleanroom, MIT-licensed computer algebra system built as a **32-crate Rust workspace** with first-class Python bindings and Jupyter Notebook rich display. It pairs a high-performance exact symbolic kernel (**F4 Gröbner bases**, **Lazard CAD**, **7,426 offline-compiled MIT RUBI integration rules**, **L1/L2 streaming SIMD & AOT C99/Rust codegen**, and **4-layer binomial-tree / native MPI + Rayon HPC**) with **horizontal reasoning backbones** (`symrs-logic`, `symrs-verify`, `symrs-sparse-ad`, `symrs-distributed`) and **vertical domains across Physics (9), Computer Science (3), Engineering (4), and Bioscience (2)**.
 
 ## Why SymRS?
 
 - **10×–570× faster than SymPy on core symbolic & batch workloads**: built on packed integer polynomials (`CompactPoly`), 64-bit finite-field CRT/Wang reconstruction (`Zp64`), zero-copy binary RUBI decision trees, cache-blocked SIMD evaluation, GIL-free Rayon parallelism, and tree/native-MPI collectives.
 - **Soundness first, verified against industrial oracles**: expressions track partial-function `DomainCondition`s automatically; fast algebraic and modular modes certify every candidate over $\mathbb{Q}$ or $\mathbb{Z}$ and are audited against **Z3** (`QF_NRA`/`QE`, 0 mismatches), **FLINT** (GCD/factorization/LLL, 0 mismatches), tiny-prime adversarial pools, and independent domain validators.
-- **First-class Jupyter Notebook & human ergonomics**: `symrs.init_printing()` container LaTeX rendering, **480 native LaTeX/HTML/SVG rich display hooks** across all 30 crates (Gentzen proof trees, step-by-step RUBI traces, inline SVG automata, quantum circuits, ZX diagrams, CRNT graphs, causal ADMGs, Feynman diagrams), vectorized `lambdify()` + `symrs.plotting`, and PEP 562 lazy submodule loading.
+- **First-class Jupyter Notebook & human ergonomics**: `symrs.init_printing()` container LaTeX rendering, **native LaTeX/HTML/SVG rich display** (Gentzen proof trees, step-by-step RUBI traces, inline SVG automata, quantum circuits, ZX diagrams, CRNT graphs, causal ADMGs, Feynman diagrams), vectorized `lambdify()` + `symrs.plotting`, and PEP 562 lazy submodule loading.
 - **Drop-in interop & permissive MIT license**: bidirectional SymPy conversion (`from_sympy`/`to_sympy`), Mathematica parser/formatter, LaTeX, Presentation MathML, and external solver bridges (`symrs.interop`) — with zero proprietary or GPL dependencies.
 
 ## 2D System Architecture
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────────┐
-│ Delivery & UX       │ Python `symrs` (PyO3 abi3, lazy PEP 562, 480 MIME hooks)   │
+│ Delivery & UX       │ Python `symrs` (PyO3 abi3, lazy PEP 562, rich display)     │
 │                     │ Jupyter `init_printing` · `pprint` · `lambdify` · `plot`   │
 ├─────────────────────┼────────────────────────────────────────────────────────────┤
 │ Vertical Domains    │ Physics (9): HEP · Quantum · String · CondMat · Gravity ·  │
-│ (20 Crates)         │   QFT · StatMech · Continuum · AMO/Optics (+ GR/DiffGeom)  │
+│ (18 Crates)         │   QFT · StatMech · Continuum · AMO/Optics (+ GR/DiffGeom)  │
 │                     │ CS (3 vertical): TCS · Cryptography · ML Theory            │
 │                     │ Engineering (4): Mechanics/DAE · Control · DSP · Circuits  │
 │                     │ Bioscience (2): CRNT · Mathematical Biology                │
@@ -29,8 +29,8 @@
 │                     │ Sparse AD & NLP (`symrs-sparse-ad`): Colored J/H · KKT     │
 ├─────────────────────┼────────────────────────────────────────────────────────────┤
 │ Kernel & Pure Math  │ Expr DAG · DomainCondition · CompactPoly · Zp64 · F4+FGLM  │
-│ (8 Crates)          │ Lazard CAD · 7,426 Binary RUBI · Holonomic · ODE/PDE       │
-│                     │ Tensor · DiffGeom · Stats · SDE · Streaming SIMD & C99/RS  │
+│ (10 Crates)         │ Lazard CAD · 7,426 Binary RUBI · Holonomic · ODE/PDE       │
+│                     │ Tensor · DiffGeom · Stats · SDE · Number Theory · Topology  │
 └──────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -122,16 +122,18 @@ assert_eq!(f.subs([(&x, int(3))])?, int(8));
 | **Linear Algebra** | Exact `Matrix` (`inv`, `rref`, `lu`, `qr`, `cholesky`, `smith`, `jordan`, `exp`, `eigenvals`) & `SparseMatrixZp64` | `symrs.algebra` | `symrs`, `symrs-algebra` | [linear_algebra.md](docs/math/linear_algebra.md) |
 | **Gröbner Bases** | Certified modular-trace **F4 + exact FGLM** (`Lex`/`Grevlex`), quotient/saturation/radical/Hilbert/GTZ primary/Schreyer Betti, noncommutative GB | `symrs.commutative` | `symrs-algebra` | [groebner.md](docs/math/groebner.md) |
 | **Real Algebraic Geometry** | Theorem-5.1 **Lazard CAD** + exact Taylor valuation lifting, Brown ordering, real QE, Sturm–Habicht, SOS certificates, Wu's prover | `symrs.real_geometry` | `symrs` | [real_geometry.md](docs/math/real_geometry.md) |
+| **Algebraic Number Theory** | Maximal orders, ideal factorization, class groups, $p$-adics, Galois groups, rational elliptic curves and modular forms | `symrs.ant` | `symrs-ant` | [ant.md](docs/math/ant.md) |
 | **Tensor Algebra** | Coordinate-free abstract indices, slot permutation symmetries, Butler–Portugal canonicalization, Bianchi & Schouten identities | `symrs.tensor` | `symrs-tensor` | [tensor_algebra.md](docs/math/tensor_algebra.md) |
-| **Differential Geometry** | Charts, coordinate metrics, Levi-Civita connections, Riemann/Ricci curvature, Cartan exterior forms, orthonormal tetrads | `symrs.diffgeom` | `symrs-diffgeom` | [differential_geometry.md](docs/math/differential_geometry.md) |
+| **Differential Geometry** | Charts, coordinate metrics, Levi-Civita connections, Riemann/Ricci curvature, Cartan exterior forms, symplectic and gauge geometry | `symrs.diffgeom` | `symrs-diffgeom` | [differential_geometry.md](docs/math/differential_geometry.md) |
 | **Lie Algebras** | $A_n\text{–}E_8$ root systems, Freudenthal weights, Casimirs, tensor products & branching rules | `symrs.lie` | `symrs` | [lie_algebras.md](docs/math/lie_algebras.md) |
 | **Clifford Algebras** | Arbitrary-signature Clifford geometric algebra, 3D Projective GA (`Pga3d`), Conformal GA (`Cga3d`), rotors | `symrs.clifford` | `symrs` | [clifford_algebras.md](docs/math/clifford_algebras.md) |
+| **Algebraic Topology** | Integral and field (co)homology, cup products, persistence, discrete Morse, fundamental groups, `Tor`/`Ext` and spectral sequences | `symrs.topology` | `symrs-topology` | [topology.md](docs/math/topology.md) |
 | **Calculus** | Diff, Taylor/Laurent/Big-O, Gruntz limits, residues, Fourier/Mellin/Laplace transforms, **7,426 binary-packed MIT RUBI rules** | `symrs.calculus` | `symrs`, `symrs-integrate` | [calculus.md](docs/math/calculus.md) |
 | **Special Functions** | Gamma/beta/zeta/polylog/erf/Fresnel/Lambert-$W$/Bessel/elliptic/hypergeometric, orthogonal polys | `symrs.special` | `symrs` | [special_functions.md](docs/math/special_functions.md) |
 | **Ordinary Differential Equations** | `dsolve`, 1st/2nd/nth-order/Frobenius/linear ODE systems, plus `solve`/`solveset`/`rsolve_*` | `symrs.ode`, `symrs.solvers` | `symrs` | [ode.md](docs/math/ode.md) |
 | **Holonomic Functions** | $D$-finite closures, P-recursive sequences, diagonals, certified asymptotics, $q$-Gosper/$q$-Zeilberger | `symrs.holonomic` | `symrs` | [holonomic.md](docs/math/holonomic.md) |
-| **Partial Differential Equations** | `pdsolve`, characteristics, separation, 2nd-order Lie point symmetries, conservation laws, Fornberg FD stencils, $P_1/P_2/Q_1$ FEM | `symrs.pde` | `symrs` | [pde.md](docs/math/pde.md) |
-| **Probability** | 12 exact distributions, conjugate Bayes updates, exact entropy, KL divergence & Fisher information | `symrs.stats` | `symrs-stats` | [probability.md](docs/math/probability.md) |
+| **Partial Differential Equations** | `pdsolve`, characteristics, separation, 2nd-order Lie point symmetries, conservation laws, Fornberg FD stencils, $P_1/P_2/Q_1$ FEM, FEEC and time-stepping stability | `symrs.pde` | `symrs` | [pde.md](docs/math/pde.md) |
+| **Probability** | Exact distributions, Bayes updates, Markov chains, likelihood inference and large deviations | `symrs.stats` | `symrs-stats` | [probability.md](docs/math/probability.md) |
 | **Stochastic Calculus** | Itô/Stratonovich SDEs, Fokker–Planck & Feynman–Kac PDEs, Black–Scholes, closed moment ODEs | `symrs.sde` | `symrs-sde` | [stochastic_calculus.md](docs/math/stochastic_calculus.md) |
 
 ### 2. Computing & HPC (`docs/compute/`)

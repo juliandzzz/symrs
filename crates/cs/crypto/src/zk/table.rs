@@ -94,6 +94,10 @@ impl TableQuery {
     pub const fn new(column: TableColumn, rotation: i32) -> Self {
         Self { column, rotation }
     }
+
+    pub(super) const fn location(self) -> (TableColumn, i32) {
+        (self.column, self.rotation)
+    }
 }
 
 /// A sparse polynomial: a sum of coefficients times products of queried powers.
@@ -107,6 +111,12 @@ impl TablePolynomial {
     /// product is one. Coefficients are interpreted modulo the circuit field.
     pub fn new(terms: Vec<(u64, Vec<(TableQuery, u64)>)>) -> Self {
         Self { terms }
+    }
+
+    pub(super) fn terms(&self) -> impl Iterator<Item = (u64, &[(TableQuery, u64)])> {
+        self.terms
+            .iter()
+            .map(|(coefficient, powers)| (*coefficient, powers.as_slice()))
     }
 }
 
@@ -277,6 +287,20 @@ impl AirCircuit {
     /// Rejects an incorrectly sized public or private assignment.
     pub fn is_satisfied(&self, public: &[u64], private: &[u64]) -> Result<bool, TableAuditError> {
         self.model.is_satisfied(public, private)
+    }
+
+    pub(super) fn composition_layout(
+        &self,
+        public: &[u64],
+        private: &[u64],
+    ) -> Result<(PrimeField, usize), TableAuditError> {
+        self.model.validate_assignments(public, private)
+    }
+
+    pub(super) fn composition_constraints(
+        &self,
+    ) -> impl Iterator<Item = (Vec<usize>, &TablePolynomial)> {
+        self.model.active_constraints()
     }
 
     /// Classifies the private trace fiber for the supplied public scalars.

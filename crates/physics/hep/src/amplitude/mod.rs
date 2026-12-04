@@ -16,6 +16,7 @@ mod chain;
 mod color;
 mod diagram;
 mod gluon;
+pub mod positive_geometry;
 mod reduce;
 mod vertex;
 

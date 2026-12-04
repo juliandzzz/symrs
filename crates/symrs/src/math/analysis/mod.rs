@@ -1,4 +1,7 @@
 pub mod calculus;
+pub mod complex;
+pub mod distributions;
+pub mod fourier_series;
 pub mod integral_transforms;
 pub mod laurent;
 pub mod limits;

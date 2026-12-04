@@ -7,12 +7,15 @@ use crate::coerce::register_submodule;
 use crate::support::symrs_error;
 
 mod automata;
+mod cfg;
+mod fol;
 mod lambda_calc;
 mod qe;
 
 pub(crate) use qe::PyPresburgerFormula;
 mod rewriting;
 mod sequent;
+mod temporal;
 
 pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyLogicLimits>()?;
@@ -20,6 +23,9 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     register_submodule(module, "symrs.logic.lambda_calc", lambda_calc::register)?;
     register_submodule(module, "symrs.logic.qe", qe::register)?;
     register_submodule(module, "symrs.logic.rewriting", rewriting::register)?;
+    register_submodule(module, "symrs.logic.cfg", cfg::register)?;
+    register_submodule(module, "symrs.logic.fol", fol::register)?;
+    register_submodule(module, "symrs.logic.temporal", temporal::register)?;
     register_submodule(module, "symrs.logic.sequent", sequent::register)
 }
 

@@ -168,6 +168,15 @@ impl<F: ReedSolomonField> ReedSolomonCode<F> {
         &self.points
     }
 
+    pub(super) fn validated_samples<'a>(
+        &'a self,
+        received: &'a [F::Symbol],
+    ) -> Result<impl ExactSizeIterator<Item = (&'a F::Symbol, &'a F::Symbol)>, ReedSolomonError>
+    {
+        validate_symbols(&sealed::operations(&self.field), received, self.length())?;
+        Ok(self.points.iter().zip(received))
+    }
+
     /// Encodes exactly `k` polynomial coefficients, in ascending degree order.
     ///
     /// # Errors

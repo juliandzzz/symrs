@@ -38,12 +38,15 @@ $$
 
 ### Compute an exact definite integral
 
-Pass the variable and both bounds together for a checked definite integral. The definite integrator supports a narrower class than the indefinite one: it can integrate the polynomial below, but for the exponential in the quick start use the antiderivative at the endpoints on a finite interval, where it is smooth.
+Pass the variable and both bounds together for a checked definite integral. Supported symbolic bounds retain their domain conditions. For supported improper integrals, pass `sr.oo` or `-sr.oo`; the engine checks convergence at each infinite endpoint separately.
 
 ```pycon
 >>> import symrs as sr
 >>> x = sr.Symbol("x")
 >>> sr.integrate(x**2, (x, 0, 2))
+Expr(8/3)
+>>> sr.integrate(sr.exp(-x), (x, 0, sr.oo))
+Expr(1)
 ```
 
 $$
@@ -68,6 +71,8 @@ T_5(x)&=x-\frac{x^3}{6}+\frac{x^5}{120},\\
 T_7(x)&=x-\frac{x^3}{6}+\frac{x^5}{120}-\frac{x^7}{5040}.
 \end{aligned}
 $$
+
+At zero, `series` also handles supported fractional powers of a vanishing base. For example, `sr.series((sr.sqrt(1 + x) - 1)**sr.Rational(3, 2), x, 0, 5)` retains the terms of degrees $3/2$, $5/2$, $7/2$, and $9/2$ on the valid real side.
 
 ### Read local behavior from a singular expression
 
@@ -136,6 +141,8 @@ $$
 ??? info "Definite versus indefinite integration"
 
     - `definite_integral` takes strictly increasing finite rational bounds and uses a checked rational or native symbolic reduction. A finite result includes the value and a certificate with the antiderivative, bounds, and validity conditions. The engine checks domain conditions on the interval and detects supported pole divergences; it does not compute Cauchy principal values or act as a general improper integrator. Unknown domains and exhausted budgets are distinct from divergence.
+
+    - `definite_integral_with_bounds` evaluates supported symbolic and improper integrals under parameter assumptions. It retains parameter guards, checks each infinite endpoint separately, and does not compute principal values.
     - `symrs-integrate::integrate` uses the **339-rule indexed core** before falling back to the **7,426-rule MIT RUBI** (*Rule-based Integration*, Albert Rich's symbolic antiderivative rule collection) engine on a no-rule or cycle stop. The two stages share the work budget; a core work-limit stop is not a reason to run the fallback. `integrate_rubi_ir` skips the core. The offline compiler lowered 7,431 rules from 198 active sources, quarantined five upstream defects, and packed the rest in [`rubi_tables.bin`](../../crates/integrate/src/rubi_ir/generated/rubi_tables.bin). The Rust runtime decodes typed data into a decision tree; it does not parse Wolfram Language rule text. The rule count is not a completeness guarantee.
     - Rule integration uses unchecked real algebra. A primitive is local to intervals where the integrand and formula are defined; it does not discharge branch or domain conditions or supply a global integration constant. A partial result keeps unresolved `Integrate` placeholders. Depth, tree-node visits, accepted rules, and match work are bounded; exhaustion is reported separately from no-rule and cycle stops. Ordered batch calls switch to Rayon at the default threshold of 32 items.
     - `IntegrationTrace` records accepted rewrites in execution order, with rule IDs, specificity ranks, recursion depths, bindings, inputs, and outputs. `Symbolic` checks that $F'-f=0$ exactly under the integrator's conventions; `Numeric` compares finite differences at deterministic real samples; `Both` requests both, and `Off` collects neither. Checks are post-hoc and never drive rule selection. A numerical pass is not a symbolic proof, and a failure to prove the symbolic identity is not a counterexample.
@@ -164,7 +171,7 @@ $$
     | Function | Purpose |
     | --- | --- |
     | `diff(expr, var, order=1)` | Differentiate; the order must be a positive integer. |
-    | `series(expr, var, point=0, order=6)` | Return the Taylor polynomial through the requested degree at an exact rational center. It does not certify the remainder. |
+    | `series(expr, var, point=0, order=6)` | Return the Taylor polynomial at an exact rational center, or a supported fractional-power expansion at zero. Retains degrees through `order`; does not certify the remainder. |
     | `multivariate_taylor(expr, point, order)` | Expand at a sequence of `(var, center)` pairs; returns `(polynomial, remainder_order)`. |
     | `limit(expr, var, target)` | Take a two-sided real limit at a finite target or a limit at `oo` or `-oo`. Returns an exact expression or a signed floating infinity; raises `ValueError` for a non-value outcome. |
     | `residue(expr, var, point)`, `residue_at_infinity(expr, var)` | Compute exact residues on the supported complex domains. |
@@ -172,7 +179,7 @@ $$
     | `mellin_transform(expr, x, s)`, `inverse_mellin_transform(expr, s, x, *, strip=None)` | Mellin transform returns `(image, (lower, upper))` or `None`. Each bound can be `None`. |
     | `laplace_transform(expr, time, frequency)`, `inverse_laplace_transform(expr, frequency, time)` | Use the extended Laplace backend. |
     | `integrate(expr, var, lower=None, upper=None, *, verify=None, trace=False)` | Indefinite by default; try native integration, then the rule path with RUBI fallback. Supplying `verify` or `trace=True` instead selects the rule path and returns `RuleIntegrateResult`. For an exact definite integral pass `(var, lower, upper)` as the second argument or pass both bounds separately. |
-    | `definite_integrate(expr, var, lower, upper)` | Checked finite integration; rational multiples of `pi` are supported for eligible trigonometric polynomials. Evidence keywords are indefinite-only. |
+    | `definite_integrate(expr, var, lower, upper)` | Checked integration with supported finite symbolic or signed infinite bounds. Finite-bound domain conditions are preserved. Rational multiples of `pi` are supported for eligible trigonometric polynomials. |
     | `integrate_rules(expr, var, ...)`, `batch_integrate(expressions, var, ...)` | Run the indexed core with RUBI fallback and optionally trace or verify. Batch results preserve input order. |
     | `integrate_rubi_ir(expr, var, ...)`, `batch_integrate_rubi_ir(expressions, var, ...)`, `rubi_ir_rule_count()` | Call the static RUBI engine directly, or query the active rule count. |
     | `summation(expr, limits)`, `gosper_sum(ratio_or_term, k, *, term=False)`, `creative_telescoping_geometric(...)` | Sum exact terms or obtain a summation certificate. See the [Holonomic Functions guide](holonomic.md) for certificate-producing summation. |
@@ -221,6 +228,7 @@ $$
     | --- | --- |
     | `diff(&expr, variable)` | [`symrs::prelude`](../../crates/symrs/src/prelude.rs): same exact derivative as the fluent method. |
     | `taylor_series(...)`, `rational_taylor_series_at_point(...)`, `laurent_series(...)`, `asymptotic_series(...)` | [`symrs::math`](../../crates/symrs/src/math/mod.rs): exact local series with inspectable cutoffs and domain evidence. |
+    | `puiseux_power_series(...)` | `symrs::math`: exact fractional-power expansion at zero on the certified real branch. |
     | `multivariate_taylor(...)` | `symrs::math::multivariate_series`: exact total-degree Taylor polynomial. |
     | `limit(...)`, `limit_at(&expr, &variable, target, limits)` | `symrs::math`: real limits, with explicit work bounds in `limit_at`. |
     | `residue(...)`, `residue_at_infinity(...)` | [`symrs::math::residue`](../../crates/symrs/src/math/analysis/residue.rs): exact residues. |
@@ -228,6 +236,7 @@ $$
     | `mellin_transform(...)`, `mellin_transform_with_assumptions(...)`, `inverse_mellin_transform(...)`, `inverse_mellin_transform_with_strip(...)` | `symrs::math::integral_transforms`: Mellin transforms with support for convergence strips. |
     | `laplace_transform_extended(...)`, `inverse_laplace_transform_extended(...)` | `symrs::math::integral_transforms`: extended Laplace backend. |
     | `definite_integral(...)`, `definite_integral_with_limits(...)`, `laplace_transform_with_limits(...)`, `inverse_laplace_transform_with_limits(...)` | `symrs::math`: checked rational-bound definite integration and narrower certificate-returning Laplace transforms. |
+    | `definite_integral_with_bounds(...)` | `symrs::math`: checked evaluation with symbolic or infinite bounds and parameter assumptions. |
     | `integrate(&expr, &variable, &options)`, `integrate_batch(items, &options)`, `integrate_rubi_ir(...)`, `integrate_rubi_ir_batch(...)`, `rubi_ir_rule_count()` | [`symrs_integrate`](../../crates/integrate/src/lib.rs): core with RUBI fallback, direct RUBI, or active rule count. |
     | `verify(...)` | `symrs_integrate`: check a proposed antiderivative with the requested verification mode. |
 

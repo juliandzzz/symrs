@@ -116,11 +116,13 @@ nav:
           - Linear Algebra: math/linear_algebra.md
           - Gröbner Bases: math/groebner.md
           - Real Algebraic Geometry: math/real_geometry.md
+          - Algebraic Number Theory: math/ant.md
       - Geometry:
           - Tensor Algebra: math/tensor_algebra.md
           - Differential Geometry: math/differential_geometry.md
           - Lie Algebras: math/lie_algebras.md
           - Clifford Algebras: math/clifford_algebras.md
+          - Algebraic Topology: math/topology.md
       - Analysis:
           - Calculus: math/calculus.md
           - Special Functions: math/special_functions.md

@@ -9,6 +9,9 @@ use crate::support::symrs_error;
 mod algebraic_complexity;
 mod algorithms;
 mod boolean;
+mod graph;
+mod interactive;
+mod matroid;
 mod proof_complexity;
 mod spectral_graph;
 
@@ -21,6 +24,9 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     )?;
     register_submodule(module, "symrs.tcs.algorithms", algorithms::register)?;
     register_submodule(module, "symrs.tcs.boolean", boolean::register)?;
+    register_submodule(module, "symrs.tcs.graph", graph::register)?;
+    register_submodule(module, "symrs.tcs.interactive", interactive::register)?;
+    register_submodule(module, "symrs.tcs.matroid", matroid::register)?;
     register_submodule(
         module,
         "symrs.tcs.proof_complexity",

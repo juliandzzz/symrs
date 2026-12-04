@@ -285,3 +285,127 @@ def test_ml_and_bio_namespace_types() -> None:
     model: sr.bio.phylogenetics.ReversibleDna = sr.bio.phylogenetics.DnaModel.jc69(rate=2).build()
     stationary: list[Expr] = model.stationary
     assert len(stationary) == 4
+
+
+def test_ant_number_field_and_padic_types() -> None:
+    field: sr.ant.NumberField = sr.ant.NumberField([-5, 0, 1])
+    element: sr.ant.NumberFieldElement = field.generator
+    norm: Fraction = element.norm()
+    split: sr.ant.PrimeDecomposition = field.prime_decomposition(11)
+    factors: list[tuple[int, int, int]] = split.factors
+    assert isinstance(norm, Fraction) and norm == -5
+    assert factors == [(1, 1, 11), (1, 1, 11)]
+
+    q7: sr.ant.Qp = sr.ant.Qp(7)
+    lifted: sr.ant.PadicNumber = q7.hensel_lift_root([-2, 0, 1], 3, 5)
+    residue: int | None = lifted.unit_residue
+    assert residue is not None and residue**2 % 7**5 == 2
+    assert q7(0).unit_residue is None
+
+
+def test_ant_elliptic_point_and_q_expansion_types() -> None:
+    curve: sr.ant.EllipticCurveQ = sr.ant.EllipticCurveQ([0, 0, 0, -1, 0])
+    point: tuple[Fraction, Fraction] | None = curve.add((1, 0), (0, 0))
+    assert point == (-1, 0) and all(isinstance(coord, Fraction) for coord in point)
+    assert curve.multiply((1, 0), 2) is None
+
+    form: sr.ant.QExpansion = sr.ant.delta(4)
+    coefficient: Fraction | None = form.coefficient(2)
+    assert isinstance(coefficient, Fraction) and coefficient == -24
+    assert form.coefficient(4) is None
+
+
+def test_topology_chain_and_cohomology_types() -> None:
+    projective: sr.topology.SimplicialComplex = sr.topology.SimplicialComplex.real_projective_plane()
+    chains: sr.topology.CellularChains = projective.cellular_chains()
+    boundary: tuple[int, int, list[int]] | None = chains.boundary_matrix(2)
+    assert isinstance(boundary, tuple) and len(boundary[2]) == boundary[0] * boundary[1]
+    assert chains.boundary_matrix(0) is None
+
+    homology: sr.topology.HomologyGroup = sr.topology.integer_homology(chains, 1)
+    torsion: list[int] = homology.torsion
+    assert torsion == [2]
+    ring: sr.topology.CohomologyRing = sr.topology.field_cohomology_ring(projective, prime=2)
+    cup: list[int | Fraction] = ring.product(1, 0, 1, 0)
+    assert cup == [1]
+
+
+def test_topology_persistence_and_derived_functor_types() -> None:
+    filtration: sr.topology.Filtration = sr.topology.Filtration.vietoris_rips([[0], [1]], 1, 1)
+    persistence: sr.topology.PersistentHomology = sr.topology.persistent_homology(filtration)
+    bars: list[tuple[int, float, float | None]] = persistence.barcode()
+    assert bars == [(0, 0.0, 1.0), (0, 0.0, None)]
+    assert isinstance(bars[0][1], float) and isinstance(bars[0][2], float)
+
+    tor: sr.topology.ExtTorResult = sr.topology.tor(1, (1, 1, [4]), (1, 1, [6]))
+    ext: sr.topology.ExtTorResult = sr.topology.ext_polynomial(1, (1, 1, [[-1, 1]]), (1, 0, []))
+    assert (tor.ring, tor.invariant_factors) == ("Z", [2])
+    assert ext.ring == "Q[x]"
+    (factor,) = ext.invariant_factors
+    assert isinstance(factor, list) and all(isinstance(c, Fraction) for c in factor)
+    assert factor == [-1, 1]
+
+
+def test_exact_normal_form_and_character_table_types() -> None:
+    forms: tuple[list[list[int]], list[list[int]], list[list[int]]] = sr.algebra.smith_normal_form(
+        [[2, 4], [6, 16]]
+    )
+    assert isinstance(forms, tuple) and forms[0] == [[2, 0], [0, 4]]
+    group: sr.algebra.FiniteGroup = sr.algebra.FiniteGroup.symmetric(3)
+    table: sr.algebra.CharacterTable = group.character_table()
+    assert table.verify_row_orthogonality()
+
+
+def test_pade_and_polyhedron_exact_scalar_types() -> None:
+    approximant: sr.calculus.PadeApproximant = sr.calculus.pade_approximant([1, 1, Fraction(1, 2)], 1, 1)
+    denominator: list[Expr] = approximant.denominator
+    assert isinstance(denominator[1], Expr) and denominator[1] == sr.E(Fraction(-1, 2))
+
+    triangle: sr.solvers.Polyhedron = sr.solvers.Polyhedron.from_halfspaces(
+        2, [([-1, 0], 0), ([0, -1], 0), ([1, 1], 1)]
+    )
+    volume: Fraction = triangle.volume()
+    assert isinstance(volume, Fraction) and volume == Fraction(1, 2)
+
+
+def test_finite_element_and_stability_types() -> None:
+    form: sr.pde.ReferenceForm = sr.pde.whitney_form(2, [0, 1])
+    integral: Fraction = form.trace([0, 1]).integrate()
+    interval: tuple[Fraction, Fraction | None] = sr.pde.cfl_interval("ftcs_heat")
+    assert isinstance(integral, Fraction) and integral == 1
+    assert isinstance(interval[0], Fraction) and interval == (0, Fraction(1, 2))
+
+
+def test_markov_and_symplectic_expression_types() -> None:
+    chain: sr.stats.MarkovChain = sr.stats.MarkovChain([[0, 1], [1, 0]])
+    transition: list[list[Expr]] = chain.transition_matrix(2)
+    assert isinstance(transition[0][0], Expr) and transition == [[sr.E(1), sr.E(0)], [sr.E(0), sr.E(1)]]
+
+    form: sr.diffgeom.SymplecticForm = sr.diffgeom.SymplecticForm.canonical(sr.diffgeom.Chart(["q", "p"]))
+    velocity: list[Expr] = form.hamiltonian_vector_field("(q^2+p^2)/2")
+    assert velocity == [sr.E("p"), sr.E("-q")]
+
+
+def test_temporal_counterexample_and_graph_matroid_types() -> None:
+    model: sr.logic.temporal.KripkeStructure = sr.logic.temporal.KripkeStructure([[]], [0], [(0, 0)])
+    atom: sr.logic.temporal.LtlFormula = sr.logic.temporal.LtlFormula.atom("p")
+    lasso: sr.logic.temporal.Lasso | None = sr.logic.temporal.check_ltl(
+        model, sr.logic.temporal.LtlFormula.eventually(atom)
+    )
+    assert lasso is not None and lasso.cycle == [0]
+
+    graph: sr.tcs.graph.UndirectedGraph = sr.tcs.graph.UndirectedGraph(3, [(0, 1), (1, 2), (0, 2)])
+    matroid: sr.tcs.matroid.Matroid = sr.tcs.matroid.Matroid.from_graph(graph)
+    circuits_: list[list[int]] = matroid.circuits()
+    assert circuits_ == [[0, 1, 2]]
+
+
+def test_coding_and_positive_geometry_types() -> None:
+    code: sr.crypto.ReedMullerCode = sr.crypto.ReedMullerCode(1, 3)
+    distance: int = code.minimum_distance
+    assert distance == 4
+
+    point: hep.GrassmannianPoint = hep.GrassmannianPoint([[1, 1, 1], [0, 1, 2]])
+    minor: Fraction | None = point.plucker_minor([0, 2])
+    assert isinstance(minor, Fraction) and minor == 2
+    assert point.plucker_minor([0, 3]) is None

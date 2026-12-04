@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Cold-start map and anti-debt governance contract for coding agents working in `SymRS` (MIT-licensed 30-crate Rust CAS workspace + standalone `symrs` Python bindings).
+Cold-start map and anti-debt governance contract for coding agents working in `SymRS` (MIT-licensed 32-crate Rust CAS workspace + standalone `symrs` Python bindings).
 
 ## Context Pointers (Read Before Acting)
 
@@ -10,7 +10,7 @@ Cold-start map and anti-debt governance contract for coding agents working in `S
 
 ## 2D Repository Taxonomy & Ownership (Pure Virtual Workspace)
 
-SymRS separates **Horizontal Cross-Cutting Backbones** from **Vertical Domains**, mirrored 1:1 across `crates/`, `docs/`, and `crates/python/src/domains/`:
+SymRS separates **Horizontal Cross-Cutting Backbones** from **Vertical Domains**, with corresponding guides under `docs/` and PyO3 bindings under `crates/python/src/`:
 
 ### 1. Kernel & Pure Mathematics (Horizontal Foundation)
 - `crates/core/`: `Expr` DAG, `DomainCondition`, `SymbolRegistry` structural attributes/namespaces, AC/conditional/`opt_*`/sequence/alternation matching, guarded & `AlgebraicRewrite` engines, and composable Rayon `Transformer` pipelines.
@@ -21,6 +21,8 @@ SymRS separates **Horizontal Cross-Cutting Backbones** from **Vertical Domains**
 - [`crates/math/diffgeom/`](crates/math/diffgeom/): charts, metrics, connections, curvature, forms/frames, `petrov` (Newman–Penrose), `symmetry` (Killing/geodesics), `adm` (3+1), and `variation` ([guide](docs/math/differential_geometry.md)).
 - [`crates/math/stats/`](crates/math/stats/): symbolic probability, conjugate Bayes, information measures, multivariate laws, and factor-graph variable elimination ([guide](docs/math/probability.md)).
 - [`crates/math/sde/`](crates/math/sde/): Itô/Stratonovich calculus, Fokker–Planck/Feynman–Kac & moment ODEs, Malliavin/BEL weights, and kernel generation ([guide](docs/math/stochastic_calculus.md)).
+- [`crates/math/ant/`](crates/math/ant/): maximal orders, prime ideals and units; $p$-adic lifting, Galois/splitting fields, rational elliptic curves and modular forms ([guide](docs/math/ant.md)).
+- [`crates/math/topology/`](crates/math/topology/): finite complexes, integral/field invariants, persistent homology, discrete Morse, fundamental groups and derived functors ([guide](docs/math/topology.md)).
 
 ### 2. Compute, HPC & Reasoning Backbones (Horizontal Cross-Cutting Engines)
 - [`crates/compute/sparse-ad/`](crates/compute/sparse-ad/): graph-colored Jacobian/Hessian AD, KKT/multiple shooting, sparse interior-point NLP, C99/Rust kernel codegen, and symplectic integrators ([guide](docs/compute/sparse_ad.md)).
@@ -37,17 +39,17 @@ SymRS separates **Horizontal Cross-Cutting Backbones** from **Vertical Domains**
   - [`mechanics/`](crates/engineering/mechanics/) ([guide](docs/engineering/mechanics.md)) · [`control/`](crates/engineering/control/) ([guide](docs/engineering/control.md)) · [`dsp/`](crates/engineering/dsp/) ([guide](docs/engineering/signal_processing.md)) · [`circuits/`](crates/engineering/circuits/) ([guide](docs/engineering/circuits.md))
 - **Bioscience (`crates/bioscience/`, 2 crates)**:
   - [`crnt/`](crates/bioscience/crnt/) ([guide](docs/bioscience/reaction_networks.md)) · [`bio/`](crates/bioscience/bio/) ([guide](docs/bioscience/bio.md))
-- **Python Delivery**: [`pyproject.toml`](pyproject.toml), [`crates/python/`](crates/python/) (standalone PyO3 `abi3` crate outside root Cargo workspace, mirroring domains under `crates/python/src/domains/{physics,cs,engineering,bioscience}/`), [`python/symrs/`](python/symrs/), [`python/tests/`](python/tests/), [`demos/`](demos/), and [`skills/symrs/`](skills/symrs/).
+- **Python Delivery**: [`pyproject.toml`](pyproject.toml), [`crates/python/`](crates/python/) (standalone PyO3 `abi3` crate outside root Cargo workspace, mirroring domains under `crates/python/src/math/` and `crates/python/src/domains/{physics,cs,engineering,bioscience}/`), [`python/symrs/`](python/symrs/), [`python/tests/`](python/tests/), [`demos/`](demos/), and [`skills/symrs/`](skills/symrs/).
 
 ## Hard Architectural & Anti-Debt Boundaries
 
 1. **Cleanroom MIT**: never copy or inspect proprietary/source-available Symbolica or GPL CAS source code. Public docs, papers, textbooks, and MIT repos are fair references.
-2. **Strict Directory Taxonomy (No Grab-Bags)**: never create `applications/`, `misc/`, `extra/`, or `utils/` directories. Every crate belongs strictly to `{core,algebra,symrs,integrate}`, `math/`, `compute/`, `physics/`, `cs/`, `engineering/`, or `bioscience/`, mirrored 1:1 in `docs/<family>/` and `crates/python/src/domains/<family>/`.
+2. **Strict Directory Taxonomy (No Grab-Bags)**: never create `applications/`, `misc/`, `extra/`, or `utils/` directories. Every crate belongs strictly to `{core,algebra,symrs,integrate}`, `math/`, `compute/`, `physics/`, `cs/`, `engineering/`, or `bioscience/`, mirrored by `docs/<family>/` and the Python binding tree (see Python Delivery above).
 3. **Organic Horizontal Backbone Reuse**: new features MUST compose existing horizontal backbones rather than reimplementing isolated loops or ad-hoc solvers:
    - Distribute multi-item sweeps via `symrs-distributed` (`distributed_rayon_map` + `wire::codecs`) so workloads scale uniformly from serial → Rayon → `LocalCluster` → TCP → MPI.
    - Route integer linear QE, Craig interpolation, sequents, rewriting, and automata through `symrs-logic`; route real semialgebraic SMT/SOS through `symrs-verify`; route sparse Jacobians/Hessians/NLP through `symrs-sparse-ad`; route numerical evaluation sweeps through `OptimizedProgram`.
    - Heavy batch APIs must be pure, deterministic, `Send + Sync`, and codec-serializable, with Rayon workload thresholds (keeping tiny inputs serial) and `py.detach` GIL release in `crates/python`.
-4. **Acyclic FR–DP Layering**: keep `symrs-core` → `symrs-algebra` → `{symrs, symrs-hep, symrs-crypto}` → `{symrs-integrate, symrs-math/*, symrs-sparse-ad, symrs-quantum, symrs-logic, symrs-engineering/*, symrs-crnt}` → `{symrs-verify, symrs-tcs, symrs-ml, symrs-bio, symrs-physics/{string,condmat,gravity,qft,statmech,continuum,amo-optics}}` → `{symrs-distributed, symrs-python}` strictly acyclic. Put shared domain predicate constants in `crates/symrs/src/math/primitives/domain_predicates.rs`, never in `calculus` or `special`.
+4. **Acyclic FR–DP Layering**: follow the [direct dependency graph](ARCHITECTURE.md#dependency-layering-strictly-acyclic-dag). `symrs-ant` and `symrs-topology` depend on `symrs-core` and `symrs-algebra`, not on `symrs` or on each other. Put shared domain predicate constants in `crates/symrs/src/math/primitives/domain_predicates.rs`, never in `calculus` or `special`.
 5. **No Interpreted Text-DSL Integrator**: rule-based integration lives in `crates/integrate/` using the compiled fast core plus offline-compiled binary static-IR RUBI tables (`rubi_tables.bin`, zero runtime WL parsing) with optional post-hoc verification.
 6. **Rust `std`-Idiomatic Organization, Trait Placement & Zero Deprecation**:
    - **Capability modules + curated `prelude`**: organize each crate around orthogonal capability modules with a small curated `pub mod prelude;` (everyday types + traits); avoid piling new flat kitchen-sink re-exports onto crate roots.
@@ -65,7 +67,7 @@ SymRS separates **Horizontal Cross-Cutting Backbones** from **Vertical Domains**
 
 Run before completing any change:
 ```sh
-# Rust workspace (all 30 crates)
+# Rust workspace (all 32 crates)
 cargo test --workspace --all-targets
 cargo test --workspace --doc
 cargo bench --workspace --no-run

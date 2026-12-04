@@ -4,6 +4,9 @@ Compute Dirac, Lorentz, color, and spinor-helicity expressions, generate
 scattering diagrams, and integrate cross sections over phase space. For loop
 integrals, reduce integral families to masters and evaluate them using
 differential equations, hyperlogarithms, or sector decomposition.
+
+Positive geometry and twisted intersection pairings provide exact
+algebraic tools for amplitude calculations.
 """
 
 from __future__ import annotations
@@ -15,6 +18,45 @@ from ._symrs import hep as _impl
 if TYPE_CHECKING:
     from typing import TypeAlias
 
+    from ._hep_posgeom_stubs import (
+        AffineBetaFibration as AffineBetaFibration,
+    )
+    from ._hep_posgeom_stubs import (
+        GrassmannianPoint as GrassmannianPoint,
+    )
+    from ._hep_posgeom_stubs import (
+        LogarithmicTwist as LogarithmicTwist,
+    )
+    from ._hep_posgeom_stubs import (
+        PluckerRelation as PluckerRelation,
+    )
+    from ._hep_posgeom_stubs import (
+        PositroidCell as PositroidCell,
+    )
+    from ._hep_posgeom_stubs import (
+        ProjectivePolygon as ProjectivePolygon,
+    )
+    from ._hep_posgeom_stubs import (
+        ProjectiveSimplex as ProjectiveSimplex,
+    )
+    from ._hep_posgeom_stubs import (
+        RationalOneForm as RationalOneForm,
+    )
+    from ._hep_posgeom_stubs import (
+        plucker_relations as plucker_relations,
+    )
+    from ._hep_posgeom_stubs import (
+        polar_volume_canonical_form as polar_volume_canonical_form,
+    )
+    from ._hep_posgeom_stubs import (
+        product_twisted_intersection as product_twisted_intersection,
+    )
+    from ._hep_posgeom_stubs import (
+        three_term_plucker_relations as three_term_plucker_relations,
+    )
+    from ._hep_posgeom_stubs import (
+        triangulated_canonical_form as triangulated_canonical_form,
+    )
     from ._symrs import _HepModule
     AngleBracket: TypeAlias = _HepModule.AngleBracket
     AuxiliaryMassFlow: TypeAlias = _HepModule.AuxiliaryMassFlow
@@ -162,6 +204,21 @@ else:
     Tensor = _impl.Tensor
     TensorReducer = _impl.TensorReducer
     UfoModel = _impl.UfoModel
+    AffineBetaFibration = _impl.AffineBetaFibration
+    GrassmannianPoint = _impl.GrassmannianPoint
+    LogarithmicTwist = _impl.LogarithmicTwist
+    PluckerRelation = _impl.PluckerRelation
+    PositroidCell = _impl.PositroidCell
+    ProjectivePolygon = _impl.ProjectivePolygon
+    ProjectiveSimplex = _impl.ProjectiveSimplex
+    RationalOneForm = _impl.RationalOneForm
+    plucker_relations = _impl.plucker_relations
+    polar_volume_canonical_form = _impl.polar_volume_canonical_form
+    product_twisted_intersection = _impl.product_twisted_intersection
+    three_term_plucker_relations = _impl.three_term_plucker_relations
+    triangulated_canonical_form = _impl.triangulated_canonical_form
+
+
 analyze_graph_linear_reducibility = _impl.analyze_graph_linear_reducibility
 angle_square_chain = _impl.angle_square_chain
 c_a = _impl.c_a
@@ -206,6 +263,7 @@ write_lhef = _impl.write_lhef
 zeta_real = _impl.zeta_real
 
 __all__ = [
+    "AffineBetaFibration",
     "AngleBracket",
     "AuxiliaryMassFlow",
     "BaikovRepresentation",
@@ -226,6 +284,7 @@ __all__ = [
     "GaugeGroup",
     "GeneratedDiagram",
     "GoncharovCoproduct",
+    "GrassmannianPoint",
     "Histogram1D",
     "HyperlogExpr",
     "HyperlogWord",
@@ -243,6 +302,7 @@ __all__ = [
     "LhefParticle",
     "LhefProcess",
     "LogFrobeniusSeed",
+    "LogarithmicTwist",
     "LoopByLoopRepresentation",
     "MaximalCut",
     "Model",
@@ -256,10 +316,15 @@ __all__ = [
     "ParameterPath",
     "ParkeTaylorAmplitude",
     "PhaseSpacePoint",
+    "PluckerRelation",
+    "PositroidCell",
     "Process",
+    "ProjectivePolygon",
+    "ProjectiveSimplex",
     "Propagator",
     "QuadraticRationalization",
     "Rambo",
+    "RationalOneForm",
     "ReconstructionOptions",
     "Sector",
     "SectorDecomposition",
@@ -309,15 +374,20 @@ __all__ = [
     "parke_taylor",
     "parse_fire_tables",
     "parse_kira_tables",
+    "plucker_relations",
+    "polar_volume_canonical_form",
     "polylog",
+    "product_twisted_intersection",
     "quark_gluon_amplitude",
     "read_lhef",
     "square_angle_chain",
     "t_f",
     "tadpole_seed",
     "tensor_to_form",
+    "three_term_plucker_relations",
     "to_form_expr",
     "tree_amplitude_squared",
+    "triangulated_canonical_form",
     "write_lhef",
     "zeta_real",
 ]

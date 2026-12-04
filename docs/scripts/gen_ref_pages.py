@@ -31,10 +31,12 @@ SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
     ("Mathematics", [
         ("commutative", "Commutative & Noncommutative Ideals"),
         ("real_geometry", "Real Algebraic Geometry (CAD, QE, SOS, Wu)"),
+        ("ant", "Algebraic Number Theory, p-adics, Galois, Elliptic Curves & Modular Forms"),
         ("tensor", "Abstract-Index Tensor Algebra & Canonicalization"),
         ("diffgeom", "Differential Geometry & Exterior Calculus"),
         ("lie", "Simple Lie Algebras & Representations"),
         ("clifford", "Clifford, PGA & CGA Geometric Algebras"),
+        ("topology", "Algebraic Topology, Persistent Homology, Discrete Morse & Homological Algebra"),
         ("holonomic", "Holonomic Functions & q-Hypergeometric"),
         ("ode", "Ordinary Differential Equations"),
         ("pde", "Partial Differential Equations & Discretization"),

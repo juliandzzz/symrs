@@ -1,7 +1,8 @@
-//! Exact solving behind `Expr.solve`: linear systems, radical roots, and
+//! Exact solving behind `Expr.solve`: rational equations, radical roots, and
 //! certified real solutions.
 
 use std::cmp::Ordering;
+use std::collections::HashMap;
 
 use num_complex::Complex64;
 use num_integer::Integer;
@@ -11,9 +12,10 @@ use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyAnyMethods, PyDict, PyList, PyString};
 use symrs::{
-    Expr, ExprView, Polynomial, PolynomialUtilityOutcome, RationalFunction, RealAlgebraic, Symbol,
+    Assumptions, DomainCondition, Expr, ExprError, ExprView, Polynomial, PolynomialUtilityOutcome,
+    PredicateDecision, RationalFunction, RationalFunctionError, RealAlgebraic, Symbol,
     coefficient_in_variable, polynomial_in_variable, radical_roots, real_roots,
-    solve_polynomial_system, solve_real_polynomial_system_rur,
+    solve_polynomial_system, solve_real_polynomial_system_rur, substitute,
 };
 
 use crate::algebra::rational_ops::AtomProtector;
@@ -175,7 +177,7 @@ pub(crate) fn linsolve<'py>(
         }
     }
     let linear_atoms_are_safe = atoms_are_constant_in(&expressions, &declared);
-    let (protected, protector) = AtomProtector::protect_all(&expressions)?;
+    let (protected, protector) = AtomProtector::protect_all(&expressions, &declared)?;
     if !linear_atoms_are_safe {
         return Err(PyValueError::new_err(
             "linsolve requires linear equations in the declared variables",
@@ -281,45 +283,202 @@ fn solve_with_domain(
             )));
         }
     }
-    let linear_atoms_are_safe = atoms_are_constant_in(expressions, declared);
-    let (protected, protector) = AtomProtector::protect_all(expressions)?;
-    if !linear_atoms_are_safe {
+    let values = expressions
+        .iter()
+        .map(Expr::without_conditions)
+        .collect::<Vec<_>>();
+    if !atoms_are_constant_in(&values, declared) {
         return Err(PyValueError::new_err(
-            "unsupported system: expected linear or polynomial equations",
+            "unsupported system: expected rational equations in the declared variables",
         ));
     }
-    match linear_solution(&protected, declared)? {
+    let (protected, protector) = AtomProtector::protect_all(&values, declared)?;
+    let mut conditions = Vec::new();
+    let mut numerators = Vec::with_capacity(protected.len());
+    for expression in &protected {
+        let rational = match RationalFunction::from_expr_algebraic(expression) {
+            Ok(rational) => rational,
+            Err(RationalFunctionError::ZeroDenominator) => return Ok(Vec::new()),
+            Err(error) => return Err(symrs_error(error)),
+        };
+        conditions.extend(expression.domain_conditions().iter().cloned());
+        if !rational.denominator().variables().is_empty() {
+            conditions.push(DomainCondition::NonZero(rational.denominator().to_expr()));
+        }
+        numerators.push(rational.numerator().clone());
+    }
+
+    // Algebraic normalization removes poles from the value but not from the source domain.
+    let conditions = protector
+        .restore(&Expr::integer(0).with_conditions(conditions))?
+        .with_conditions(
+            expressions
+                .iter()
+                .flat_map(Expr::domain_conditions)
+                .cloned(),
+        );
+    let mut solutions = Vec::new();
+    for row in polynomial_candidates(numerators, declared, domain)? {
+        let row = restore_row(row, &protector)?;
+        if let Some(row) = restrict_row(row, declared, &conditions)? {
+            solutions.push(row);
+        }
+    }
+    Ok(solutions)
+}
+
+fn polynomial_candidates(
+    mut numerators: Vec<Polynomial>,
+    declared: &[Symbol],
+    domain: SolveDomain,
+) -> PyResult<Vec<Row>> {
+    let expressions = numerators
+        .iter()
+        .map(Polynomial::to_expr)
+        .collect::<Vec<_>>();
+    match linear_solution(&expressions, declared)? {
         LinearOutcome::Solutions(rows) => {
-            return rows
+            return Ok(rows
                 .into_iter()
-                .map(|row| restore_expressions(row, &protector))
-                .collect();
+                .map(|row| {
+                    row.into_iter()
+                        .map(|(variable, value)| (variable, SolutionValue::Expression(value)))
+                        .collect()
+                })
+                .collect());
         }
         LinearOutcome::Inconsistent => return Ok(Vec::new()),
         LinearOutcome::NotLinear => {}
     }
-    if protected.len() == 1
+    if numerators.len() == 1
         && declared.len() == 1
-        && let Some(rows) = univariate_solution(&protected[0], &declared[0], domain)?
+        && let Some(rows) =
+            univariate_solution(&expressions[0], &numerators[0], &declared[0], domain)?
     {
-        return rows
-            .into_iter()
-            .map(|row| restore_row(row, &protector))
-            .collect();
+        return Ok(rows);
     }
-    let solved = match domain {
-        SolveDomain::Generic => polynomial_solution(&protected, declared)?,
-        SolveDomain::Reals => real_system_solution(&protected, declared)?,
+    numerators.retain(|polynomial| !polynomial.is_zero());
+    match domain {
+        SolveDomain::Generic => polynomial_solution(&numerators, declared),
+        SolveDomain::Reals => real_system_solution(&numerators, declared),
+    }
+}
+
+fn restrict_row(mut row: Row, declared: &[Symbol], conditions: &Expr) -> PyResult<Option<Row>> {
+    if conditions.domain_conditions().is_empty() {
+        return Ok(Some(row));
+    }
+    let mut replacements = HashMap::new();
+    let mut algebraic = HashMap::new();
+    for (symbol, value) in &row {
+        match value {
+            SolutionValue::Expression(value) => {
+                replacements.insert(Expr::symbol(symbol.name()), value.clone());
+            }
+            SolutionValue::Real(root) => {
+                algebraic.insert(symbol, root);
+            }
+        }
+    }
+    let specialized = match substitute(conditions, &replacements) {
+        Ok(specialized) => specialized,
+        Err(ExprError::UndefinedZeroPower | ExprError::NegativeBaseEvenDenominator) => {
+            return Ok(None);
+        }
+        Err(error) => return Err(symrs_error(error)),
     };
-    match solved {
-        Some(rows) => rows
-            .into_iter()
-            .map(|row| restore_row(row, &protector))
-            .collect(),
-        None => Err(PyValueError::new_err(
-            "unsupported system: expected polynomial equations",
-        )),
+    let assumptions = Assumptions::default();
+    let mut residual = Vec::new();
+    for condition in specialized.domain_conditions() {
+        match assumptions.decide_domain_condition(condition) {
+            PredicateDecision::True => continue,
+            PredicateDecision::False => return Ok(None),
+            PredicateDecision::Unknown => {}
+        }
+        if let DomainCondition::NonZero(value) = condition
+            && let Some(nonzero) = algebraic_nonzero(value, &algebraic)?
+        {
+            if !nonzero {
+                return Ok(None);
+            }
+        } else {
+            residual.push(condition.clone());
+        }
     }
+    if residual.is_empty() {
+        return Ok(Some(row));
+    }
+    if !algebraic.is_empty() {
+        return Err(PyValueError::new_err(
+            "cannot represent unresolved domain conditions on certified real roots",
+        ));
+    }
+    if row.is_empty() {
+        // An empty assignment cannot carry restrictions on an otherwise free system.
+        row.extend(declared.iter().map(|symbol| {
+            (
+                symbol.clone(),
+                SolutionValue::Expression(Expr::symbol(symbol.name())),
+            )
+        }));
+    }
+    for (_, value) in &mut row {
+        if let SolutionValue::Expression(expression) = value {
+            *expression = expression.with_conditions(residual.iter().cloned());
+        }
+    }
+    Ok(Some(row))
+}
+
+fn algebraic_nonzero(
+    value: &Expr,
+    algebraic: &HashMap<&Symbol, &RealAlgebraic>,
+) -> PyResult<Option<bool>> {
+    if algebraic.is_empty()
+        || value
+            .free_symbols_iter()
+            .any(|s| !algebraic.contains_key(s))
+    {
+        return Ok(None);
+    }
+    let rational = match RationalFunction::from_expr_algebraic(value) {
+        Ok(rational) => rational,
+        Err(RationalFunctionError::UnsupportedExpression(_)) => return Ok(None),
+        Err(RationalFunctionError::ZeroDenominator) => return Ok(Some(false)),
+        Err(error) => return Err(symrs_error(error)),
+    };
+    Ok(Some(
+        !evaluate_algebraic_polynomial(rational.numerator(), algebraic)?.is_zero()
+            && !evaluate_algebraic_polynomial(rational.denominator(), algebraic)?.is_zero(),
+    ))
+}
+
+fn evaluate_algebraic_polynomial(
+    polynomial: &Polynomial,
+    values: &HashMap<&Symbol, &RealAlgebraic>,
+) -> PyResult<RealAlgebraic> {
+    let mut sum = RealAlgebraic::from_rational(BigRational::zero()).map_err(symrs_error)?;
+    for (exponents, coefficient) in polynomial.terms() {
+        let mut term = RealAlgebraic::from_rational(coefficient.clone()).map_err(symrs_error)?;
+        for (symbol, mut exponent) in polynomial.variables().iter().zip(exponents.iter().copied()) {
+            if exponent == 0 {
+                continue;
+            }
+            let mut factor = values[symbol].clone();
+            loop {
+                if exponent & 1 == 1 {
+                    term = term.multiply(&factor).map_err(symrs_error)?;
+                }
+                exponent >>= 1;
+                if exponent == 0 {
+                    break;
+                }
+                factor = factor.multiply(&factor).map_err(symrs_error)?;
+            }
+        }
+        sum = sum.add(&term).map_err(symrs_error)?;
+    }
+    Ok(sum)
 }
 
 fn restore_expressions(row: Vec<(Symbol, Expr)>, protector: &AtomProtector) -> PyResult<Row> {
@@ -562,6 +721,7 @@ fn reduce_system(
 
 fn univariate_solution(
     expression: &Expr,
+    polynomial: &Polynomial,
     variable: &Symbol,
     domain: SolveDomain,
 ) -> PyResult<Option<Vec<Row>>> {
@@ -608,10 +768,7 @@ fn univariate_solution(
                 }
                 return Ok(Some(expression_rows(real, variable)));
             }
-            let Ok(polynomial) = Polynomial::from_expr(expression) else {
-                return Ok(None);
-            };
-            let isolated = real_roots(&polynomial).map_err(symrs_error)?;
+            let isolated = real_roots(polynomial).map_err(symrs_error)?;
             if isolated.is_empty() {
                 return Ok(Some(Vec::new()));
             }
@@ -730,82 +887,43 @@ fn count_complex(expressions: &[Expr]) -> Option<bool> {
     }
 }
 
-fn polynomial_solution(expressions: &[Expr], variables: &[Symbol]) -> PyResult<Option<Vec<Row>>> {
-    let Some(generators) = polynomial_generators(expressions)? else {
-        return Ok(None);
-    };
-    let generators = nonzero_generators(generators);
-    if generators.is_empty() {
-        return Ok(Some(vec![Vec::new()]));
-    }
-    let solutions = solve_polynomial_system(&generators, variables).map_err(symrs_error)?;
-    Ok(Some(
-        solutions
-            .solutions()
-            .iter()
-            .map(|row| {
-                variables
-                    .iter()
-                    .zip(row)
-                    .map(|(variable, value)| {
-                        (
-                            variable.clone(),
-                            SolutionValue::Expression(Expr::from_normalized_rational(
-                                value.clone(),
-                            )),
-                        )
-                    })
-                    .collect()
-            })
-            .collect(),
-    ))
+fn polynomial_solution(generators: &[Polynomial], variables: &[Symbol]) -> PyResult<Vec<Row>> {
+    let solutions = solve_polynomial_system(generators, variables).map_err(symrs_error)?;
+    Ok(solutions
+        .solutions()
+        .iter()
+        .map(|row| {
+            variables
+                .iter()
+                .zip(row)
+                .map(|(variable, value)| {
+                    (
+                        variable.clone(),
+                        SolutionValue::Expression(Expr::from_normalized_rational(value.clone())),
+                    )
+                })
+                .collect()
+        })
+        .collect())
 }
 
-fn real_system_solution(expressions: &[Expr], variables: &[Symbol]) -> PyResult<Option<Vec<Row>>> {
-    let Some(generators) = polynomial_generators(expressions)? else {
-        return Ok(None);
-    };
-    let generators = nonzero_generators(generators);
-    if generators.is_empty() {
-        return Ok(Some(vec![Vec::new()]));
-    }
-    let solutions =
-        solve_real_polynomial_system_rur(&generators, variables).map_err(symrs_error)?;
-    Ok(Some(
-        solutions
-            .solutions()
-            .iter()
-            .map(|row| {
-                variables
-                    .iter()
-                    .zip(row)
-                    .map(|(variable, root)| {
-                        let value = rational_expression(root)
-                            .map_or(SolutionValue::Real(root.clone()), SolutionValue::Expression);
-                        (variable.clone(), value)
-                    })
-                    .collect()
-            })
-            .collect(),
-    ))
-}
-
-fn polynomial_generators(expressions: &[Expr]) -> PyResult<Option<Vec<Polynomial>>> {
-    let mut generators = Vec::with_capacity(expressions.len());
-    for expression in expressions {
-        let Ok(polynomial) = Polynomial::from_expr(expression) else {
-            return Ok(None);
-        };
-        generators.push(polynomial);
-    }
-    Ok(Some(generators))
-}
-
-fn nonzero_generators(generators: Vec<Polynomial>) -> Vec<Polynomial> {
-    generators
-        .into_iter()
-        .filter(|polynomial| !polynomial.is_zero())
-        .collect()
+fn real_system_solution(generators: &[Polynomial], variables: &[Symbol]) -> PyResult<Vec<Row>> {
+    let solutions = solve_real_polynomial_system_rur(generators, variables).map_err(symrs_error)?;
+    Ok(solutions
+        .solutions()
+        .iter()
+        .map(|row| {
+            variables
+                .iter()
+                .zip(row)
+                .map(|(variable, root)| {
+                    let value = rational_expression(root)
+                        .map_or(SolutionValue::Real(root.clone()), SolutionValue::Expression);
+                    (variable.clone(), value)
+                })
+                .collect()
+        })
+        .collect())
 }
 
 fn rational_expression(root: &RealAlgebraic) -> Option<Expr> {
@@ -967,5 +1085,105 @@ mod tests {
                 LinearOutcome::NotLinear,
             ));
         }
+    }
+
+    #[test]
+    fn solve_rational_derivative_preserves_the_parameter_pole() {
+        let w = Symbol::new("w");
+        let rho = Expr::symbol("rho");
+        let argument = Expr::symbol(w.name());
+        let expression = Expr::add([
+            argument.clone(),
+            Expr::mul([rho.clone(), Expr::pow(argument, -1).unwrap()]),
+        ]);
+        let derivative = symrs::differentiate(&expression, &w).unwrap();
+        let rows = solve(&[derivative], &[w]).unwrap();
+        let sqrt = Expr::apply("principal_power", [rho, Expr::rational(1, 2).unwrap()]);
+        let expected = [sqrt.clone(), Expr::mul([Expr::integer(-1), sqrt])];
+        assert_eq!(rows.len(), 2);
+        for expected in expected {
+            assert!(rows.iter().any(|row| {
+                let value = &row[0].1;
+                value.without_conditions() == expected
+                    && value.domain_conditions().iter().any(|condition| {
+                        matches!(condition, DomainCondition::NonZero(argument)
+                            if !argument.free_symbols_iter().any(|s| s.name() == "w"))
+                    })
+            }));
+        }
+    }
+
+    #[test]
+    fn solve_rational_equations_excludes_poles_cancelled_at_either_stage() {
+        let x = Symbol::new("x");
+        let quotient = symrs::parse_mathematica("(x^2 - 1)/(x - 1)").unwrap();
+        assert_eq!(
+            solve(&[quotient], std::slice::from_ref(&x)).unwrap(),
+            vec![vec![(x.clone(), Expr::integer(-1))]],
+        );
+
+        let already_cancelled = symrs::parse_mathematica("(x/x)*x").unwrap();
+        assert!(solve(&[already_cancelled], &[x]).unwrap().is_empty());
+    }
+
+    #[test]
+    fn solve_rational_equation_keeps_guards_out_of_opaque_parameter_values() {
+        let x = Symbol::new("x");
+        let parameter = Expr::apply("f", [Expr::symbol("a")]);
+        let equation = symrs::parse_mathematica("(x/x)*f[a] + x").unwrap();
+        let rows = solve(&[equation], std::slice::from_ref(&x)).unwrap();
+        let [row] = rows.as_slice() else {
+            panic!("expected one solution row");
+        };
+        let [(_, value)] = row.as_slice() else {
+            panic!("expected one assigned value");
+        };
+        assert_eq!(
+            value.without_conditions(),
+            Expr::mul([Expr::integer(-1), parameter])
+        );
+        assert!(!value.contains_symbol(&x));
+        assert!(
+            value
+                .domain_conditions()
+                .iter()
+                .any(|guard| matches!(guard, DomainCondition::NonZero(_)))
+        );
+    }
+
+    #[test]
+    fn solve_rational_system_filters_poles_using_the_entire_assignment() {
+        let x = Symbol::new("x");
+        let y = Symbol::new("y");
+        let equations = [
+            symrs::parse_mathematica("(x^2 - 1)/(x + 2)").unwrap(),
+            symrs::parse_mathematica("(y - x)/(y - 1)").unwrap(),
+        ];
+        assert_eq!(
+            solve(&equations, &[y.clone(), x.clone()]).unwrap(),
+            vec![vec![(y, Expr::integer(-1)), (x, Expr::integer(-1))]],
+        );
+    }
+
+    #[test]
+    fn solve_rational_identity_carries_its_domain_on_free_variables() {
+        let x = Symbol::new("x");
+        let argument = Expr::symbol(x.name());
+        let identity = symrs::parse_mathematica("x/x - 1").unwrap();
+        let expected = argument.with_domain_condition(DomainCondition::NonZero(argument.clone()));
+        assert_eq!(
+            solve(&[identity], std::slice::from_ref(&x)).unwrap(),
+            vec![vec![(x, expected)]]
+        );
+    }
+
+    #[test]
+    fn solve_rational_equation_checks_denominators_at_certified_real_roots() {
+        let x = Symbol::new("x");
+        let equations = [symrs::parse_mathematica("(x^5 - 2)/x").unwrap()];
+        let rows = solve_with_domain(&equations, &[x], SolveDomain::Reals).unwrap();
+        assert!(
+            matches!(rows.as_slice(), [row] if matches!(row.as_slice(), [(_, SolutionValue::Real(root))] if !root.is_zero()))
+        );
     }
 }

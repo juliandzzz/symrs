@@ -1,6 +1,9 @@
 #![allow(clippy::mutable_key_type)] // Expr caches a derived hash without affecting equality.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::{
+    cmp::Ordering,
+    collections::{BTreeMap, BTreeSet, HashMap},
+};
 
 use num_bigint::BigInt;
 use num_rational::BigRational;
@@ -10,8 +13,10 @@ use thiserror::Error;
 use crate::{DomainCondition, Expr, ExprView, FunctionSymbol, Symbol};
 
 use crate::math::{
-    MAX_TAYLOR_SERIES_ORDER, MAX_TAYLOR_SERIES_POWER_EXPONENT, REAL_POSITIVE_DOMAIN_PREDICATE,
-    SeriesError, TaylorSeries, taylor_series,
+    MAX_TAYLOR_SERIES_ORDER, MAX_TAYLOR_SERIES_POWER_EXPONENT,
+    RATIONAL_POWER_NONNEGATIVE_DOMAIN_PREDICATE, REAL_POSITIVE_DOMAIN_PREDICATE,
+    REAL_POWER_DOMAIN_PREDICATE, REAL_RATIONAL_POWER_DOMAIN_PREDICATE, SeriesError, TaylorSeries,
+    taylor_series,
 };
 
 /// Largest nonnegative exponent retained by a Laurent expansion.
@@ -74,6 +79,15 @@ pub enum LaurentError {
     /// A source predicate has no local real semantics known to this feature.
     #[error("unsupported source-domain predicate {name}")]
     UnsupportedDomainPredicate { name: String },
+    /// The input to the Puiseux power expansion was not a fractional power.
+    #[error("expected a fractional power for Puiseux expansion")]
+    ExpectedRationalPower,
+    /// An even root has a negative radicand on both sides, or a zero base is inverted.
+    #[error("rational power has no real branch near zero")]
+    NoRealPowerBranch,
+    /// A nested power would require algebraic (not rational) Laurent coefficients.
+    #[error("the leading coefficient of a nested rational power is not rational")]
+    NonRationalPowerCoefficient,
 }
 
 /// Domain certified for every successful Laurent expansion.
@@ -178,14 +192,15 @@ pub type AsymptoticSeries = LaurentSeries;
 /// Computes a sound Laurent expansion at zero through a nonnegative exponent.
 ///
 /// Supported expressions are rational constants, the selected variable,
-/// addition, multiplication, signed integer powers, and the existing exp, sin,
-/// cos, and log Taylor rules. Function arguments must be regular at zero; exp,
-/// sin, or cos of a pole are rejected as essential singularities, while log of
-/// a zero or pole is rejected as logarithmic. Negative powers require a
-/// determined nonzero leading Laurent coefficient.
+/// addition, multiplication, signed integer powers, nonvanishing rational powers
+/// with rational constant terms, and the existing exp, sin, cos, and log Taylor
+/// rules. Function arguments must be regular at zero; exp, sin, or cos of a pole
+/// are rejected as essential singularities, while log of a zero or pole is
+/// rejected as logarithmic. Negative powers require a determined nonzero
+/// leading Laurent coefficient.
 ///
 /// Successful results certify that inherited restrictions hold on both sides
-/// for some unspecified puncture radius. NonZero and real-positive conditions
+/// for some unspecified puncture radius. Supported sign and nonzero conditions
 /// are checked from exact local leading terms; arbitrary opaque predicates are
 /// rejected. Coefficients are exact rationals and the omitted tail is
 /// O(x^(order + 1)) on both sides. No convergence radius or error constant is
@@ -199,6 +214,76 @@ pub fn laurent_series(
     variable: &Symbol,
     order: usize,
 ) -> Result<LaurentSeries, LaurentError> {
+    with_laurent_precision(expression, variable, order, |evaluator| {
+        evaluator.evaluate_series(expression, order, expression.domain_conditions().to_vec())
+    })
+}
+
+/// Expands a real fractional power of a base with a rational Laurent expansion at zero.
+/// Retains terms whose exponent from zero is at most `order`, without an
+/// explicit remainder. The base must be certified on a two-sided punctured neighborhood;
+/// remainder. The base must be certified on a two-sided punctured neighborhood;
+/// the result represents the power on its locally valid real side(s), and retains
+/// source and function domain conditions. The `real_power` head additionally
+/// requires a strictly positive base even when its exponent is an exact fraction.
+/// An algebraic leading coefficient is kept exact.
+pub fn puiseux_power_series(
+    expression: &Expr,
+    variable: &Symbol,
+    order: usize,
+) -> Result<Expr, LaurentError> {
+    let (base, exponent, domain) = match expression.view() {
+        ExprView::RationalPow { base, exponent } => (base, exponent, None),
+        ExprView::Function {
+            function,
+            args: [base, exponent],
+        } if function.name() == "real_power"
+            && let Some(value) = exponent.as_rational()
+            && !value.is_integer() =>
+        {
+            let positive_base = DomainCondition::predicate(
+                REAL_POWER_DOMAIN_PREDICATE,
+                [base.clone(), exponent.clone()],
+            );
+            (base, value, Some(positive_base))
+        }
+        _ => return Err(LaurentError::ExpectedRationalPower),
+    };
+    check_rational_power_magnitude(exponent)?;
+    with_laurent_precision(expression, variable, order, |mut evaluator| {
+        let data = evaluator.evaluate(base)?;
+        let mut pending = base.domain_conditions().to_vec();
+        evaluator.verify_domain_conditions(&mut pending)?;
+        let result = puiseux_power(&data, exponent, domain.is_some(), variable, order)?;
+        Ok(result.with_conditions(
+            expression
+                .domain_conditions()
+                .iter()
+                .cloned()
+                .chain(evaluator.function_domain_conditions)
+                .chain(domain.clone()),
+        ))
+    })
+}
+
+/// Computes an exact asymptotic expansion at zero through order.
+///
+/// The supported grammar, domain certification, resource bounds, and remainder
+/// semantics are identical to laurent_series.
+pub fn asymptotic_series(
+    expression: &Expr,
+    variable: &Symbol,
+    order: usize,
+) -> Result<AsymptoticSeries, LaurentError> {
+    laurent_series(expression, variable, order)
+}
+
+fn with_laurent_precision<T>(
+    expression: &Expr,
+    variable: &Symbol,
+    order: usize,
+    expand: impl Fn(LaurentEvaluator<'_>) -> Result<T, LaurentError>,
+) -> Result<T, LaurentError> {
     if order > MAX_LAURENT_SERIES_ORDER {
         return Err(LaurentError::OrderLimitExceeded {
             requested: order,
@@ -216,11 +301,7 @@ pub fn laurent_series(
     let max_recurrence_order = (order + MAX_LAURENT_SERIES_ORDER).min(MAX_INTERNAL_ORDER);
     let mut recurrence_order = order.max(8);
     loop {
-        let result = LaurentEvaluator::new(variable, recurrence_order).evaluate_series(
-            expression,
-            order,
-            expression.domain_conditions().to_vec(),
-        );
+        let result = expand(LaurentEvaluator::new(variable, recurrence_order));
         if recurrence_order == max_recurrence_order
             || !result.as_ref().is_err_and(can_extend_precision)
         {
@@ -241,18 +322,6 @@ fn can_extend_precision(error: &LaurentError) -> bool {
             | LaurentError::UnsupportedEssentialSingularity { valuation: -1, .. }
             | LaurentError::UnsupportedLogarithmicSingularity { valuation: None }
     )
-}
-
-/// Computes an exact asymptotic expansion at zero through order.
-///
-/// The supported grammar, domain certification, resource bounds, and remainder
-/// semantics are identical to laurent_series.
-pub fn asymptotic_series(
-    expression: &Expr,
-    variable: &Symbol,
-    order: usize,
-) -> Result<AsymptoticSeries, LaurentError> {
-    laurent_series(expression, variable, order)
 }
 
 const MAX_INTERNAL_ORDER: usize = MAX_TAYLOR_SERIES_ORDER;
@@ -304,6 +373,19 @@ impl LaurentData {
         self.coefficients
             .first_key_value()
             .map(|(&degree, c)| (degree, c.clone()))
+    }
+    fn two_sided_sign(&self) -> Result<Option<Ordering>, LaurentError> {
+        match self.valuation() {
+            Some((valuation, _)) if valuation % 2 != 0 => Ok(None),
+            Some((_, leading)) => Ok(Some(leading.cmp(&BigRational::zero()))),
+            None if self.exact() => Ok(Some(Ordering::Equal)),
+            None => Err(self.undetermined_leading_term()),
+        }
+    }
+    fn undetermined_leading_term(&self) -> LaurentError {
+        LaurentError::LeadingTermUndetermined {
+            through: i32::try_from(self.known_through).expect("bounded finite precision"),
+        }
     }
     fn exact(&self) -> bool {
         self.known_through == INFINITY
@@ -409,10 +491,8 @@ impl<'a> LaurentEvaluator<'a> {
             ExprView::Pow { base, exponent } => {
                 power_laurent(&self.evaluate(base)?, exponent, self.recurrence_order)?
             }
-            ExprView::RationalPow { .. } => {
-                return Err(LaurentError::UnsupportedFunction {
-                    function: "rational power".to_owned(),
-                });
+            ExprView::RationalPow { base, exponent } => {
+                regular_rational_power(&self.evaluate(base)?, exponent, self.recurrence_order)?
             }
             ExprView::Function { function, args } => self.evaluate_function(function, args)?,
         };
@@ -512,6 +592,33 @@ impl<'a> LaurentEvaluator<'a> {
                             return Err(uncertified(&condition));
                         }
                         pending.extend(args[0].domain_conditions().iter().cloned());
+                    }
+                    DomainCondition::Predicate { name, args }
+                        if name.as_ref() == RATIONAL_POWER_NONNEGATIVE_DOMAIN_PREDICATE
+                            && args.len() == 1 =>
+                    {
+                        let sign = self.evaluate(&args[0])?.two_sided_sign()?;
+                        if !matches!(sign, Some(Ordering::Equal | Ordering::Greater)) {
+                            return Err(uncertified(&condition));
+                        }
+                        pending.extend(args[0].domain_conditions().iter().cloned());
+                    }
+                    DomainCondition::Predicate { name, args }
+                        if name.as_ref() == REAL_RATIONAL_POWER_DOMAIN_PREDICATE
+                            && args.len() == 2
+                            && args[1].as_rational().is_some() =>
+                    {
+                        let exponent = args[1].as_rational().expect("matched rational exponent");
+                        let valid = match self.evaluate(&args[0])?.two_sided_sign()? {
+                            Some(Ordering::Equal) => exponent.is_positive(),
+                            Some(Ordering::Greater) => true,
+                            Some(Ordering::Less) | None => !even_denominator(exponent),
+                        };
+                        if !valid {
+                            return Err(uncertified(&condition));
+                        }
+                        pending.extend(args[0].domain_conditions().iter().cloned());
+                        pending.extend(args[1].domain_conditions().iter().cloned());
                     }
                     DomainCondition::Predicate { name, .. } => {
                         return Err(LaurentError::UnsupportedDomainPredicate {
@@ -719,6 +826,185 @@ fn power_laurent(
         })
         .collect::<Result<BTreeMap<_, _>, LaurentError>>()?;
     Ok(normalized_data(result_valuation, known, terms))
+}
+
+fn puiseux_power(
+    base: &LaurentData,
+    exponent: &BigRational,
+    positive_base_only: bool,
+    variable: &Symbol,
+    order: usize,
+) -> Result<Expr, LaurentError> {
+    let Some((valuation, leading)) = base.valuation() else {
+        if base.exact() && positive_base_only {
+            return Err(LaurentError::NoRealPowerBranch);
+        }
+        return zero_base_power(base, exponent).map(|()| Expr::integer(0));
+    };
+    let shift = exponent * BigInt::from(valuation);
+    if positive_base_only && leading.is_negative() && valuation % 2 == 0 {
+        return Err(LaurentError::NoRealPowerBranch);
+    }
+    let x = Expr::symbol(variable.name());
+    let monomial = power_monomial(&x, valuation, &leading, &shift, exponent)?;
+    let remaining = BigRational::from_integer(BigInt::from(order)) - &shift;
+    if remaining.is_negative() {
+        return Ok(Expr::integer(0));
+    }
+    let order = remaining
+        .to_integer()
+        .to_usize()
+        .expect("bounded relative order");
+    let unit = unit_rational_power(base, valuation, &leading, exponent, order)?;
+    let unit = Expr::add(unit.into_iter().enumerate().filter_map(|(degree, c)| {
+        if c.is_zero() {
+            None
+        } else if degree == 0 {
+            Some(Expr::from_normalized_rational(c))
+        } else {
+            let power = Expr::pow(x.clone(), BigInt::from(degree)).expect("positive power");
+            Some(Expr::mul([Expr::from_normalized_rational(c), power]))
+        }
+    }));
+    Ok(Expr::mul([monomial, unit]))
+}
+
+fn power_monomial(
+    x: &Expr,
+    valuation: i64,
+    leading: &BigRational,
+    shift: &BigRational,
+    exponent: &BigRational,
+) -> Result<Expr, LaurentError> {
+    let even = even_denominator(exponent);
+    if even && leading.is_negative() && valuation % 2 == 0 {
+        return Err(LaurentError::NoRealPowerBranch);
+    }
+    let (coordinate, degree) = if even && valuation != 0 && valuation % 2 == 0 {
+        // A reduced exponent alone can lose the absolute value (e.g. sqrt(x²)).
+        let square = Expr::pow(x.clone(), 2).expect("positive power");
+        (square, shift / BigInt::from(2))
+    } else if even && leading.is_negative() {
+        (Expr::mul([Expr::integer(-1), x.clone()]), shift.clone())
+    } else {
+        (x.clone(), shift.clone())
+    };
+    let constant = if even { leading.abs() } else { leading.clone() };
+    let constant = Expr::pow_rational(Expr::from_normalized_rational(constant), exponent.clone())
+        .expect("nonzero constant on its real branch");
+    if degree.is_zero() {
+        Ok(constant)
+    } else {
+        let coordinate = Expr::pow_rational(coordinate, degree).expect("symbolic coordinate");
+        Ok(Expr::mul([constant, coordinate]))
+    }
+}
+
+fn regular_rational_power(
+    base: &LaurentData,
+    exponent: &BigRational,
+    order: usize,
+) -> Result<LaurentData, LaurentError> {
+    check_rational_power_magnitude(exponent)?;
+    let Some((valuation, leading)) = base.valuation() else {
+        return zero_base_power(base, exponent).map(|()| LaurentData::zero());
+    };
+    if valuation != 0 {
+        return Err(LaurentError::UnsupportedFunction {
+            function: "rational power of a zero or pole".to_owned(),
+        });
+    }
+    if leading.is_negative() && even_denominator(exponent) {
+        return Err(LaurentError::NoRealPowerBranch);
+    }
+    let constant = Expr::pow_rational(
+        Expr::from_normalized_rational(leading.clone()),
+        exponent.clone(),
+    )
+    .expect("nonzero constant on its real branch");
+    let constant = constant
+        .as_rational()
+        .ok_or(LaurentError::NonRationalPowerCoefficient)?;
+    if base.exact_constant() {
+        return Ok(LaurentData::rational(constant.clone()));
+    }
+    let order = base.known_through.min(order as i64);
+    let terms = unit_rational_power(base, 0, &leading, exponent, order as usize)?
+        .into_iter()
+        .enumerate()
+        .map(|(degree, coefficient)| (degree as i64, coefficient * constant))
+        .collect();
+    Ok(normalized_data(0, order, terms))
+}
+
+fn zero_base_power(base: &LaurentData, exponent: &BigRational) -> Result<(), LaurentError> {
+    if !base.exact() {
+        return Err(base.undetermined_leading_term());
+    }
+    if exponent.is_positive() {
+        Ok(())
+    } else {
+        Err(LaurentError::NoRealPowerBranch)
+    }
+}
+
+fn unit_rational_power(
+    base: &LaurentData,
+    valuation: i64,
+    leading: &BigRational,
+    exponent: &BigRational,
+    order: usize,
+) -> Result<Vec<BigRational>, LaurentError> {
+    if base.exact() && base.coefficients.len() == 1 {
+        return Ok(vec![BigRational::one()]);
+    }
+    if order > MAX_INTERNAL_ORDER {
+        return Err(LaurentError::OrderLimitExceeded {
+            requested: order,
+            maximum: MAX_INTERNAL_ORDER,
+        });
+    }
+    let needed = valuation + order as i64;
+    if needed > base.known_through {
+        return Err(LaurentError::InsufficientExpansionOrder {
+            requested: to_i32(needed)?,
+            maximum: to_i32(base.known_through)?,
+        });
+    }
+    let normalized = (1..=order)
+        .map(|degree| base.coefficient(valuation + degree as i64) / leading)
+        .collect::<Vec<_>>();
+    let mut result = Vec::with_capacity(order + 1);
+    result.push(BigRational::one());
+    // The generalized binomial coefficients satisfy U (U^a)' = a U' U^a.
+    let exponent_plus_one = exponent + BigRational::one();
+    for degree in 1..=order {
+        let n = BigInt::from(degree);
+        let coefficient: BigRational = (1..=degree)
+            .filter(|&j| !normalized[j - 1].is_zero())
+            .map(|j| {
+                let weight = &exponent_plus_one * BigInt::from(j) - &n;
+                weight * &normalized[j - 1] * &result[degree - j]
+            })
+            .sum();
+        result.push(coefficient / n);
+    }
+    Ok(result)
+}
+
+fn even_denominator(exponent: &BigRational) -> bool {
+    (exponent.denom() % 2u8).is_zero()
+}
+
+fn check_rational_power_magnitude(exponent: &BigRational) -> Result<(), LaurentError> {
+    let magnitude = exponent.numer().abs();
+    if magnitude > BigInt::from(MAX_TAYLOR_SERIES_POWER_EXPONENT) {
+        return Err(LaurentError::PowerLimitExceeded {
+            requested: magnitude,
+            maximum: MAX_TAYLOR_SERIES_POWER_EXPONENT,
+        });
+    }
+    Ok(())
 }
 
 fn power_regular_series(

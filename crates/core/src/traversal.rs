@@ -27,31 +27,85 @@ pub fn substitute(expr: &Expr, replacements: &HashMap<Expr, Expr>) -> Result<Exp
     if replacements.is_empty() {
         return Ok(expr.clone());
     }
-    Ok(substitute_inner(expr, replacements, &mut HashMap::new())?.into_owned())
+    Ok(substitute_inner(
+        expr,
+        &Substitution::Structural(replacements),
+        &mut HashMap::new(),
+    )?
+    .into_owned())
+}
+
+/// Simultaneously substitutes symbols by identity, independent of domain
+/// conditions attached to their occurrences. Conditions in `expr` are
+/// themselves substituted and retained.
+/// Calls `rebuild_function` when an application has substituted arguments.
+///
+/// # Errors
+/// Returns an expression error when a substituted power is undefined.
+pub fn substitute_symbols(
+    expr: &Expr,
+    replacements: &HashMap<Symbol, Expr>,
+    rebuild_function: fn(&str, Vec<Expr>) -> Result<Expr, ExprError>,
+) -> Result<Expr, ExprError> {
+    if replacements.is_empty() {
+        return Ok(expr.clone());
+    }
+    Ok(substitute_inner(
+        expr,
+        &Substitution::Symbols {
+            replacements,
+            rebuild_function,
+        },
+        &mut HashMap::new(),
+    )?
+    .into_owned())
+}
+
+enum Substitution<'a> {
+    Structural(&'a HashMap<Expr, Expr>),
+    Symbols {
+        replacements: &'a HashMap<Symbol, Expr>,
+        rebuild_function: fn(&str, Vec<Expr>) -> Result<Expr, ExprError>,
+    },
+}
+
+impl Substitution<'_> {
+    fn get(&self, expr: &Expr) -> Option<&Expr> {
+        match self {
+            Self::Symbols { replacements, .. } => replacements.get(expr.as_symbol()?),
+            Self::Structural(replacements) => replacements.get(expr).or_else(|| {
+                if expr.domain_conditions().is_empty() {
+                    return None;
+                }
+                // A structural key can match a value with additional root guards.
+                replacements.iter().find_map(|(key, replacement)| {
+                    (key.with_conditions(expr.domain_conditions().iter().cloned()) == *expr)
+                        .then_some(replacement)
+                })
+            }),
+        }
+    }
+
+    fn rebuild_function(&self, name: &str, args: Vec<Expr>) -> Result<Expr, ExprError> {
+        match self {
+            Self::Structural(_) => Ok(Expr::apply(name, args)),
+            Self::Symbols {
+                rebuild_function, ..
+            } => rebuild_function(name, args),
+        }
+    }
 }
 
 fn substitute_inner<'a>(
     expr: &'a Expr,
-    replacements: &HashMap<Expr, Expr>,
+    replacements: &Substitution<'_>,
     memo: &mut HashMap<&'a Expr, Cow<'a, Expr>>,
 ) -> Result<Cow<'a, Expr>, ExprError> {
     if let Some(result) = memo.get(expr) {
         return Ok(result.clone());
     }
 
-    // A value can acquire root domain conditions after its substitution key was
-    // created. Match the same value with those conditions attached so the value
-    // is replaced while its conditions are still transformed and preserved.
-    let replacement = replacements.get(expr).or_else(|| {
-        if expr.domain_conditions().is_empty() {
-            return None;
-        }
-        replacements.iter().find_map(|(key, replacement)| {
-            (key.with_conditions(expr.domain_conditions().iter().cloned()) == *expr)
-                .then_some(replacement)
-        })
-    });
-    if let Some(replacement) = replacement {
+    if let Some(replacement) = replacements.get(expr) {
         let result = match substitute_conditions(expr.domain_conditions(), replacements, memo)? {
             Some(conditions) => replacement.with_conditions(conditions),
             None if expr.domain_conditions().is_empty() => replacement.clone(),
@@ -84,7 +138,7 @@ fn substitute_inner<'a>(
         }
         ExprView::Function { function, args } => {
             match substitute_slice(args, replacements, memo)? {
-                Some(rebuilt_args) => Cow::Owned(Expr::apply(function.name(), rebuilt_args)),
+                Some(args) => Cow::Owned(replacements.rebuild_function(function.name(), args)?),
                 None => Cow::Borrowed(expr),
             }
         }
@@ -107,7 +161,7 @@ fn substitute_inner<'a>(
 
 fn substitute_slice<'a>(
     items: &'a [Expr],
-    replacements: &HashMap<Expr, Expr>,
+    replacements: &Substitution<'_>,
     memo: &mut HashMap<&'a Expr, Cow<'a, Expr>>,
 ) -> Result<Option<Vec<Expr>>, ExprError> {
     let mut rebuilt: Option<Vec<Expr>> = None;
@@ -127,7 +181,7 @@ fn substitute_slice<'a>(
 
 fn substitute_conditions<'a>(
     conditions: &'a [DomainCondition],
-    replacements: &HashMap<Expr, Expr>,
+    replacements: &Substitution<'_>,
     memo: &mut HashMap<&'a Expr, Cow<'a, Expr>>,
 ) -> Result<Option<Vec<DomainCondition>>, ExprError> {
     if conditions.is_empty() {
@@ -247,6 +301,30 @@ mod tests {
     }
 
     #[test]
+    fn symbol_substitution_matches_bare_and_guarded_occurrences() {
+        let x = Expr::symbol("x");
+        let guarded = x
+            .clone()
+            .with_domain_condition(DomainCondition::predicate("positive", [x.clone()]));
+        let expr = Expr::apply("f", [x.clone(), guarded]);
+        let replacements = HashMap::from([(x.as_symbol().unwrap().clone(), Expr::integer(2))]);
+        let result = substitute_symbols(&expr, &replacements, |name, args| {
+            Ok(Expr::apply(name, args))
+        })
+        .expect("symbol substitution");
+        let two = Expr::integer(2);
+        let expected = Expr::apply(
+            "f",
+            [
+                two.clone(),
+                two.clone()
+                    .with_domain_condition(DomainCondition::predicate("positive", [two])),
+            ],
+        );
+        assert_eq!(result, expected);
+    }
+
+    #[test]
     fn free_variables_include_guard_expressions() {
         let x = Expr::symbol("x");
         let y = Expr::symbol("y");
@@ -346,7 +424,12 @@ mod tests {
         let untouched = Expr::add([Expr::apply("f", [y.clone()]), Expr::integer(3)]);
         let replacements = HashMap::from([(x.clone(), Expr::integer(5))]);
         let mut memo = HashMap::new();
-        let cow = substitute_inner(&untouched, &replacements, &mut memo).unwrap();
+        let cow = substitute_inner(
+            &untouched,
+            &Substitution::Structural(&replacements),
+            &mut memo,
+        )
+        .unwrap();
         assert!(matches!(cow, Cow::Borrowed(_)));
         assert_eq!(cow.as_ref(), &untouched);
 

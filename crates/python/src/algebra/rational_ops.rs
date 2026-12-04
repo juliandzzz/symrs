@@ -1,6 +1,6 @@
 //! Algebraic rational-function operations: `together`, `apart`, and `cancel`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use num_bigint::BigInt;
 use pyo3::prelude::*;
@@ -17,17 +17,28 @@ pub(crate) struct AtomProtector {
 }
 
 impl AtomProtector {
-    pub(crate) fn protect(expression: &Expr) -> PyResult<(Expr, Self)> {
-        let (mut protected, protector) = Self::protect_all(std::slice::from_ref(expression))?;
+    fn protect(expression: &Expr, reserved: &[Symbol]) -> PyResult<(Expr, Self)> {
+        let (mut protected, protector) =
+            Self::protect_all(std::slice::from_ref(expression), reserved)?;
         let value = protected.remove(0);
         Ok((value, protector))
     }
 
-    pub(crate) fn protect_all(expressions: &[Expr]) -> PyResult<(Vec<Expr>, Self)> {
+    pub(crate) fn protect_all(
+        expressions: &[Expr],
+        reserved: &[Symbol],
+    ) -> PyResult<(Vec<Expr>, Self)> {
+        let reserved = reserved
+            .iter()
+            .chain(expressions.iter().flat_map(Expr::free_symbols_iter))
+            .collect::<HashSet<_>>();
+        let mut fresh_symbols = (0usize..)
+            .map(|index| Symbol::new(format!("__cas_atom_{index}")))
+            .filter(|symbol| !reserved.contains(symbol));
         let mut atoms = Vec::new();
         let protected = expressions
             .iter()
-            .map(|expression| protect_node(expression, &mut atoms))
+            .map(|expression| protect_node(expression, &mut atoms, &mut fresh_symbols))
             .collect::<PyResult<Vec<_>>>()?;
         Ok((protected, Self { atoms }))
     }
@@ -45,7 +56,11 @@ impl AtomProtector {
     }
 }
 
-fn protect_node(expression: &Expr, atoms: &mut Vec<(Symbol, Expr)>) -> PyResult<Expr> {
+fn protect_node(
+    expression: &Expr,
+    atoms: &mut Vec<(Symbol, Expr)>,
+    fresh_symbols: &mut impl Iterator<Item = Symbol>,
+) -> PyResult<Expr> {
     match expression.view() {
         ExprView::Function { .. } | ExprView::RationalPow { .. } => {
             let key = expression.without_conditions();
@@ -55,24 +70,27 @@ fn protect_node(expression: &Expr, atoms: &mut Vec<(Symbol, Expr)>) -> PyResult<
             {
                 return Ok(Expr::symbol(existing.name()));
             }
-            let symbol = Symbol::new(format!("__cas_atom_{}", atoms.len()));
+            let symbol = fresh_symbols
+                .next()
+                .expect("fresh symbol stream is unbounded");
             atoms.push((symbol.clone(), expression.clone()));
             Ok(Expr::symbol(symbol.name()))
         }
         ExprView::Add(terms) => Ok(Expr::add(
             terms
                 .iter()
-                .map(|term| protect_node(term, atoms))
+                .map(|term| protect_node(term, atoms, fresh_symbols))
                 .collect::<PyResult<Vec<_>>>()?,
         )),
         ExprView::Mul(factors) => Ok(Expr::mul(
             factors
                 .iter()
-                .map(|factor| protect_node(factor, atoms))
+                .map(|factor| protect_node(factor, atoms, fresh_symbols))
                 .collect::<PyResult<Vec<_>>>()?,
         )),
         ExprView::Pow { base, exponent } => {
-            Expr::pow(protect_node(base, atoms)?, exponent.clone()).map_err(symrs_error)
+            Expr::pow(protect_node(base, atoms, fresh_symbols)?, exponent.clone())
+                .map_err(symrs_error)
         }
         _ => Ok(expression.clone()),
     }
@@ -85,7 +103,7 @@ fn rational_form(expression: &Expr) -> PyResult<RationalFunction> {
 /// Combines an additive expression over a single common denominator.
 pub(crate) fn together(expression: &Expr) -> PyResult<Expr> {
     let normalized = symrs::combine_fractional_powers(expression, None);
-    let (protected, protector) = AtomProtector::protect(&normalized)?;
+    let (protected, protector) = AtomProtector::protect(&normalized, &[])?;
     let combined = rational_form(&protected)?.to_expr().map_err(symrs_error)?;
     let restored = protector.restore(&combined)?;
     Ok(symrs::combine_fractional_powers(&restored, None))
@@ -94,7 +112,7 @@ pub(crate) fn together(expression: &Expr) -> PyResult<Expr> {
 /// Cancels common polynomial factors in every rational subexpression.
 pub(crate) fn cancel(expression: &Expr) -> PyResult<Expr> {
     let normalized = symrs::combine_fractional_powers(expression, None);
-    let (protected, protector) = AtomProtector::protect(&normalized)?;
+    let (protected, protector) = AtomProtector::protect(&normalized, &[])?;
     let cancelled = rational_form(&protected)?.to_expr().map_err(symrs_error)?;
     let restored = protector.restore(&cancelled)?;
     Ok(symrs::combine_fractional_powers(&restored, None))
@@ -107,7 +125,8 @@ fn fraction_piece(numerator: &Expr, denominator: &Expr, multiplicity: u32) -> Py
 
 /// Decomposes a rational expression into partial fractions with respect to `variable`.
 pub(crate) fn apart(expression: &Expr, variable: &Symbol) -> PyResult<Expr> {
-    let (protected, protector) = AtomProtector::protect(expression)?;
+    let (protected, protector) =
+        AtomProtector::protect(expression, std::slice::from_ref(variable))?;
     let rational = rational_form(&protected)?;
     let univariate = [rational.numerator(), rational.denominator()]
         .iter()
@@ -143,4 +162,24 @@ pub(crate) fn apart(expression: &Expr, variable: &Symbol) -> PyResult<Expr> {
         Expr::add(pieces)
     };
     protector.restore(&decomposition)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opaque_atom_names_do_not_collide_with_source_or_reserved_symbols() {
+        let existing = Expr::symbol("__cas_atom_0");
+        let variable = Symbol::new("__cas_atom_1");
+        let opaque = Expr::apply("f", [existing.clone()]);
+        let input = Expr::add([existing.clone(), opaque]);
+        let (protected, protector) =
+            AtomProtector::protect_all(std::slice::from_ref(&input), &[variable]).unwrap();
+        assert_eq!(
+            protected,
+            [Expr::add([existing, Expr::symbol("__cas_atom_2")])]
+        );
+        assert_eq!(protector.restore(&protected[0]).unwrap(), input);
+    }
 }

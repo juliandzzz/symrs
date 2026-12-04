@@ -1,6 +1,6 @@
 # Exact mathematics, from symbols to numbers
 
-SymRS is a Python computer algebra system with a 30-crate Rust engine for exact symbolic computation. Build and transform expressions, eliminate quantifiers over integers and reals, solve domain physics and engineering models, or scale across Rayon and MPI clusters.
+SymRS is a Python computer algebra system with a 32-crate Rust engine for exact symbolic computation. Build and transform expressions, eliminate quantifiers over integers and reals, solve domain physics and engineering models, or scale across Rayon and MPI clusters.
 
 [Start the tutorial](tutorial/index.md){ .md-button .md-button--primary } [Browse the API](reference/index.md){ .md-button }
 
@@ -43,7 +43,15 @@ print(evaluate({"x": 0.0}))                   # 0.0
 
 -   **[Mathematics](math/symbolic_core.md)**
 
-    Algebra, Gröbner bases, real CAD/QE, tensors, differential geometry, ODEs/PDEs, probability, and SDEs.
+    Exact normal forms, Gröbner bases, CAD/QE, approximation, symplectic and gauge geometry, FEEC, Markov chains, and stochastic calculus.
+
+-   **[Algebraic Number Theory](math/ant.md)**
+
+    Factor ideals, lift $p$-adic roots, construct splitting fields, and compute elliptic curve and modular form invariants.
+
+-   **[Algebraic Topology](math/topology.md)**
+
+    Compute integral torsion, cup products, persistence barcodes, fundamental groups, and derived functors.
 
 -   **[Compute & HPC](compute/compiled_evaluation.md)**
 
@@ -51,11 +59,11 @@ print(evaluate({"x": 0.0}))                   # 0.0
 
 -   **[Physics](physics/hep.md)**
 
-    HEP scattering & loop IBP, general relativity, quantum info, string/CFT, condensed matter, gravity/BHPT, QFT, statmech, continuum, and AMO/optics.
+    HEP scattering, loop IBP and positive geometry, general relativity, quantum info, string/CFT, condensed matter, gravity/BHPT, QFT, statmech, continuum, and AMO/optics.
 
 -   **[CS, Logic & Verification](cs/logic.md)**
 
-    Presburger/ACF QE, Craig interpolation, sequent calculi, rewriting, automata, SMT-NRA verification, TCS, cryptography, and ML theory.
+    Presburger/ACF QE, Craig interpolation, first-order proofs, temporal model checking, automata, SMT-NRA, matroids, interactive proofs, cryptography, and ML theory.
 
 -   **[Engineering & Bioscience](engineering/control.md)**
 

@@ -30,6 +30,7 @@ pub mod spinor;
 pub use lorentz::{form, index, kinematics, tensor};
 pub use symrs_core::Expr;
 
+pub use amplitude::positive_geometry;
 pub use amplitude::{AmplitudeError, AmplitudeOptions, average_initial, sum_spins};
 pub use baikov::{
     BaikovError, BaikovRepresentation, CriticalPointSystem, KinematicPoint, LandauError,

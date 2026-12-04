@@ -2,7 +2,11 @@ use std::collections::BTreeSet;
 
 use num_bigint::BigInt;
 use num_rational::BigRational;
-use num_traits::{One, Signed, Zero};
+use num_traits::Zero;
+
+use symrs_algebra::linear::normal_forms::{
+    DenseMatrix, NormalFormError, NormalFormLimits, integer_smith_form_with_limits,
+};
 
 use super::field::{FieldWork, is_constant};
 use super::{
@@ -206,40 +210,48 @@ impl SymbolicExprMatrix {
         ] {
             check_dense_cells(rows, columns, limits)?;
         }
-        let mut values = vec![vec![BigInt::zero(); self.columns]; self.rows];
+        let mut entries = vec![BigInt::zero(); self.rows * self.columns];
         for (row, column, expr) in self.iter_stored() {
             let integer = expr
                 .as_rational()
                 .filter(|value| value.is_integer())
                 .ok_or(SymbolicMatrixError::NonIntegerEntry { row, column })?;
-            values[row][column] = integer.to_integer();
+            entries[row * self.columns + column] = integer.to_integer();
         }
-        let mut smith = SmithReduction {
-            columns: self.columns,
-            values,
-            left: dense_identity(self.rows, BigInt::zero(), BigInt::one()),
-            right_transposed: dense_identity(self.columns, BigInt::zero(), BigInt::one()),
-            remaining: limits.max_scalar_operations,
-        };
-        for index in 0..self.rows.min(self.columns) {
-            if !smith.reduce_pivot(index, limits)? {
-                break;
-            }
-        }
-        let make = |rows, columns, values, transpose| {
+        let input = DenseMatrix::new(self.rows, self.columns, entries)
+            .expect("validated dimensions match row-major entry count");
+        let nf_limits = NormalFormLimits::default()
+            .with_max_matrix_entries(limits.max_input_entries)
+            .with_max_operations(limits.max_scalar_operations);
+        let (normal, left, right) =
+            integer_smith_form_with_limits(&input, nf_limits).map_err(|err| match err {
+                NormalFormError::Operations { limit } => {
+                    resource_limit(SymbolicMatrixResource::ScalarOperations, limit)
+                }
+                NormalFormError::CoefficientBits { limit } => {
+                    resource_limit(SymbolicMatrixResource::ExpressionNodes, limit as usize)
+                }
+                _ => resource_limit(
+                    SymbolicMatrixResource::InputEntries,
+                    limits.max_input_entries,
+                ),
+            })?;
+        let make = |matrix: &DenseMatrix<BigInt>| {
+            let sparse = (0..matrix.rows()).flat_map(|row| {
+                (0..matrix.cols()).filter_map(move |column| {
+                    let value = &matrix[(row, column)];
+                    (!value.is_zero()).then(|| (row, column, Expr::integer(value.clone())))
+                })
+            });
             Self::from_decomposition_entries(
-                rows,
-                columns,
-                integer_entries(values, transpose),
+                matrix.rows(),
+                matrix.cols(),
+                sparse,
                 &self.domain_conditions,
                 limits,
             )
         };
-        Ok((
-            make(self.rows, self.rows, smith.left, false)?,
-            make(self.rows, self.columns, smith.values, false)?,
-            make(self.columns, self.columns, smith.right_transposed, true)?,
-        ))
+        Ok((make(&left)?, make(&normal)?, make(&right)?))
     }
 
     fn dense_field(
@@ -362,170 +374,4 @@ fn field_dot(
 fn half_power(base: Expr, numerator: i32) -> Expr {
     Expr::pow_rational(base, BigRational::new(numerator.into(), 2.into()))
         .expect("a positive squared norm or Cholesky pivot has a real half power")
-}
-
-struct SmithReduction {
-    columns: usize,
-    values: Vec<Vec<BigInt>>,
-    left: Vec<Vec<BigInt>>,
-    right_transposed: Vec<Vec<BigInt>>,
-    remaining: usize,
-}
-
-impl SmithReduction {
-    fn reduce_pivot(
-        &mut self,
-        pivot: usize,
-        limits: SymbolicMatrixLimits,
-    ) -> Result<bool, SymbolicMatrixError> {
-        let Some((row, column)) = self.trailing_entry(pivot, |value| !value.is_zero()) else {
-            return Ok(false);
-        };
-        self.swap_rows(pivot, row);
-        self.swap_columns(pivot, column);
-        // Euclidean remainders strictly decrease the pivot magnitude; a nondivisible
-        // trailing entry is fed back into the pivot row before advancing.
-        'reduce: loop {
-            for row in pivot + 1..self.values.len() {
-                if !self.values[row][pivot].is_zero() {
-                    let quotient = &self.values[row][pivot] / &self.values[pivot][pivot];
-                    self.add_row(row, pivot, -quotient, limits)?;
-                    if !self.values[row][pivot].is_zero() {
-                        self.swap_rows(pivot, row);
-                        continue 'reduce;
-                    }
-                }
-            }
-            for column in pivot + 1..self.columns {
-                if !self.values[pivot][column].is_zero() {
-                    let quotient = &self.values[pivot][column] / &self.values[pivot][pivot];
-                    self.add_column(column, pivot, -quotient, limits)?;
-                    if !self.values[pivot][column].is_zero() {
-                        self.swap_columns(pivot, column);
-                        continue 'reduce;
-                    }
-                }
-            }
-            let diagonal = &self.values[pivot][pivot];
-            if let Some((row, _)) =
-                self.trailing_entry(pivot + 1, |value| !(value % diagonal).is_zero())
-            {
-                self.add_row(pivot, row, BigInt::one(), limits)?;
-            } else {
-                break;
-            }
-        }
-        if self.values[pivot][pivot].is_negative() {
-            self.charge(self.columns + self.values.len(), limits)?;
-            for value in self.values[pivot].iter_mut().chain(&mut self.left[pivot]) {
-                *value = -std::mem::take(value);
-            }
-        }
-        Ok(true)
-    }
-
-    fn trailing_entry(
-        &self,
-        start: usize,
-        predicate: impl Fn(&BigInt) -> bool,
-    ) -> Option<(usize, usize)> {
-        for (row, values) in self.values.iter().enumerate().skip(start) {
-            if let Some(column) = values[start..].iter().position(&predicate) {
-                return Some((row, start + column));
-            }
-        }
-        None
-    }
-
-    fn swap_rows(&mut self, left: usize, right: usize) {
-        self.values.swap(left, right);
-        self.left.swap(left, right);
-    }
-
-    fn swap_columns(&mut self, left: usize, right: usize) {
-        for row in &mut self.values {
-            row.swap(left, right);
-        }
-        self.right_transposed.swap(left, right);
-    }
-
-    fn add_row(
-        &mut self,
-        target: usize,
-        source: usize,
-        scale: BigInt,
-        limits: SymbolicMatrixLimits,
-    ) -> Result<(), SymbolicMatrixError> {
-        self.charge(self.columns + self.values.len(), limits)?;
-        add_integer_row(&mut self.values, target, source, &scale);
-        add_integer_row(&mut self.left, target, source, &scale);
-        Ok(())
-    }
-
-    fn add_column(
-        &mut self,
-        target: usize,
-        source: usize,
-        scale: BigInt,
-        limits: SymbolicMatrixLimits,
-    ) -> Result<(), SymbolicMatrixError> {
-        self.charge(self.columns + self.values.len(), limits)?;
-        for row in &mut self.values {
-            let update = &row[source] * &scale;
-            row[target] += update;
-        }
-        add_integer_row(&mut self.right_transposed, target, source, &scale);
-        Ok(())
-    }
-
-    fn charge(
-        &mut self,
-        count: usize,
-        limits: SymbolicMatrixLimits,
-    ) -> Result<(), SymbolicMatrixError> {
-        self.remaining = self.remaining.checked_sub(count).ok_or_else(|| {
-            resource_limit(
-                SymbolicMatrixResource::ScalarOperations,
-                limits.max_scalar_operations,
-            )
-        })?;
-        Ok(())
-    }
-}
-
-fn add_integer_row(matrix: &mut [Vec<BigInt>], target: usize, source: usize, scale: &BigInt) {
-    let (target, source) = if target > source {
-        let (leading, trailing) = matrix.split_at_mut(target);
-        (&mut trailing[0], &leading[source])
-    } else {
-        let (leading, trailing) = matrix.split_at_mut(source);
-        (&mut leading[target], &trailing[0])
-    };
-    for (value, update) in target.iter_mut().zip(source) {
-        *value += update * scale;
-    }
-}
-
-fn integer_entries(
-    values: Vec<Vec<BigInt>>,
-    transpose: bool,
-) -> impl Iterator<Item = (usize, usize, Expr)> {
-    values
-        .into_iter()
-        .enumerate()
-        .flat_map(move |(row, values)| {
-            values
-                .into_iter()
-                .enumerate()
-                .filter_map(move |(column, value)| {
-                    (!value.is_zero()).then(|| {
-                        let (i, j) = if transpose {
-                            (column, row)
-                        } else {
-                            (row, column)
-                        };
-                        (i, j, Expr::integer(value))
-                    })
-                })
-        })
 }

@@ -13,12 +13,12 @@ type Decoding = (Vec<u64>, Vec<(usize, u64)>);
 /// Input symbols are canonical residues 0 <= x < p.
 #[pyclass(frozen, eq, name = "LinearCode", module = "symrs.crypto")]
 #[derive(PartialEq)]
-pub(super) struct PyLinearCode(LinearCode);
+pub(super) struct PyLinearCode(pub(super) LinearCode);
 
 /// A generalized Reed–Solomon code evaluating degree < dimension polynomials.
 /// Input symbols and evaluation points are canonical residues 0 <= x < p.
 #[pyclass(frozen, name = "ReedSolomonCode", module = "symrs.crypto")]
-pub(super) struct PyReedSolomonCode(ReedSolomonCode<PrimeField>);
+pub(super) struct PyReedSolomonCode(pub(super) ReedSolomonCode<PrimeField>);
 
 #[pymethods]
 impl PyLinearCode {

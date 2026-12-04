@@ -1,5 +1,7 @@
 """Type stubs for the compiled Rust extension module `symrs._symrs`."""
 
+from __future__ import annotations
+
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from decimal import Decimal
 from fractions import Fraction
@@ -21,6 +23,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ._amo_optics_stubs import _AmoOpticsModule
+from ._ant_stubs import _AntModule
 from ._bio_stubs import _BioModule
 from ._condmat_stubs import _CondmatModule
 from ._continuum_stubs import _ContinuumModule
@@ -42,12 +45,337 @@ from ._domain_stubs import (
 )
 from ._gravity_stubs import _GravityModule
 from ._logic_stubs import _LogicModule, _LogicQe
+from ._math_ext_stubs import (
+    BarycentricInterpolator as BarycentricInterpolator,
+)
+from ._math_ext_stubs import (
+    BraidedFusionCategory as BraidedFusionCategory,
+)
+from ._math_ext_stubs import (
+    BSpline as BSpline,
+)
+from ._math_ext_stubs import (
+    CenterManifoldJet as CenterManifoldJet,
+)
+from ._math_ext_stubs import (
+    CharacterTable as CharacterTable,
+)
+from ._math_ext_stubs import (
+    ChebyshevSeries as ChebyshevSeries,
+)
+from ._math_ext_stubs import (
+    ClassicalSymbol as ClassicalSymbol,
+)
+from ._math_ext_stubs import (
+    Contour as Contour,
+)
+from ._math_ext_stubs import (
+    CycleIndex as CycleIndex,
+)
+from ._math_ext_stubs import (
+    Egf as Egf,
+)
+from ._math_ext_stubs import (
+    EhrhartQuasiPolynomial as EhrhartQuasiPolynomial,
+)
+from ._math_ext_stubs import (
+    EnvelopingAlgebra as EnvelopingAlgebra,
+)
+from ._math_ext_stubs import (
+    ExactFloquet as ExactFloquet,
+)
+from ._math_ext_stubs import (
+    FaceLattice as FaceLattice,
+)
+from ._math_ext_stubs import (
+    FenchelConjugate as FenchelConjugate,
+)
+from ._math_ext_stubs import (
+    FiniteGroup as FiniteGroup,
+)
+from ._math_ext_stubs import (
+    FiniteRelation as FiniteRelation,
+)
+from ._math_ext_stubs import (
+    FormalContext as FormalContext,
+)
+from ._math_ext_stubs import (
+    FourierSeries as FourierSeries,
+)
+from ._math_ext_stubs import (
+    FredholmKernel as FredholmKernel,
+)
+from ._math_ext_stubs import (
+    FredholmSolution as FredholmSolution,
+)
+from ._math_ext_stubs import (
+    FundamentalSolution as FundamentalSolution,
+)
+from ._math_ext_stubs import (
+    FusionRing as FusionRing,
+)
+from ._math_ext_stubs import (
+    GaloisConnection as GaloisConnection,
+)
+from ._math_ext_stubs import (
+    GevreyTransseries as GevreyTransseries,
+)
+from ._math_ext_stubs import (
+    Grassmann as Grassmann,
+)
+from ._math_ext_stubs import (
+    GreenKernel as GreenKernel,
+)
+from ._math_ext_stubs import (
+    HeytingAlgebra as HeytingAlgebra,
+)
+from ._math_ext_stubs import (
+    HopfAlgebra as HopfAlgebra,
+)
+from ._math_ext_stubs import (
+    IntegralExpansion as IntegralExpansion,
+)
+from ._math_ext_stubs import (
+    Lattice as Lattice,
+)
+from ._math_ext_stubs import (
+    LieSuperalgebra as LieSuperalgebra,
+)
+from ._math_ext_stubs import (
+    MilpResult as MilpResult,
+)
+from ._math_ext_stubs import (
+    MinCostFlowResult as MinCostFlowResult,
+)
+from ._math_ext_stubs import (
+    Mobius as Mobius,
+)
+from ._math_ext_stubs import (
+    ModularData as ModularData,
+)
+from ._math_ext_stubs import (
+    Ogf as Ogf,
+)
+from ._math_ext_stubs import (
+    PadeApproximant as PadeApproximant,
+)
+from ._math_ext_stubs import (
+    Permutation as Permutation,
+)
+from ._math_ext_stubs import (
+    PhaseSpace as PhaseSpace,
+)
+from ._math_ext_stubs import (
+    PlaneCurve as PlaneCurve,
+)
+from ._math_ext_stubs import (
+    PlaneSingularity as PlaneSingularity,
+)
+from ._math_ext_stubs import (
+    Polyhedron as Polyhedron,
+)
+from ._math_ext_stubs import (
+    PontryaginConditions as PontryaginConditions,
+)
+from ._math_ext_stubs import (
+    Poset as Poset,
+)
+from ._math_ext_stubs import (
+    ProjectiveIntersection as ProjectiveIntersection,
+)
+from ._math_ext_stubs import (
+    PuiseuxBranch as PuiseuxBranch,
+)
+from ._math_ext_stubs import (
+    RemezApproximation as RemezApproximation,
+)
+from ._math_ext_stubs import (
+    SingularityTransfer as SingularityTransfer,
+)
+from ._math_ext_stubs import (
+    SpeciesCycleIndex as SpeciesCycleIndex,
+)
+from ._math_ext_stubs import (
+    Subdifferential as Subdifferential,
+)
+from ._math_ext_stubs import (
+    SuperMatrix as SuperMatrix,
+)
+from ._math_ext_stubs import (
+    TropicalMatrix as TropicalMatrix,
+)
+from ._math_ext_stubs import (
+    TropicalPolynomial as TropicalPolynomial,
+)
+from ._math_ext_stubs import (
+    UqSl2 as UqSl2,
+)
+from ._math_ext_stubs import (
+    VariationalJet as VariationalJet,
+)
+from ._math_ext_stubs import (
+    VariationalProblem as VariationalProblem,
+)
+from ._math_ext_stubs import (
+    VolterraConvolution as VolterraConvolution,
+)
+from ._math_ext_stubs import (
+    WkbExpansion as WkbExpansion,
+)
+from ._math_ext_stubs import (
+    analyze_dcp as analyze_dcp,
+)
+from ._math_ext_stubs import (
+    borel_pade as borel_pade,
+)
+from ._math_ext_stubs import (
+    borel_ray_poles as borel_ray_poles,
+)
+from ._math_ext_stubs import (
+    borel_transform as borel_transform,
+)
+from ._math_ext_stubs import (
+    bspline_basis as bspline_basis,
+)
+from ._math_ext_stubs import (
+    center_manifold as center_manifold,
+)
+from ._math_ext_stubs import (
+    chebyshev_interpolant as chebyshev_interpolant,
+)
+from ._math_ext_stubs import (
+    classify_linearization as classify_linearization,
+)
+from ._math_ext_stubs import (
+    distributional_derivative as distributional_derivative,
+)
+from ._math_ext_stubs import (
+    dominant_balances as dominant_balances,
+)
+from ._math_ext_stubs import (
+    fenchel_conjugate as fenchel_conjugate,
+)
+from ._math_ext_stubs import (
+    floquet_piecewise_constant as floquet_piecewise_constant,
+)
+from ._math_ext_stubs import (
+    heat_fundamental_solution as heat_fundamental_solution,
+)
+from ._math_ext_stubs import (
+    hermite_normal_form as hermite_normal_form,
+)
+from ._math_ext_stubs import (
+    hilbert_transform as hilbert_transform,
+)
+from ._math_ext_stubs import (
+    is_convex_polynomial as is_convex_polynomial,
+)
+from ._math_ext_stubs import (
+    is_totally_unimodular as is_totally_unimodular,
+)
+from ._math_ext_stubs import (
+    jordan_normal_form as jordan_normal_form,
+)
+from ._math_ext_stubs import (
+    joukowski as joukowski,
+)
+from ._math_ext_stubs import (
+    kantorovich_transport as kantorovich_transport,
+)
+from ._math_ext_stubs import (
+    laplace_fundamental_solution as laplace_fundamental_solution,
+)
+from ._math_ext_stubs import (
+    laplace_interior as laplace_interior,
+)
+from ._math_ext_stubs import (
+    linearize_equilibrium as linearize_equilibrium,
+)
+from ._math_ext_stubs import (
+    min_cost_flow as min_cost_flow,
+)
+from ._math_ext_stubs import (
+    pade_approximant as pade_approximant,
+)
+from ._math_ext_stubs import (
+    piecewise_jump_derivative as piecewise_jump_derivative,
+)
+from ._math_ext_stubs import (
+    pontryagin_conditions as pontryagin_conditions,
+)
+from ._math_ext_stubs import (
+    principal_value_reciprocal as principal_value_reciprocal,
+)
+from ._math_ext_stubs import (
+    projective_curve_intersection as projective_curve_intersection,
+)
+from ._math_ext_stubs import (
+    projective_plane_genus as projective_plane_genus,
+)
+from ._math_ext_stubs import (
+    q_clebsch_gordan as q_clebsch_gordan,
+)
+from ._math_ext_stubs import (
+    q_number as q_number,
+)
+from ._math_ext_stubs import (
+    q_serre_relations as q_serre_relations,
+)
+from ._math_ext_stubs import (
+    quantum_r_matrix as quantum_r_matrix,
+)
+from ._math_ext_stubs import (
+    rational_canonical_form as rational_canonical_form,
+)
+from ._math_ext_stubs import (
+    remez_minimax as remez_minimax,
+)
+from ._math_ext_stubs import (
+    schwarz_christoffel_integrand as schwarz_christoffel_integrand,
+)
+from ._math_ext_stubs import (
+    singularity_transfer as singularity_transfer,
+)
+from ._math_ext_stubs import (
+    slow_manifold_expansion as slow_manifold_expansion,
+)
+from ._math_ext_stubs import (
+    smith_normal_form as smith_normal_form,
+)
+from ._math_ext_stubs import (
+    sokhotski_plemelj as sokhotski_plemelj,
+)
+from ._math_ext_stubs import (
+    solve_milp as solve_milp,
+)
+from ._math_ext_stubs import (
+    stationary_phase as stationary_phase,
+)
+from ._math_ext_stubs import (
+    stirling_coefficients as stirling_coefficients,
+)
+from ._math_ext_stubs import (
+    sturm_liouville_green as sturm_liouville_green,
+)
+from ._math_ext_stubs import (
+    subdifferential as subdifferential,
+)
+from ._math_ext_stubs import (
+    verify_quantum_yang_baxter as verify_quantum_yang_baxter,
+)
+from ._math_ext_stubs import (
+    volterra_neumann_resolvent as volterra_neumann_resolvent,
+)
+from ._math_ext_stubs import (
+    wkb_expansion as wkb_expansion,
+)
 from ._ml_stubs import _MlModule
 from ._native import NativeEvaluator
 from ._qft_stubs import _QftModule
 from ._statmech_stubs import _StatmechModule
 from ._string_stubs import _StringModule
 from ._tcs_stubs import _TcsModule
+from ._topology_stubs import _TopologyModule
 from .formula import Eq, Relational
 
 class _IntegrationStep(TypedDict):
@@ -2440,9 +2768,10 @@ class Expr:
 
     @overload
     def series(self, /, variable: SymbolLike, second: RationalLike, third: int) -> Expr:
-        """Compute a Taylor polynomial about zero or a specified rational point.
+        """Expand about an exact point through the requested degree.
 
         Call as ``series(variable, order)`` or ``series(variable, point, order)``.
+        The three-argument form at zero also supports selected Puiseux expansions.
 
         Parameters
         ----------
@@ -2457,7 +2786,7 @@ class Expr:
         Returns
         -------
         Expr
-            Taylor polynomial through the requested degree, without a remainder term.
+            Truncated expansion through the requested degree, without a remainder term.
 
         Examples
         --------
@@ -6481,9 +6810,12 @@ def decode_string_batch(frame_bytes: bytes) -> list[str]:
     """
 
 def definite_integrate(
-    expr: ExprLike, var: SymbolLike, lower: RationalLike | Expr, upper: RationalLike | Expr
+    expr: ExprLike,
+    var: SymbolLike,
+    lower: RationalLike | Expr | Literal["-oo", "oo"],
+    upper: RationalLike | Expr | Literal["-oo", "oo"],
 ) -> Expr:
-    """Compute an exact integral over a finite increasing interval.
+    """Compute an exact integral between certified finite or infinite endpoints.
 
     Divergent integrals raise ``ValueError``. Unsupported integrands or
     uncertified domains raise ``NotImplementedError``.
@@ -6494,15 +6826,14 @@ def definite_integrate(
         Univariate integrand.
     var : SymbolLike
         Integration variable.
-    lower, upper : ExprLike
-        Exact rational bounds, or rational multiples of ``Pi`` for
-        supported trigonometric polynomials. Bounds must carry no
-        domain conditions, and ``lower`` must be strictly less than ``upper``.
+    lower, upper : ExprLike or {"-oo", "oo"}
+        Exact finite bounds, or the native strings for signed infinity.
+        Finite-bound domain conditions are preserved in the result.
 
     Returns
     -------
     Expr
-        Exact value of the certified finite integral.
+        Exact value of the certified integral.
 
     Examples
     --------
@@ -18140,6 +18471,7 @@ _sparse_ad: _MechanicsModule
 _stats: _SystemsModule
 _string: _StringModule
 _amo_optics: _AmoOpticsModule
+_ant: _AntModule
 _condmat: _CondmatModule
 _continuum: _ContinuumModule
 _gravity: _GravityModule
@@ -18150,4 +18482,5 @@ _ml: _MlModule
 _logic: _LogicModule
 _tcs: _TcsModule
 _tensor: _TensorModule
+_topology: _TopologyModule
 _verify: _VerifyModule

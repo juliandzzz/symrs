@@ -16,7 +16,7 @@ pub(super) struct PyPrimeCurve(PrimeCurve);
 /// A point on a particular PrimeCurve, including the point at infinity.
 #[pyclass(frozen, eq, name = "PrimePoint", module = "symrs.crypto")]
 #[derive(PartialEq)]
-pub(super) struct PyPrimePoint(PrimePoint);
+pub(super) struct PyPrimePoint(pub(super) PrimePoint);
 
 /// A separable isogeny determined by its certified kernel.
 #[pyclass(frozen, name = "VeluIsogeny", module = "symrs.crypto")]

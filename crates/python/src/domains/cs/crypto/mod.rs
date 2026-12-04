@@ -1,6 +1,8 @@
 //! Exact, variable-time cryptography and coding theory bindings.
 
+mod advanced_coding;
 mod coding;
+mod commitments;
 mod curve;
 mod extension;
 mod groebner;
@@ -32,6 +34,8 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     table::register(module)?;
     module.add_class::<coding::PyLinearCode>()?;
     module.add_class::<coding::PyReedSolomonCode>()?;
+    advanced_coding::register(module)?;
+    commitments::register(module)?;
     Ok(())
 }
 

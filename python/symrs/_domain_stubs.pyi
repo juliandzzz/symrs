@@ -1,6 +1,8 @@
 """Type contracts for the native symbolic-domain extension submodules."""
 
-from collections.abc import Iterable, Mapping, Sequence
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from fractions import Fraction
 from os import PathLike
 from typing import Any, ClassVar, Literal, NoReturn, Protocol, TypeVar
@@ -14412,3 +14414,2246 @@ class _VerifyModule(Protocol):
         ``grad(V) * f <= 0``. Supply one dynamic per variable in the same order.
         None means the search was inconclusive.
         """
+
+
+class MarkovChain:
+    """Finite discrete-time Markov chain with exact transition probabilities."""
+
+    def __init__(self, rows: Sequence[Sequence[_Scalar]]) -> None:
+        """Validate the matrix and determine its communicating classes.
+
+        Parameters
+        ----------
+        rows : Sequence[Sequence[_Scalar]]
+            Square row-normalized transition or generator matrix.
+        """
+    def classes(self) -> list[tuple[list[int], bool, int | None]]:
+        """Classify the zero-based states by mutual reachability.
+
+        Returns
+        -------
+        list[tuple[list[int], bool, int | None]]
+            State list, closed flag and optional discrete period per class.
+        """
+    def stationary_distribution(self) -> list[Expr]:
+        """Find the unique stationary distribution.
+
+        Returns
+        -------
+        list[Expr]
+            Stationary probabilities in original state order.
+        """
+    def stationary_distributions(self) -> list[list[Expr]]:
+        """Find the extremal stationary distributions.
+
+        Returns
+        -------
+        list[list[Expr]]
+            One probability vector per closed communicating class.
+        """
+    def hitting_times(self, target: int) -> list[Expr | None]:
+        """Compute unconditional expected times to hit a state.
+
+        Parameters
+        ----------
+        target : int
+            Zero-based destination state.
+
+        Returns
+        -------
+        list[Expr | None]
+            Mean times in state order; None denotes an infinite mean.
+        """
+    def absorption_probabilities(self) -> tuple[list[int], list[int], list[list[Expr]]]:
+        """Compute absorption probabilities from every transient state.
+
+        Returns
+        -------
+        tuple[list[int], list[int], list[list[Expr]]]
+            Transient states, absorbing states, and probabilities aligned to those orders.
+        """
+    def fundamental_matrix(self) -> list[list[Expr]]:
+        """Compute the fundamental matrix of the transient subsystem.
+
+        Returns
+        -------
+        list[list[Expr]]
+            Transient-state matrix of expected visits or occupation times.
+        """
+    def _repr_latex_(self) -> str:
+        """Render the symbolic object for Jupyter.
+
+        Returns
+        -------
+        str
+            Inline TeX markup for the object.
+        """
+    def _repr_html_(self) -> str:
+        """Render the report for Jupyter.
+
+        Returns
+        -------
+        str
+            Escaped HTML containing the report.
+        """
+    def _repr_svg_(self) -> str | None:
+        """Render the diagram for Jupyter.
+
+        Returns
+        -------
+        str | None
+            SVG markup or None when the diagram exceeds the display budget.
+        """
+    def transition_matrix(self, steps: int) -> list[list[Expr]]:
+        """Compute exact multistep transition probabilities.
+
+        Parameters
+        ----------
+        steps : int
+            Nonnegative number of steps.
+
+        Returns
+        -------
+        list[list[Expr]]
+            The transition matrix raised to the specified power.
+        """
+
+class Ctmc:
+    """Finite continuous-time Markov chain with an exact generator."""
+
+    def __init__(self, rows: Sequence[Sequence[_Scalar]]) -> None:
+        """Validate the matrix and determine its communicating classes.
+
+        Parameters
+        ----------
+        rows : Sequence[Sequence[_Scalar]]
+            Square row-normalized transition or generator matrix.
+        """
+    def classes(self) -> list[tuple[list[int], bool, int | None]]:
+        """Classify the zero-based states by mutual reachability.
+
+        Returns
+        -------
+        list[tuple[list[int], bool, int | None]]
+            State list, closed flag and optional discrete period per class.
+        """
+    def stationary_distribution(self) -> list[Expr]:
+        """Find the unique stationary distribution.
+
+        Returns
+        -------
+        list[Expr]
+            Stationary probabilities in original state order.
+        """
+    def stationary_distributions(self) -> list[list[Expr]]:
+        """Find the extremal stationary distributions.
+
+        Returns
+        -------
+        list[list[Expr]]
+            One probability vector per closed communicating class.
+        """
+    def hitting_times(self, target: int) -> list[Expr | None]:
+        """Compute unconditional expected times to hit a state.
+
+        Parameters
+        ----------
+        target : int
+            Zero-based destination state.
+
+        Returns
+        -------
+        list[Expr | None]
+            Mean times in state order; None denotes an infinite mean.
+        """
+    def absorption_probabilities(self) -> tuple[list[int], list[int], list[list[Expr]]]:
+        """Compute absorption probabilities from every transient state.
+
+        Returns
+        -------
+        tuple[list[int], list[int], list[list[Expr]]]
+            Transient states, absorbing states, and probabilities aligned to those orders.
+        """
+    def fundamental_matrix(self) -> list[list[Expr]]:
+        """Compute the fundamental matrix of the transient subsystem.
+
+        Returns
+        -------
+        list[list[Expr]]
+            Transient-state matrix of expected visits or occupation times.
+        """
+    def _repr_latex_(self) -> str:
+        """Render the symbolic object for Jupyter.
+
+        Returns
+        -------
+        str
+            Inline TeX markup for the object.
+        """
+    def _repr_html_(self) -> str:
+        """Render the report for Jupyter.
+
+        Returns
+        -------
+        str
+            Escaped HTML containing the report.
+        """
+    def _repr_svg_(self) -> str | None:
+        """Render the diagram for Jupyter.
+
+        Returns
+        -------
+        str | None
+            SVG markup or None when the diagram exceeds the display budget.
+        """
+    def transition_matrix(self, time: _SymbolLike) -> list[list[Expr]]:
+        """Compute the continuous-time transition semigroup.
+
+        Parameters
+        ----------
+        time : _SymbolLike
+            Fresh symbol representing nonnegative elapsed time.
+
+        Returns
+        -------
+        list[list[Expr]]
+            Exact matrix exponential of time times the generator when the spectrum is supported.
+        """
+
+class CumulantGeneratingFunction:
+    """Exact scalar log moment-generating function with convergence conditions."""
+
+    def __init__(self, expression: _Scalar, tilt: _SymbolLike, *, lower: _Scalar | None = None, upper: _Scalar | None = None) -> None:
+        """Construct a normalized CGF from a symbolic expression.
+
+        Parameters
+        ----------
+        expression : _Scalar
+            Normalized log moment expression.
+        tilt : _SymbolLike
+            Tilt symbol appearing in the expression.
+        lower : _Scalar | None, optional
+            Open lower endpoint of the tilt domain.
+        upper : _Scalar | None, optional
+            Open upper endpoint of the tilt domain.
+        """
+    @staticmethod
+    def from_distribution(law: Distribution, tilt: _SymbolLike) -> CumulantGeneratingFunction:
+        """Obtain the CGF of a supported probability law.
+
+        Parameters
+        ----------
+        law : Distribution
+            Base probability law.
+        tilt : _SymbolLike
+            Fresh symbol used for tilting.
+
+        Returns
+        -------
+        CumulantGeneratingFunction
+            CGF with its native convergence domain.
+        """
+    @property
+    def expression(self) -> Expr:
+        """Return the symbolic CGF carrying its domain conditions.
+
+        Returns
+        -------
+        Expr
+            Return the symbolic CGF carrying its domain conditions.
+        """
+    def at(self, tilt: _Scalar) -> Expr:
+        """Evaluate the CGF at a tilt.
+
+        Parameters
+        ----------
+        tilt : _Scalar
+            Exact tilt value within the convergence domain.
+
+        Returns
+        -------
+        Expr
+            Log moment at the requested tilt.
+        """
+    def cramer_rate(self, x: _Scalar) -> Expr | PiecewiseValue:
+        """Evaluate the Fenchel-Legendre rate where the convex conjugate can be certified.
+
+        Parameters
+        ----------
+        x : _Scalar
+            Mean argument for the convex conjugate.
+
+        Returns
+        -------
+        Expr | PiecewiseValue
+            Cramér rate at x or a conditional piecewise expression.
+        """
+    def _repr_latex_(self) -> str:
+        """Render the symbolic object for Jupyter.
+
+        Returns
+        -------
+        str
+            Inline TeX markup for the object.
+        """
+    def _repr_html_(self) -> str:
+        """Render the report for Jupyter.
+
+        Returns
+        -------
+        str
+            Escaped HTML containing the report.
+        """
+
+class SufficientFactorization:
+    """Canonical Neyman-Fisher factorization of an exponential-family sample."""
+
+    @property
+    def statistics(self) -> list[Expr]:
+        """Return sample sufficient statistics in natural-coordinate order.
+
+        Returns
+        -------
+        list[Expr]
+            Return sample sufficient statistics in natural-coordinate order.
+        """
+    @property
+    def natural_parameters(self) -> list[Expr]:
+        """Return the natural parameters of the original law.
+
+        Returns
+        -------
+        list[Expr]
+            Return the natural parameters of the original law.
+        """
+    @property
+    def log_carrier(self) -> Expr:
+        """Return the parameter-independent log carrier.
+
+        Returns
+        -------
+        Expr
+            Return the parameter-independent log carrier.
+        """
+    @property
+    def log_partition(self) -> Expr:
+        """Return the per-observation log partition in natural coordinates.
+
+        Returns
+        -------
+        Expr
+            Return the per-observation log partition in natural coordinates.
+        """
+    def log_likelihood(self) -> Expr:
+        """Evaluate the factorization at the original natural parameters.
+
+        Returns
+        -------
+        Expr
+            Exact sample likelihood on a logarithmic scale.
+        """
+    def log_partition_derivatives(self) -> tuple[list[list[Expr]], list[list[Expr]]]:
+        """Differentiate the log partition once and twice.
+
+        Returns
+        -------
+        tuple[list[list[Expr]], list[list[Expr]]]
+            Mean column and covariance matrix of one observation's sufficient statistics.
+        """
+    def _repr_latex_(self) -> str:
+        """Render the symbolic object for Jupyter.
+
+        Returns
+        -------
+        str
+            Inline TeX markup for the object.
+        """
+    def _repr_html_(self) -> str:
+        """Render the report for Jupyter.
+
+        Returns
+        -------
+        str
+            Escaped HTML containing the report.
+        """
+
+class GlmFamily:
+    """Canonical generalized linear model response family."""
+
+    @staticmethod
+    def gaussian() -> GlmFamily:
+        """Choose the canonical gaussian family.
+
+        Returns
+        -------
+        GlmFamily
+            The gaussian response family.
+        """
+    @staticmethod
+    def poisson() -> GlmFamily:
+        """Choose the canonical poisson family.
+
+        Returns
+        -------
+        GlmFamily
+            The poisson response family.
+        """
+    @staticmethod
+    def gamma() -> GlmFamily:
+        """Choose the canonical gamma family.
+
+        Returns
+        -------
+        GlmFamily
+            The gamma response family.
+        """
+    @staticmethod
+    def binomial(trials: int) -> GlmFamily:
+        """Choose the canonical binomial family.
+
+        Parameters
+        ----------
+        trials : int
+            Positive trial count shared by every observation.
+
+        Returns
+        -------
+        GlmFamily
+            The binomial count-response family.
+        """
+    def canonical_link(self, mean: _Scalar) -> Expr:
+        """Apply the family's canonical link.
+
+        Parameters
+        ----------
+        mean : _Scalar
+            Mean response in the family domain.
+
+        Returns
+        -------
+        Expr
+            Corresponding canonical predictor.
+        """
+    def inverse_link(self, predictor: _Scalar) -> Expr:
+        """Apply the inverse canonical link.
+
+        Parameters
+        ----------
+        predictor : _Scalar
+            Linear predictor in the link range.
+
+        Returns
+        -------
+        Expr
+            Mean response obtained by inversion.
+        """
+    def deviance(self, response: Sequence[_Scalar], means: Sequence[_Scalar]) -> Expr:
+        """Compare fitted and saturated log likelihoods.
+
+        Parameters
+        ----------
+        response : Sequence[_Scalar]
+            Observed responses.
+        means : Sequence[_Scalar]
+            Fitted response means in observation order.
+
+        Returns
+        -------
+        Expr
+            Total deviance with unit dispersion.
+        """
+    def _repr_html_(self) -> str:
+        """Render the report for Jupyter.
+
+        Returns
+        -------
+        str
+            Escaped HTML containing the report.
+        """
+
+def log_likelihood(log_density: _Scalar, observation: _SymbolLike, sample: Sequence[_Scalar]) -> Expr:
+    """Compute the exact independent-sample log likelihood.
+
+    Parameters
+    ----------
+    log_density : _Scalar
+        Single-observation log density or mass.
+    observation : _SymbolLike
+        Symbol to replace by each observation.
+    sample : Sequence[_Scalar]
+        Independent observations in sample order.
+
+    Returns
+    -------
+    Expr
+        Sum of the observed log densities.
+    """
+
+def score(likelihood: _Scalar, parameters: Sequence[_SymbolLike]) -> list[Expr]:
+    """Differentiate the log likelihood.
+
+    Parameters
+    ----------
+    likelihood : _Scalar
+        Sample log likelihood.
+    parameters : Sequence[_SymbolLike]
+        Distinct symbols in differentiation order.
+
+    Returns
+    -------
+    list[Expr]
+        Score entries in parameter order.
+    """
+
+def observed_fisher_information(likelihood: _Scalar, parameters: Sequence[_SymbolLike]) -> list[list[Expr]]:
+    """Compute observed Fisher information.
+
+    Parameters
+    ----------
+    likelihood : _Scalar
+        Sample log likelihood.
+    parameters : Sequence[_SymbolLike]
+        Distinct symbols in differentiation order.
+
+    Returns
+    -------
+    list[list[Expr]]
+        Negative Hessian in parameter order.
+    """
+
+def cramer_rao_bound(information: Sequence[Sequence[_Scalar]]) -> list[list[Expr]]:
+    """Compute the Cramér-Rao covariance bound.
+
+    Parameters
+    ----------
+    information : Sequence[Sequence[_Scalar]]
+        Square invertible information matrix.
+
+    Returns
+    -------
+    list[list[Expr]]
+        Inverse information matrix.
+    """
+
+def sufficient_factorization(law: Distribution, sample: Sequence[_Scalar], coordinates: Sequence[_SymbolLike]) -> SufficientFactorization:
+    """Construct a canonical exponential-family factorization.
+
+    Parameters
+    ----------
+    law : Distribution
+        Base probability law.
+    sample : Sequence[_Scalar]
+        Independent observations in sample order.
+    coordinates : Sequence[_SymbolLike]
+        Distinct natural-coordinate symbols.
+
+    Returns
+    -------
+    SufficientFactorization
+        Sample statistics, carrier term and log partition.
+    """
+
+def normal_mle(sample: Sequence[_Scalar]) -> Distribution:
+    """Fit the normal distribution by maximum likelihood.
+
+    Parameters
+    ----------
+    sample : Sequence[_Scalar]
+        Independent observations in sample order.
+
+    Returns
+    -------
+    Distribution
+        Fitted normal probability law.
+    """
+
+def exponential_mle(sample: Sequence[_Scalar]) -> Distribution:
+    """Fit the exponential distribution by maximum likelihood.
+
+    Parameters
+    ----------
+    sample : Sequence[_Scalar]
+        Independent observations in sample order.
+
+    Returns
+    -------
+    Distribution
+        Fitted exponential probability law.
+    """
+
+def poisson_mle(sample: Sequence[int]) -> Distribution:
+    """Fit the poisson distribution by maximum likelihood.
+
+    Parameters
+    ----------
+    sample : Sequence[int]
+        Independent observations in sample order.
+
+    Returns
+    -------
+    Distribution
+        Fitted poisson probability law.
+    """
+
+def bernoulli_mle(sample: Sequence[bool]) -> Distribution:
+    """Fit the bernoulli distribution by maximum likelihood.
+
+    Parameters
+    ----------
+    sample : Sequence[bool]
+        Independent observations in sample order.
+
+    Returns
+    -------
+    Distribution
+        Fitted bernoulli probability law.
+    """
+
+def gamma_rate_mle(shape: _Scalar, sample: Sequence[_Scalar]) -> Distribution:
+    """Fit a Gamma rate with fixed shape.
+
+    Parameters
+    ----------
+    shape : _Scalar
+        Known positive shape parameter.
+    sample : Sequence[_Scalar]
+        Independent observations in sample order.
+
+    Returns
+    -------
+    Distribution
+        Fitted Gamma probability law.
+    """
+
+def likelihood_ratio_statistic(full: _Scalar, null: _Scalar) -> Expr:
+    """Compute the likelihood-ratio statistic.
+
+    Parameters
+    ----------
+    full : _Scalar
+        Maximized full-model log likelihood.
+    null : _Scalar
+        Maximized null-model log likelihood.
+
+    Returns
+    -------
+    Expr
+        Twice the difference of the maximized log likelihoods.
+    """
+
+def wald_statistic(vector: Sequence[_Scalar], covariance_or_information: Sequence[Sequence[_Scalar]]) -> Expr:
+    """Compute the wald test statistic.
+
+    Parameters
+    ----------
+    vector : Sequence[_Scalar]
+        Parameter displacement.
+    covariance_or_information : Sequence[Sequence[_Scalar]]
+        Covariance matrix in vector order.
+
+    Returns
+    -------
+    Expr
+        Inverse quadratic form.
+    """
+
+def score_statistic(vector: Sequence[_Scalar], covariance_or_information: Sequence[Sequence[_Scalar]]) -> Expr:
+    """Compute the score test statistic.
+
+    Parameters
+    ----------
+    vector : Sequence[_Scalar]
+        Score under the null hypothesis.
+    covariance_or_information : Sequence[Sequence[_Scalar]]
+        Information matrix in vector order.
+
+    Returns
+    -------
+    Expr
+        Inverse quadratic form.
+    """
+
+def order_statistic_cdf(law: Distribution, sample_size: int, rank: int, x: _Scalar) -> Expr | PiecewiseValue:
+    """Compute the CDF of an order statistic.
+
+    Parameters
+    ----------
+    law : Distribution
+        Base probability law.
+    sample_size : int
+        Positive number of independent draws.
+    rank : int
+        One-based rank in increasing order.
+    x : _Scalar
+        Value at which to evaluate the result.
+
+    Returns
+    -------
+    Expr | PiecewiseValue
+        Exact CDF value, possibly conditional.
+    """
+
+def order_statistic_pdf(law: Distribution, sample_size: int, rank: int, x: _Scalar) -> Expr | PiecewiseValue:
+    """Compute the PDF of an order statistic.
+
+    Parameters
+    ----------
+    law : Distribution
+        Base probability law.
+    sample_size : int
+        Positive number of independent draws.
+    rank : int
+        One-based rank in increasing order.
+    x : _Scalar
+        Value at which to evaluate the result.
+
+    Returns
+    -------
+    Expr | PiecewiseValue
+        Exact PDF value, possibly conditional.
+    """
+
+def sanov_rate(empirical: Sequence[_Scalar], reference: Sequence[_Scalar]) -> Expr:
+    """Compute the Sanov rate.
+
+    Parameters
+    ----------
+    empirical : Sequence[_Scalar]
+        Empirical probability vector.
+    reference : Sequence[_Scalar]
+        Reference probabilities in the same alphabet order.
+
+    Returns
+    -------
+    Expr
+        Exact relative entropy of the empirical distribution.
+    """
+
+def gartner_ellis_rate(limit: CumulantGeneratingFunction, x: _Scalar) -> Expr | PiecewiseValue:
+    """Evaluate the Gärtner-Ellis rate.
+
+    Parameters
+    ----------
+    limit : CumulantGeneratingFunction
+        Limiting scaled cumulant-generating function.
+    x : _Scalar
+        Value at which to evaluate the result.
+
+    Returns
+    -------
+    Expr | PiecewiseValue
+        Certified convex-conjugate rate.
+    """
+
+def ctmc_occupation_cgf(tilt: _SymbolLike, switching: Sequence[_Scalar], rewards: Sequence[_Scalar]) -> CumulantGeneratingFunction:
+    """Tilt the two-state CTMC reward operator and extract its dominant eigenvalue.
+
+    Parameters
+    ----------
+    tilt : _SymbolLike
+        Fresh tilt symbol.
+    switching : Sequence[_Scalar]
+        Two positive jump rates in 0-to-1 then 1-to-0 order.
+    rewards : Sequence[_Scalar]
+        Rewards in state order.
+
+    Returns
+    -------
+    CumulantGeneratingFunction
+        Limiting scaled CGF for the mean state reward.
+    """
+
+def dtmc_occupation_cgf(tilt: _SymbolLike, switching: Sequence[_Scalar], rewards: Sequence[_Scalar]) -> CumulantGeneratingFunction:
+    """Tilt the two-state DTMC reward operator and extract its dominant eigenvalue.
+
+    Parameters
+    ----------
+    tilt : _SymbolLike
+        Fresh tilt symbol.
+    switching : Sequence[_Scalar]
+        Two positive switching probabilities in 0-to-1 then 1-to-0 order.
+    rewards : Sequence[_Scalar]
+        Rewards in state order.
+
+    Returns
+    -------
+    CumulantGeneratingFunction
+        Limiting scaled CGF for the mean state reward.
+    """
+
+class SymplecticForm:
+    """A closed, nondegenerate local 2-form."""
+
+    def __init__(self, form: DifferentialForm) -> None:
+        """Certify a local symplectic structure.
+
+        Parameters
+        ----------
+        form : DifferentialForm
+            Candidate closed nondegenerate 2-form.
+        """
+    @staticmethod
+    def canonical(chart: Chart) -> SymplecticForm:
+        """Construct the canonical form with q coordinates followed by p coordinates.
+
+        Parameters
+        ----------
+        chart : Chart
+            Chart fixing the coordinate order.
+
+        Returns
+        -------
+        SymplecticForm
+            Canonical sum of dq_i wedge dp_i.
+        """
+    @property
+    def form(self) -> DifferentialForm:
+        """Return the certified differential two-form.
+
+        Returns
+        -------
+        DifferentialForm
+            Return the certified differential two-form.
+        """
+    @property
+    def poisson_bivector(self) -> PoissonBivector:
+        """Return the inverse Poisson bivector with the Hamiltonian sign convention.
+
+        Returns
+        -------
+        PoissonBivector
+            Return the inverse Poisson bivector with the Hamiltonian sign convention.
+        """
+    def hamiltonian_vector_field(self, hamiltonian: _Scalar) -> list[Expr]:
+        """Solve the contraction equation i_X omega = dH.
+
+        Parameters
+        ----------
+        hamiltonian : _Scalar
+            Hamiltonian scalar function on the chart.
+
+        Returns
+        -------
+        list[Expr]
+            Coordinate components of the Hamiltonian vector field.
+        """
+    def _repr_latex_(self) -> str:
+        """Render the symbolic object for Jupyter.
+
+        Returns
+        -------
+        str
+            Inline TeX markup for the object.
+        """
+
+class PoissonBivector:
+    """A local alternating bivector whose Jacobi identity has been certified."""
+
+    def __init__(self, chart: Chart, terms: Sequence[tuple[Sequence[int], _Scalar]]) -> None:
+        """Construct a sparse bivector and check the Jacobi identity.
+
+        Parameters
+        ----------
+        chart : Chart
+            Chart fixing the coordinate order.
+        terms : Sequence[tuple[Sequence[int], _Scalar]]
+            Pairs of coordinate axes and their bivector coefficients.
+        """
+    @staticmethod
+    def canonical(chart: Chart) -> PoissonBivector:
+        """Construct the canonical Poisson bivector.
+
+        Parameters
+        ----------
+        chart : Chart
+            Chart fixing the coordinate order.
+
+        Returns
+        -------
+        PoissonBivector
+            Darboux-coordinate Poisson bivector.
+        """
+    @staticmethod
+    def so3(chart: Chart) -> PoissonBivector:
+        """Construct the so(3) Lie-Poisson structure.
+
+        Parameters
+        ----------
+        chart : Chart
+            Chart fixing the coordinate order.
+
+        Returns
+        -------
+        PoissonBivector
+            The three-dimensional rotation Lie-Poisson bivector.
+        """
+    def component(self, i: int, j: int) -> Expr:
+        """Read an ordered bivector component.
+
+        Parameters
+        ----------
+        i : int
+            First coordinate index.
+        j : int
+            Second coordinate index.
+
+        Returns
+        -------
+        Expr
+            Antisymmetric component with domain restrictions.
+        """
+    def bracket(self, f: _Scalar, g: _Scalar) -> Expr:
+        """Compute the local Poisson bracket.
+
+        Parameters
+        ----------
+        f : _Scalar
+            First operand.
+        g : _Scalar
+            Second operand.
+
+        Returns
+        -------
+        Expr
+            Poisson bracket of the two operands.
+        """
+    def _repr_latex_(self) -> str:
+        """Render the symbolic object for Jupyter.
+
+        Returns
+        -------
+        str
+            Inline TeX markup for the object.
+        """
+
+class ContactForm:
+    """A contact one-form on an odd-dimensional chart."""
+
+    def __init__(self, form: DifferentialForm) -> None:
+        """Certify a local contact structure.
+
+        Parameters
+        ----------
+        form : DifferentialForm
+            Candidate contact one-form.
+        """
+    @property
+    def form(self) -> DifferentialForm:
+        """Return the certified differential one-form.
+
+        Returns
+        -------
+        DifferentialForm
+            Return the certified differential one-form.
+        """
+    def reeb_vector_field(self) -> list[Expr]:
+        """Return the Reeb vector field in chart order.
+
+        Returns
+        -------
+        list[Expr]
+            Components normalized by alpha(R) = 1 and i_R d alpha = 0.
+        """
+    def _repr_latex_(self) -> str:
+        """Render the symbolic object for Jupyter.
+
+        Returns
+        -------
+        str
+            Inline TeX markup for the object.
+        """
+
+class ChartMap:
+    """A coordinate map with symbolic Jacobian and pullbacks."""
+
+    def __init__(self, source: Chart, target: Chart, coordinates: Sequence[_Scalar]) -> None:
+        """Construct a symbolic map between charts.
+
+        Parameters
+        ----------
+        source : Chart
+            Domain chart.
+        target : Chart
+            Codomain chart.
+        coordinates : Sequence[_Scalar]
+            Target coordinates expressed in source variables.
+        """
+    def pullback(self, form: DifferentialForm) -> DifferentialForm:
+        """Pull a differential form back along the map.
+
+        Parameters
+        ----------
+        form : DifferentialForm
+            Form on the target chart.
+
+        Returns
+        -------
+        DifferentialForm
+            Pulled-back exterior form on the source chart.
+        """
+    def pullback_scalar(self, value: _Scalar) -> Expr:
+        """Pull back a scalar along the map.
+
+        Parameters
+        ----------
+        value : _Scalar
+            Scalar expression on the target chart.
+
+        Returns
+        -------
+        Expr
+            Expression after simultaneous coordinate substitution.
+        """
+    def certify_darboux(self, target: SymplecticForm) -> DifferentialForm:
+        """Check that this map realizes a Darboux chart.
+
+        Parameters
+        ----------
+        target : SymplecticForm
+            Target symplectic structure.
+
+        Returns
+        -------
+        DifferentialForm
+            Pulled-back form certified to coincide with the canonical source form.
+        """
+    def _repr_html_(self) -> str:
+        """Render the report for Jupyter.
+
+        Returns
+        -------
+        str
+            Escaped HTML containing the report.
+        """
+
+class MomentMap:
+    """A local moment map with certified infinitesimal equivariance."""
+
+    def __init__(self, symplectic: SymplecticForm, target: PoissonBivector, components: Sequence[_Scalar]) -> None:
+        """Check the infinitesimal equivariance identities.
+
+        Parameters
+        ----------
+        symplectic : SymplecticForm
+            Source symplectic structure.
+        target : PoissonBivector
+            Target Lie-Poisson structure.
+        components : Sequence[_Scalar]
+            Moment-map components in target coordinate order.
+        """
+    def reduce_to_point(self, value: Sequence[_Scalar], inclusion: ChartMap) -> LocalReduction:
+        """Certify reduction to a point.
+
+        Parameters
+        ----------
+        value : Sequence[_Scalar]
+            Constant target level.
+        inclusion : ChartMap
+            Chart immersion parametrizing the level set.
+
+        Returns
+        -------
+        LocalReduction
+            Regular-level, immersion, and quotient descent certificate.
+        """
+    def reduce_local(self, value: Sequence[_Scalar], inclusion: ChartMap, projection: ChartMap, reduced_form: SymplecticForm) -> LocalReduction:
+        """Certify local descent of the level form.
+
+        Parameters
+        ----------
+        value : Sequence[_Scalar]
+            Constant target level.
+        inclusion : ChartMap
+            Immersion parametrizing the level.
+        projection : ChartMap
+            Candidate quotient projection from the level.
+        reduced_form : SymplecticForm
+            Candidate symplectic form on the quotient.
+
+        Returns
+        -------
+        LocalReduction
+            Conditional local Marsden-Weinstein reduction certificate.
+        """
+    def _repr_html_(self) -> str:
+        """Render the report for Jupyter.
+
+        Returns
+        -------
+        str
+            Escaped HTML containing the report.
+        """
+
+class LocalReduction:
+    """Local reduction certificate on its stated chart domain."""
+
+    @property
+    def level_form(self) -> DifferentialForm:
+        """Return the pullback of the symplectic form to the level.
+
+        Returns
+        -------
+        DifferentialForm
+            Return the pullback of the symplectic form to the level.
+        """
+    @property
+    def regular_minor(self) -> Expr:
+        """Return the nonzero moment-map Jacobian minor.
+
+        Returns
+        -------
+        Expr
+            Return the nonzero moment-map Jacobian minor.
+        """
+    @property
+    def immersion_minor(self) -> Expr:
+        """Return the nonzero level-immersion minor.
+
+        Returns
+        -------
+        Expr
+            Return the nonzero level-immersion minor.
+        """
+    @property
+    def projection_minor(self) -> Expr | None:
+        """Return the nonzero quotient-projection minor, if required.
+
+        Returns
+        -------
+        Expr | None
+            Return the nonzero quotient-projection minor, if required.
+        """
+    def _repr_html_(self) -> str:
+        """Render the report for Jupyter.
+
+        Returns
+        -------
+        str
+            Escaped HTML containing the report.
+        """
+
+class MatrixForm:
+    """Square matrix with differential form entries of a common degree."""
+
+    def __init__(self, rows: Sequence[Sequence[DifferentialForm]]) -> None:
+        """Construct a matrix-valued differential form.
+
+        Parameters
+        ----------
+        rows : Sequence[Sequence[DifferentialForm]]
+            Square matrix of compatible differential forms.
+        """
+    @property
+    def rank(self) -> int:
+        """Return the matrix size.
+
+        Returns
+        -------
+        int
+            Return the matrix size.
+        """
+    @property
+    def degree(self) -> int:
+        """Return the common exterior degree.
+
+        Returns
+        -------
+        int
+            Return the common exterior degree.
+        """
+    def entry(self, row: int, column: int) -> DifferentialForm:
+        """Read a matrix form entry.
+
+        Parameters
+        ----------
+        row : int
+            Zero-based row index.
+        column : int
+            Zero-based column index.
+
+        Returns
+        -------
+        DifferentialForm
+            Entry at the requested position.
+        """
+    def is_zero(self) -> bool:
+        """Test the zero matrix form.
+
+        Returns
+        -------
+        bool
+            Whether every matrix entry vanishes identically.
+        """
+    def wedge(self, other: MatrixForm) -> MatrixForm:
+        """Compute the ordered matrix wedge product.
+
+        Parameters
+        ----------
+        other : MatrixForm
+            Compatible right operand.
+
+        Returns
+        -------
+        MatrixForm
+            Matrix product formed with exterior products.
+        """
+    def exterior_derivative(self) -> MatrixForm:
+        """Apply the exterior derivative entrywise.
+
+        Returns
+        -------
+        MatrixForm
+            Exterior derivative of each matrix entry.
+        """
+    def trace(self) -> DifferentialForm:
+        """Take the matrix trace.
+
+        Returns
+        -------
+        DifferentialForm
+            Sum of the diagonal forms.
+        """
+    def _repr_latex_(self) -> str:
+        """Render the symbolic object for Jupyter.
+
+        Returns
+        -------
+        str
+            Inline TeX markup for the object.
+        """
+
+class GaugeTransform:
+    """An invertible matrix-valued function defining a change of gauge."""
+
+    def __init__(self, matrix: MatrixForm) -> None:
+        """Certify and invert the change-of-frame matrix.
+
+        Parameters
+        ----------
+        matrix : MatrixForm
+            Square degree-zero form matrix.
+        """
+    @staticmethod
+    def from_functions(chart: Chart, rows: Sequence[Sequence[_Scalar]]) -> GaugeTransform:
+        """Construct a change of gauge from coordinates.
+
+        Parameters
+        ----------
+        chart : Chart
+            Chart fixing the coordinate order.
+        rows : Sequence[Sequence[_Scalar]]
+            Matrix of scalar functions on the chart.
+
+        Returns
+        -------
+        GaugeTransform
+            Change of frame and its exact inverse.
+        """
+    @property
+    def matrix(self) -> MatrixForm:
+        """Return the original change-of-frame matrix.
+
+        Returns
+        -------
+        MatrixForm
+            Return the original change-of-frame matrix.
+        """
+    @property
+    def inverse(self) -> MatrixForm:
+        """Return the exact matrix inverse.
+
+        Returns
+        -------
+        MatrixForm
+            Return the exact matrix inverse.
+        """
+    def _repr_html_(self) -> str:
+        """Render the report for Jupyter.
+
+        Returns
+        -------
+        str
+            Escaped HTML containing the report.
+        """
+
+class GaugeConnection:
+    """A local matrix-valued gauge connection with exact curvature."""
+
+    def __init__(self, potential: MatrixForm, group: Literal["gl", "u1", "su2"] = "gl") -> None:
+        """Validate the potential in its matrix representation.
+
+        Parameters
+        ----------
+        potential : MatrixForm
+            Matrix of one-forms.
+        group : Literal["gl", "u1", "su2"], optional
+            Defining matrix representation.
+        """
+    @property
+    def potential(self) -> MatrixForm:
+        """Return the connection potential.
+
+        Returns
+        -------
+        MatrixForm
+            Return the connection potential.
+        """
+    def curvature(self) -> MatrixForm:
+        """Compute the gauge curvature.
+
+        Returns
+        -------
+        MatrixForm
+            Curvature two-form dA + A wedge A.
+        """
+    def bianchi_residual(self) -> MatrixForm:
+        """Evaluate the Bianchi identity residual.
+
+        Returns
+        -------
+        MatrixForm
+            Covariant exterior derivative of the curvature.
+        """
+    def covariant_derivative(self, form: MatrixForm) -> MatrixForm:
+        """Differentiate a form in this connection.
+
+        Parameters
+        ----------
+        form : MatrixForm
+            Compatible matrix-valued form.
+
+        Returns
+        -------
+        MatrixForm
+            Gauge-covariant exterior derivative.
+        """
+    def gauge_transform(self, change: GaugeTransform) -> GaugeConnection:
+        """Apply a change of gauge.
+
+        Parameters
+        ----------
+        change : GaugeTransform
+            Compatible change of gauge.
+
+        Returns
+        -------
+        GaugeConnection
+            Gauge potential in the new frame.
+        """
+    def first_chern_form(self) -> DifferentialForm:
+        """Compute the first Chern form.
+
+        Returns
+        -------
+        DifferentialForm
+            The first Chern form of this connection.
+        """
+    def second_chern_form(self) -> DifferentialForm:
+        """Compute the second Chern form.
+
+        Returns
+        -------
+        DifferentialForm
+            The second Chern form of this connection.
+        """
+    def first_pontryagin_form(self) -> DifferentialForm:
+        """Compute the first Pontryagin form.
+
+        Returns
+        -------
+        DifferentialForm
+            The first Pontryagin form of this connection.
+        """
+    def euler_form(self) -> DifferentialForm:
+        """Compute the Euler form.
+
+        Returns
+        -------
+        DifferentialForm
+            The Euler form of this connection.
+        """
+    def chern_simons_3(self) -> DifferentialForm:
+        """Compute the Chern-Simons three-form.
+
+        Returns
+        -------
+        DifferentialForm
+            The Chern-Simons three-form of this connection.
+        """
+    def chern_simons_residual(self) -> DifferentialForm:
+        """Compute the Chern-Simons transgression residual.
+
+        Returns
+        -------
+        DifferentialForm
+            The Chern-Simons transgression residual of this connection.
+        """
+    def chern_character(self, order: int) -> list[DifferentialForm]:
+        """Compute the truncated Chern character.
+
+        Parameters
+        ----------
+        order : int
+            Largest component index to return.
+
+        Returns
+        -------
+        list[DifferentialForm]
+            Chern character components from index zero to order.
+        """
+    def yang_mills_residual(self, metric: MetricTensor) -> MatrixForm:
+        """Compute the Yang-Mills equation residual.
+
+        Parameters
+        ----------
+        metric : MetricTensor
+            Background metric on the same chart.
+
+        Returns
+        -------
+        MatrixForm
+            The covariant exterior derivative of the dual curvature.
+        """
+    def self_duality_residual(self, metric: MetricTensor, *, anti: bool = False) -> MatrixForm:
+        """Evaluate a four-dimensional instanton equation residual.
+
+        Parameters
+        ----------
+        metric : MetricTensor
+            Four-dimensional background metric.
+        anti : bool, optional
+            Use the anti-self-dual sign.
+
+        Returns
+        -------
+        MatrixForm
+            F minus star F, or F plus star F when anti is true.
+        """
+    def _repr_html_(self) -> str:
+        """Render the report for Jupyter.
+
+        Returns
+        -------
+        str
+            Escaped HTML containing the report.
+        """
+
+def parallel_transport_equations(connection: Connection, parameter: _SymbolLike, coordinates: Sequence[_Scalar], field: Sequence[_Scalar]) -> list[Expr]:
+    """Construct the parallel transport equations along a parametrized curve.
+
+    Parameters
+    ----------
+    connection : Connection
+        Levi-Civita connection on the curve's chart.
+    parameter : _SymbolLike
+        Affine curve parameter.
+    coordinates : Sequence[_Scalar]
+        Parametrized curve components.
+    field : Sequence[_Scalar]
+        Components of the field along the parametrized curve.
+
+    Returns
+    -------
+    list[Expr]
+        Residuals in chart coordinate order.
+    """
+
+def jacobi_equations(connection: Connection, parameter: _SymbolLike, coordinates: Sequence[_Scalar], field: Sequence[_Scalar]) -> list[Expr]:
+    """Construct the Jacobi geodesic deviation equations along a parametrized curve.
+
+    Parameters
+    ----------
+    connection : Connection
+        Levi-Civita connection on the curve's chart.
+    parameter : _SymbolLike
+        Affine curve parameter.
+    coordinates : Sequence[_Scalar]
+        Parametrized curve components.
+    field : Sequence[_Scalar]
+        Components of the field along the parametrized curve.
+
+    Returns
+    -------
+    list[Expr]
+        Residuals in chart coordinate order.
+    """
+
+def maurer_cartan_form(group: GaugeTransform, side: Literal["left", "right"]) -> MatrixForm:
+    """Compute the invariant Maurer-Cartan form.
+
+    Parameters
+    ----------
+    group : GaugeTransform
+        Invertible local group-valued coordinate map.
+    side : Literal["left", "right"]
+        Use left or right translation to the identity.
+
+    Returns
+    -------
+    MatrixForm
+        Invariant matrix-valued Maurer-Cartan one-form.
+    """
+
+def maurer_cartan_residual(group: GaugeTransform, side: Literal["left", "right"]) -> MatrixForm:
+    """Evaluate the Maurer-Cartan identity.
+
+    Parameters
+    ----------
+    group : GaugeTransform
+        Invertible local group-valued coordinate map.
+    side : Literal["left", "right"]
+        Use left or right translation to the identity.
+
+    Returns
+    -------
+    MatrixForm
+        Maurer-Cartan equation residual.
+    """
+
+class CyclicCode:
+    """Cyclic linear code described by its monic generator polynomial."""
+
+    def __init__(self, characteristic: int, length: int, generator: Sequence[int]) -> None:
+        """Construct a cyclic code with a generator dividing X^n - 1.
+
+        Parameters
+        ----------
+        characteristic : int
+            Prime characteristic of the coefficient field.
+        length : int
+            Block length.
+        generator : Sequence[int]
+            Generator coefficients in ascending degree order.
+        """
+    @staticmethod
+    def bch(extension: FiniteExtField, root: ExtFieldElem, length: int, distance: int) -> CyclicCode:
+        """Construct a narrow-sense BCH code from field roots.
+
+        Parameters
+        ----------
+        extension : FiniteExtField
+            Extension containing the chosen primitive root.
+        root : ExtFieldElem
+            Root of multiplicative order length.
+        length : int
+            Block length.
+        distance : int
+            Designed distance.
+
+        Returns
+        -------
+        CyclicCode
+            Narrow-sense BCH code.
+        """
+    @property
+    def linear_code(self) -> LinearCode:
+        """Return the underlying linear code.
+
+        Returns
+        -------
+        LinearCode
+            Return the underlying linear code.
+        """
+    @property
+    def generator(self) -> list[int]:
+        """Return generator coefficients in ascending degree order.
+
+        Returns
+        -------
+        list[int]
+            Return generator coefficients in ascending degree order.
+        """
+    @property
+    def parity_check(self) -> list[int]:
+        """Return check polynomial coefficients in ascending degree order.
+
+        Returns
+        -------
+        list[int]
+            Return check polynomial coefficients in ascending degree order.
+        """
+    @property
+    def designed_distance(self) -> int | None:
+        """Return the BCH designed distance, if supplied.
+
+        Returns
+        -------
+        int | None
+            Return the BCH designed distance, if supplied.
+        """
+    def _repr_html_(self) -> str:
+        """Render the report for Jupyter.
+
+        Returns
+        -------
+        str
+            Escaped HTML containing the report.
+        """
+
+class ReedMullerCode:
+    """A binary Reed-Muller code from evaluations on the Boolean cube."""
+
+    def __init__(self, order: int, variables: int) -> None:
+        """Construct a binary Reed-Muller code.
+
+        Parameters
+        ----------
+        order : int
+            Maximum degree of squarefree monomials.
+        variables : int
+            Dimension of the Boolean cube.
+        """
+    @property
+    def linear_code(self) -> LinearCode:
+        """Return the underlying linear code.
+
+        Returns
+        -------
+        LinearCode
+            Return the underlying linear code.
+        """
+    @property
+    def minimum_distance(self) -> int:
+        """Return the exact minimum Hamming distance.
+
+        Returns
+        -------
+        int
+            Return the exact minimum Hamming distance.
+        """
+    def _repr_html_(self) -> str:
+        """Render the report for Jupyter.
+
+        Returns
+        -------
+        str
+            Escaped HTML containing the report.
+        """
+
+class TannerCode:
+    """Edge-symbol code on a simple balanced regular bipartite graph."""
+
+    def __init__(self, vertices_per_side: int, edges: Sequence[tuple[int, int]], local: LinearCode) -> None:
+        """Construct a Tanner code with ordered incident-edge constraints.
+
+        Parameters
+        ----------
+        vertices_per_side : int
+            Number of vertices in each part.
+        edges : Sequence[tuple[int, int]]
+            Left and right endpoint indices in input order.
+        local : LinearCode
+            Constituent code at each vertex.
+        """
+    @property
+    def linear_code(self) -> LinearCode:
+        """Return the underlying linear code.
+
+        Returns
+        -------
+        LinearCode
+            Return the underlying linear code.
+        """
+    def mixing_distance_bound(self, local_distance: int, second_singular_value: _Scalar) -> int:
+        """Apply the expander mixing distance bound.
+
+        Parameters
+        ----------
+        local_distance : int
+            Certified lower bound on local distance.
+        second_singular_value : _Scalar
+            Certified upper bound on the second singular value.
+
+        Returns
+        -------
+        int
+            Lower bound on the global distance.
+        """
+    def _repr_html_(self) -> str:
+        """Render the report for Jupyter.
+
+        Returns
+        -------
+        str
+            Escaped HTML containing the report.
+        """
+
+class WeightEnumerator:
+    """Exact homogeneous Hamming weight enumerator of a linear code."""
+
+    def __init__(self, linear_code: LinearCode, max_codewords: int) -> None:
+        """Enumerate the codewords by Hamming weight.
+
+        Parameters
+        ----------
+        linear_code : LinearCode
+            Code to enumerate.
+        max_codewords : int
+            Upper bound on the number of enumerated codewords.
+        """
+    @property
+    def coefficients(self) -> list[int]:
+        """Return the count at each successive Hamming weight.
+
+        Returns
+        -------
+        list[int]
+            Return the count at each successive Hamming weight.
+        """
+    def macwilliams_dual(self) -> WeightEnumerator:
+        """Apply the MacWilliams transform.
+
+        Returns
+        -------
+        WeightEnumerator
+            Exact weight enumerator of the dual code.
+        """
+    def verifies_duality(self, dual: WeightEnumerator) -> bool:
+        """Check weight-enumerator duality.
+
+        Parameters
+        ----------
+        dual : WeightEnumerator
+            Candidate dual weight enumerator.
+
+        Returns
+        -------
+        bool
+            Whether the MacWilliams transform equals the candidate.
+        """
+    def _repr_latex_(self) -> str:
+        """Render the symbolic object for Jupyter.
+
+        Returns
+        -------
+        str
+            Inline TeX markup for the object.
+        """
+
+class KzgSrs:
+    """Research-grade KZG structured reference string over prime-order groups."""
+
+    @staticmethod
+    def setup(g1: PrimePoint, g2: PrimePoint, characteristic: int, tau: int, max_degree: int, max_points: int) -> KzgSrs:
+        """Perform trusted setup and check pairing nondegeneracy.
+
+        Parameters
+        ----------
+        g1 : PrimePoint
+            First nonzero torsion generator.
+        g2 : PrimePoint
+            Independent torsion generator.
+        characteristic : int
+            Common prime order and scalar characteristic.
+        tau : int
+            Trusted setup scalar. Never reuse production secrets.
+        max_degree : int
+            Largest polynomial degree supported.
+        max_points : int
+            Largest number of distinct opening points.
+
+        Returns
+        -------
+        KzgSrs
+            Structured reference string, excluding the trapdoor.
+        """
+    def commit(self, coefficients: Sequence[int]) -> PrimePoint:
+        """Commit to an exact finite-field polynomial.
+
+        Parameters
+        ----------
+        coefficients : Sequence[int]
+            Polynomial coefficients in ascending degree order.
+
+        Returns
+        -------
+        PrimePoint
+            Curve point committing to the polynomial.
+        """
+    def open(self, coefficients: Sequence[int], points: Sequence[int]) -> KzgOpening:
+        """Open a commitment at one or multiple points.
+
+        Parameters
+        ----------
+        coefficients : Sequence[int]
+            Polynomial coefficients in ascending degree order.
+        points : Sequence[int]
+            Distinct field points at which to open.
+
+        Returns
+        -------
+        KzgOpening
+            Evaluation values and one quotient proof.
+        """
+    def verify(self, commitment: PrimePoint, points: Sequence[int], opening: KzgOpening) -> bool:
+        """Verify a batched KZG opening.
+
+        Parameters
+        ----------
+        commitment : PrimePoint
+            Original polynomial commitment.
+        points : Sequence[int]
+            Distinct requested evaluation points.
+        opening : KzgOpening
+            Opening to verify against those points.
+
+        Returns
+        -------
+        bool
+            Whether all evaluations satisfy the pairing check.
+        """
+    def _repr_html_(self) -> str:
+        """Render the report for Jupyter.
+
+        Returns
+        -------
+        str
+            Escaped HTML containing the report.
+        """
+
+class KzgOpening:
+    """Evaluation claims and a quotient commitment for a KZG opening."""
+
+    def __init__(self, values: Sequence[int], proof: PrimePoint) -> None:
+        """Assemble an opening from separately supplied claims and proof.
+
+        Parameters
+        ----------
+        values : Sequence[int]
+            Claimed evaluations in point order.
+        proof : PrimePoint
+            Quotient commitment.
+        """
+    @property
+    def values(self) -> list[int]:
+        """Return evaluation claims in point order.
+
+        Returns
+        -------
+        list[int]
+            Return evaluation claims in point order.
+        """
+    @property
+    def proof(self) -> PrimePoint:
+        """Return the quotient commitment.
+
+        Returns
+        -------
+        PrimePoint
+            Return the quotient commitment.
+        """
+    def _repr_html_(self) -> str:
+        """Render the report for Jupyter.
+
+        Returns
+        -------
+        str
+            Escaped HTML containing the report.
+        """
+
+class FriDomain:
+    """Power-of-two evaluation coset used by FRI."""
+
+    def __init__(self, characteristic: int, size: int, offset: int, generator: int) -> None:
+        """Validate the folding domain parameters.
+
+        Parameters
+        ----------
+        characteristic : int
+            Prime characteristic of the coefficient field.
+        size : int
+            Power-of-two coset size.
+        offset : int
+            Nonzero multiplicative coset offset.
+        generator : int
+            Field element of exact order size.
+        """
+    def points(self) -> list[int]:
+        """Enumerate the evaluation domain.
+
+        Returns
+        -------
+        list[int]
+            Points in coset generator order.
+        """
+    def _repr_html_(self) -> str:
+        """Render the report for Jupyter.
+
+        Returns
+        -------
+        str
+            Escaped HTML containing the report.
+        """
+
+class FriProof:
+    """SHA-256 authenticated folding proof for a low-degree word."""
+
+    @property
+    def round_commitments(self) -> list[bytes]:
+        """Return the 32-byte Merkle root for every round.
+
+        Returns
+        -------
+        list[bytes]
+            Return the 32-byte Merkle root for every round.
+        """
+    def _repr_html_(self) -> str:
+        """Render the report for Jupyter.
+
+        Returns
+        -------
+        str
+            Escaped HTML containing the report.
+        """
+
+class LinearSecretSharing:
+    """Matrix-based linear sharing over a prime field."""
+
+    def __init__(self, characteristic: int, rows: Sequence[Sequence[int]]) -> None:
+        """Construct a linear secret sharing scheme.
+
+        Parameters
+        ----------
+        characteristic : int
+            Prime characteristic of the coefficient field.
+        rows : Sequence[Sequence[int]]
+            Share matrix with the secret in column zero and masks in the remaining columns.
+        """
+    def share(self, secret: int, masks: Sequence[int]) -> list[int]:
+        """Compute the linear shares.
+
+        Parameters
+        ----------
+        secret : int
+            Canonical field element to share.
+        masks : Sequence[int]
+            Independent uniform mask for every mask column.
+
+        Returns
+        -------
+        list[int]
+            Field shares in row order.
+        """
+    def is_private(self, coalition: Sequence[int]) -> bool:
+        """Test privacy by comparing linear spans.
+
+        Parameters
+        ----------
+        coalition : Sequence[int]
+            Zero-based party indices.
+
+        Returns
+        -------
+        bool
+            Whether the coalition learns nothing under uniform masks.
+        """
+    def reconstruct(self, coalition: Sequence[tuple[int, int]]) -> int | None:
+        """Reconstruct the secret from an authorized coalition.
+
+        Parameters
+        ----------
+        coalition : Sequence[tuple[int, int]]
+            Zero-based party and share value pairs.
+
+        Returns
+        -------
+        int | None
+            Recovered secret, or None for an unauthorized coalition.
+        """
+    def _repr_html_(self) -> str:
+        """Render the report for Jupyter.
+
+        Returns
+        -------
+        str
+            Escaped HTML containing the report.
+        """
+
+class Shamir:
+    """Prime-field threshold scheme at the consecutive nonzero party points."""
+
+    def __init__(self, characteristic: int, threshold: int, parties: int) -> None:
+        """Construct the threshold scheme.
+
+        Parameters
+        ----------
+        characteristic : int
+            Prime characteristic of the coefficient field.
+        threshold : int
+            Minimum authorized share count.
+        parties : int
+            Number of shares to generate.
+        """
+    def share(self, secret: int, masks: Sequence[int]) -> list[tuple[int, int]]:
+        """Create a set of Shamir shares.
+
+        Parameters
+        ----------
+        secret : int
+            Canonical field element to share.
+        masks : Sequence[int]
+            Independent uniform coefficients for nonconstant terms.
+
+        Returns
+        -------
+        list[tuple[int, int]]
+            Evaluation point and share value for each party.
+        """
+    def reconstruct(self, shares: Sequence[tuple[int, int]]) -> int:
+        """Interpolate the Shamir secret.
+
+        Parameters
+        ----------
+        shares : Sequence[tuple[int, int]]
+            Distinct evaluation point and share pairs.
+
+        Returns
+        -------
+        int
+            Reconstructed field secret.
+        """
+    def verifies_uniform_privacy(self, points: Sequence[int]) -> bool:
+        """Check perfect privacy under uniform masks.
+
+        Parameters
+        ----------
+        points : Sequence[int]
+            Distinct points held by a coalition.
+
+        Returns
+        -------
+        bool
+            Whether those points form an unauthorized coalition.
+        """
+    def beaver_triple(self, a: int, b: int, masks: Sequence[Sequence[int]]) -> BeaverTriple:
+        """Prepare a Beaver triple with trusted dealer inputs.
+
+        Parameters
+        ----------
+        a : int
+            First independent uniformly random field element.
+        b : int
+            Second independent uniformly random field element.
+        masks : Sequence[Sequence[int]]
+            Three independent mask vectors for a, b and their product.
+
+        Returns
+        -------
+        BeaverTriple
+            Opaque single-use multiplication preprocessing.
+        """
+    def multiply_with_triple(self, triple: BeaverTriple, x: Sequence[tuple[int, int]], y: Sequence[tuple[int, int]]) -> list[tuple[int, int]]:
+        """Consume preprocessing to multiply two shared secrets.
+
+        Parameters
+        ----------
+        triple : BeaverTriple
+            Single-use triple from this scheme.
+        x : Sequence[tuple[int, int]]
+            Point-value shares of the first factor.
+        y : Sequence[tuple[int, int]]
+            Point-value shares of the second factor.
+
+        Returns
+        -------
+        list[tuple[int, int]]
+            Point-value shares of the product.
+        """
+    def _repr_html_(self) -> str:
+        """Render the report for Jupyter.
+
+        Returns
+        -------
+        str
+            Escaped HTML containing the report.
+        """
+
+class BeaverTriple:
+    """Opaque single-use preprocessing from a trusted dealer."""
+
+    @property
+    def consumed(self) -> bool:
+        """Return whether this triple has already been consumed.
+
+        Returns
+        -------
+        bool
+            Return whether this triple has already been consumed.
+        """
+    def _repr_html_(self) -> str:
+        """Render the report for Jupyter.
+
+        Returns
+        -------
+        str
+            Escaped HTML containing the report.
+        """
+
+def sudan_list_decode(reed_solomon: ReedSolomonCode, received: Sequence[int], radius: int) -> list[tuple[list[int], list[int], int]]:
+    """Perform Sudan list decoding.
+
+    Parameters
+    ----------
+    reed_solomon : ReedSolomonCode
+        Evaluation code.
+    received : Sequence[int]
+        Received evaluation word in code order.
+    radius : int
+        Maximum number of symbol disagreements allowed.
+
+    Returns
+    -------
+    list[tuple[list[int], list[int], int]]
+        Candidate coefficients, codewords, and Hamming distances.
+    """
+
+def guruswami_sudan_list_decode(reed_solomon: ReedSolomonCode, received: Sequence[int], radius: int) -> list[tuple[list[int], list[int], int]]:
+    """Perform Guruswami-Sudan list decoding.
+
+    Parameters
+    ----------
+    reed_solomon : ReedSolomonCode
+        Evaluation code.
+    received : Sequence[int]
+        Received evaluation word in code order.
+    radius : int
+        Maximum number of symbol disagreements allowed.
+
+    Returns
+    -------
+    list[tuple[list[int], list[int], int]]
+        Candidate coefficients, codewords, and Hamming distances.
+    """
+
+def johnson_radius(reed_solomon: ReedSolomonCode) -> int:
+    """Compute the certified Johnson decoding radius.
+
+    Parameters
+    ----------
+    reed_solomon : ReedSolomonCode
+        Evaluation code.
+
+    Returns
+    -------
+    int
+        Largest integer radius strictly below the Johnson threshold.
+    """
+
+def fri_commit(domain: FriDomain, values: Sequence[int]) -> bytes:
+    """Commit to a FRI evaluation word.
+
+    Parameters
+    ----------
+    domain : FriDomain
+        Evaluation coset.
+    values : Sequence[int]
+        Canonical evaluations in domain order.
+
+    Returns
+    -------
+    bytes
+        SHA-256 Merkle root of the initial evaluation word.
+    """
+
+def fri_prove(domain: FriDomain, degree: int, values: Sequence[int], query_count: int) -> FriProof:
+    """Build a SHA-256 FRI proof.
+
+    Parameters
+    ----------
+    domain : FriDomain
+        Evaluation coset.
+    degree : int
+        Requested degree bound or truncation degree.
+    values : Sequence[int]
+        Evaluation word in domain order.
+    query_count : int
+        Number of transcript-derived queries.
+
+    Returns
+    -------
+    FriProof
+        Authenticated low-degree folding transcript.
+    """
+
+def fri_verify(domain: FriDomain, degree: int, commitment: bytes, query_count: int, proof: FriProof) -> bool:
+    """Verify a SHA-256 FRI proof.
+
+    Parameters
+    ----------
+    domain : FriDomain
+        Evaluation coset.
+    degree : int
+        Requested degree bound or truncation degree.
+    commitment : bytes
+        Expected 32-byte Merkle root.
+    query_count : int
+        Original number of queries.
+    proof : FriProof
+        Prover transcript.
+
+    Returns
+    -------
+    bool
+        Whether the proof verifies under the public inputs.
+    """
+
+def air_composition_quotient(circuit: AirCircuit, public: Sequence[int], trace: Sequence[int], domain: FriDomain, alpha: int) -> list[int]:
+    """Compose the AIR constraints and divide by their vanishing factors.
+
+    Parameters
+    ----------
+    circuit : AirCircuit
+        AIR constraint system.
+    public : Sequence[int]
+        Public trace-column values.
+    trace : Sequence[int]
+        Column-major advice trace.
+    domain : FriDomain
+        Trace interpolation domain.
+    alpha : int
+        Canonical field element combining the constraints.
+
+    Returns
+    -------
+    list[int]
+        Quotient polynomial coefficients in ascending degree order.
+    """
+
+
+def expected_fisher_information(log_density: _Scalar, observation: _SymbolLike, parameters: Sequence[_SymbolLike], sample_size: int, expectation: Callable[[Expr], _Scalar]) -> list[list[Expr]]:
+    """Compute expected Fisher information under the supplied expectation operator.
+
+    Parameters
+    ----------
+    log_density : _Scalar
+        One-observation log density or mass.
+    observation : _SymbolLike
+        Observation symbol to integrate out.
+    parameters : Sequence[_SymbolLike]
+        Distinct symbols in differentiation order.
+    sample_size : int
+        Positive number of independent observations.
+    expectation : Callable[[Expr], _Scalar]
+        Exact expectation operator under the one-observation law.
+
+    Returns
+    -------
+    list[list[Expr]]
+        Sample-size-scaled expectation of the negative log-likelihood Hessian.
+    """
+
+def linear_regression_mle(design: Sequence[Sequence[_Scalar]], response: Sequence[_Scalar]) -> tuple[list[Expr], Expr]:
+    """Fit Gaussian linear regression with common unknown variance.
+
+    Parameters
+    ----------
+    design : Sequence[Sequence[_Scalar]]
+        Full-column-rank design matrix, including an intercept column if desired.
+    response : Sequence[_Scalar]
+        Response observations aligned to the design rows.
+
+    Returns
+    -------
+    tuple[list[Expr], Expr]
+        Fitted coefficient vector and maximum-likelihood error variance.
+    """

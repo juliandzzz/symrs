@@ -1,6 +1,9 @@
 //! Symbolic equation solving over exact domains.
 
+pub mod convex;
+pub mod ilp;
 pub mod linear_program;
+pub mod polyhedra;
 pub mod polynomial_solver;
 pub mod rational_inequalities;
 pub mod real_algebraic;
@@ -8,6 +11,7 @@ pub mod real_geometry;
 pub mod real_polynomial_solver;
 pub mod real_rur;
 pub mod transcendental_solver;
+pub mod tropical;
 pub mod zero_dimensional_solver;
 
 pub use polynomial_solver::{solve_polynomial_system, solve_polynomial_system_with_limits};

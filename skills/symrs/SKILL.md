@@ -1,6 +1,6 @@
 ---
 name: symrs
-description: Write fast exact symbolic math, calculus, RUBI integration, equation/ODE solving, number theory, logic/SAT, compiled numerics/VEGAS+, and high-energy physics (Dirac, color, Feynman graphs, IBP, hyperlogarithms, AMFlow) using `symrs`. Trigger whenever a user asks to use `symrs`, port SymPy code to `symrs`, speed up symbolic algebra/batch integration/evaluation in Python, or solve particle-physics amplitude/loop problems with `symrs.hep`.
+description: Write fast exact symbolic math, calculus, RUBI integration, equation/ODE solving, algebraic number theory, computational topology, logic/SAT, compiled numerics/VEGAS+, and high-energy physics (Dirac, color, Feynman graphs, IBP, hyperlogarithms, AMFlow) using `symrs`. Trigger whenever a user asks to use `symrs`, port SymPy code to `symrs`, speed up symbolic algebra/batch integration/evaluation in Python, or solve particle-physics amplitude/loop problems with `symrs.hep`.
 ---
 
 # Using `symrs` (for Agents Who Already Know SymPy)
@@ -11,6 +11,7 @@ description: Write fast exact symbolic math, calculus, RUBI integration, equatio
 
 - Translating SymPy expressions, solvers, transforms, matrices, number theory, logic, or hitting subtle SymPy behavioral differences (`E(...)` vs `sympify`, `float` rejection, `DomainCondition`, `solve` return shape, `integrate_rules` vs `integrate`) -> read [SYMPY-DIFFS.md](SYMPY-DIFFS.md).
 - Writing compiled numeric `Evaluator` / AOT C99 `NativeEvaluator` / `VEGAS+`, programmable `Symbol` hooks, `PatternRestriction` / `Transformer` pipelines, or `symrs.hep` (Dirac traces, $SU(N_c)$ color, Feynman graphs, IBP, hyperlogarithms, AMFlow/DiffExp) -> read [HEP-AND-NUMERICS.md](HEP-AND-NUMERICS.md).
+- Computing maximal orders, $p$-adic lifts, Galois groups, or curve/modular invariants → [Algebraic Number Theory](https://juliandzzz.github.io/symrs/math/ant/). Computing torsion, cup products, persistence, group presentations, or derived functors → [Algebraic Topology](https://juliandzzz.github.io/symrs/math/topology/).
 
 ## Core Mental Model (6 Differences from SymPy)
 
@@ -58,18 +59,23 @@ Import these as namespaced submodules (they are not star-exported into top-level
 
 | Module | Scope & Primary Entrypoints |
 | :--- | :--- |
+| `symrs.algebra` | `FiniteGroup`, `CycleIndex`, `Poset`, `PlaneCurve`, `smith_normal_form`, `rational_canonical_form`, `FusionRing`, `HopfAlgebra`, `SuperMatrix` |
+| `symrs.calculus` | `wkb_expansion`, `borel_transform`, `pade_approximant`, `FourierSeries`, `Contour` |
+| `symrs.solvers` | `Polyhedron`, `solve_milp`, `TropicalMatrix`, `linearize_equilibrium`, `sturm_liouville_green`, `VariationalProblem`, `FredholmKernel` |
+| `symrs.ant` | `NumberField` (`.prime_decomposition()`, `.class_group()`, `.unit_group()`), `Qp` (`.hensel_lift_root()`, `.teichmuller()`), `galois_group`, `splitting_field`, `EllipticCurveQ`, `ModularFormSpace`, `delta` |
+| `symrs.topology` | `SimplicialComplex`, `CWComplex`, `integer_homology`, `field_cohomology_ring`, `Filtration.vietoris_rips` / `.cech`, `persistent_homology`, `DiscreteMorseResult`, `van_kampen`, `ChainComplex`, `tor` / `ext`, `DoubleComplex.spectral_sequence` |
 | `symrs.commutative` | `PolynomialIdeal` (`.groebner_basis(order=...)`, `.quotient`, `.saturate`, `.eliminate`, `.radical()`, `.hilbert_series`, `.hilbert_polynomial`, `.krull_dimension`, `.primary_decomposition`, `.syzygies`, `.schreyer_resolution`, `.betti_table`), `NcPolynomial`, `nc_groebner_basis`, `nc_normal_form` |
 | `symrs.real_geometry` | `RealFormula` (`.eq`/`.ne`/`.lt`/`.le`/`.gt`/`.ge`, `&`/`|`/`~`, `.decide()`, `.eliminate_quantifiers()`), natural `<`/`<=`/`>`/`>=` + `Eq`/`Ne`/`exists`/`forall`, `cad`, `sturm_habicht_count`, `tarski_query`, `try_decompose_sos`, `wu_prove_theorem` |
 | `symrs.lie` | `SimpleLieAlgebra` (`A..E8`, `.irrep()`, `.adjoint()`, `.dimension()`), `Irrep` (`.tensor()`, `.dimension()`, `.casimir()`, `.branch()`), `RegularEmbedding`, `branching_rule` |
 | `symrs.clifford` | `MetricSignature` (`euclidean`/`sta`/`pga3d`/`cga3d`), `Multivector` (`.grade()`, `.wedge()`, `.reverse()`, `.inv()`), `Pga3d`, `Cga3d` |
 | `symrs.holonomic` | `HolonomicFunction`, `PRecursiveSequence`, `diagonal`, `diagonal_square_root`, `rational_asymptotic`, `square_root_asymptotic`, `q_pochhammer`, `q_factorial`, `q_binomial`, `q_gosper`, `q_zeilberger` |
 | `symrs.tensor` | `Index`, `Variance`, `SignedPermutation`, `TensorHead`, `TensorFactor`, `TensorProduct`, `TensorSum`, `canonicalize_tensor_expr` (Butler–Portugal slot symmetries, Bianchi & Schouten identities) |
-| `symrs.diffgeom` | `Chart`, `MetricTensor` (`.connection()`, `.curvature()`, `.ricci_tensor()`, `.ricci_scalar()`, `.einstein_tensor()`, `.kretschmann_scalar()`, `.geodesic_equations(...)`), `DifferentialForm` (`.exterior_derivative()`, `.wedge()`, `.hodge_star()`), `OrthonormalFrame` |
-| `symrs.pde` | `solve_characteristics`, `separate_pde`, `SolvedJetEquation`, `polynomial_point_symmetries`, `verify_conservation_law`, `similarity_reduction`, `fd_stencil`, `fem_element` (`.emit_kernel('c99'/'rust')`) |
-| `symrs.stats` | `Distribution` (12 laws, `.mean()`, `.variance()`, `.entropy()`, `.kl_divergence()`, `.fisher_information()`), `beta_binomial`, `gamma_poisson`, `normal_normal`, `normal_inverse_gamma`, `shannon_entropy` |
+| `symrs.diffgeom` | `Chart`, `MetricTensor` (`.connection()`, `.curvature()`, `.ricci_tensor()`, `.ricci_scalar()`, `.einstein_tensor()`, `.kretschmann_scalar()`, `.geodesic_equations(...)`), `DifferentialForm` (`.exterior_derivative()`, `.wedge()`, `.hodge_star()`), `OrthonormalFrame`, `SymplecticForm`, `ContactForm`, `GaugeConnection` |
+| `symrs.pde` | `solve_characteristics`, `separate_pde`, `SolvedJetEquation`, `polynomial_point_symmetries`, `verify_conservation_law`, `similarity_reduction`, `fd_stencil`, `fem_element`, `FeecElement`, `whitney_form`, `ButcherTableau`, `cfl_interval` |
+| `symrs.stats` | `Distribution` (12 laws, `.mean()`, `.variance()`, `.entropy()`, `.kl_divergence()`, `.fisher_information()`), `beta_binomial`, `gamma_poisson`, `normal_normal`, `normal_inverse_gamma`, `shannon_entropy`, `MarkovChain`, `Ctmc`, `log_likelihood`, `observed_fisher_information` |
 | `symrs.sde` | `SdeSystem` (`.ito_lemma`, `.fokker_planck`, `.feynman_kac`, `.moment_ode_system`), `SdePde`, `MomentSystem` |
 | `symrs.sparse_ad` | `jacobian_pattern`, `sparse_jacobian`, `sparse_hessian`, `color_columns`, `star_color_hessian`, `NlpProblem`, `KktSystem`, `generate_sparse_kernel` |
-| `symrs.crypto` | `LatticeBasis` (`.lll()`, `.bkz()`, `.cvp()`), `FiniteExtField`, `BooleanGroebnerBasis`, `FqGroebnerBasis`, `CyclotomicRing` (`.multiply_ntt`), `PrimeCurve` (`.velu_isogeny`, `.weil_pairing`), `R1csSystem` (`.to_qap`, `.is_underconstrained()`), `LinearCode`, `ReedSolomonCode` |
+| `symrs.crypto` | `LatticeBasis` (`.lll()`, `.bkz()`, `.cvp()`), `FiniteExtField`, `BooleanGroebnerBasis`, `FqGroebnerBasis`, `CyclotomicRing` (`.multiply_ntt`), `PrimeCurve` (`.velu_isogeny`, `.weil_pairing`), `R1csSystem` (`.to_qap`, `.is_underconstrained()`), `ReedSolomonCode`, `ReedMullerCode`, `guruswami_sudan_list_decode`, `KzgSrs` |
 | `symrs.quantum` | `Orbital`, `SqExpr` (`.normal_order`/`.wick_vev`), `bch`, `hausdorff`, `magnus`, `wigner_3j`/`6j`/`9j`, `clebsch_gordan`, `PauliString`, `StabilizerTableau`, `Circuit` (`.to_zx()`, `.parameter_shift()`), `ZxDiagram` (`.simplify()`), `DensityMatrix` (`.apply_channel`, `.von_neumann_entropy()`), `KrausMap`, `bb84_key_rate`, `e91_key_rate`, `NpaMatrix.for_chsh()`, `verify_tsirelson_sos` |
 | `symrs.mechanics` | `LagrangianSystem` (`.euler_lagrange()`), `HamiltonianSystem`, `kane_equations`, `KinematicChain` (`.forward()`), `newton_euler_inverse_dynamics`, `RigidTransform`, `UnitQuaternion`, `planar_2r_ik`/`planar_3r_ik`/`spherical_wrist_ik`, `pantelides_reduce`, `blt_decompose` |
 | `symrs.control` | `StateSpace` (`.routh()`, `.solve_lyapunov()`, `.solve_lqr()`), `RouthTable` (`.is_hurwitz()`, `.rhp_root_count()`), `solve_lyapunov`, `solve_lqr` |
@@ -77,8 +83,9 @@ Import these as namespaced submodules (they are not star-exported into top-level
 | `symrs.circuits` | `Netlist`, `Component`, `Probe` (Modified Nodal Analysis & Bode sensitivity) |
 | `symrs.crnt` | `ReactionNetwork` (`.mass_action_odes()`, `.deficiency()`, `.conservation_laws()`, `.minimal_siphons()`, `.decide_boundary_equilibria`, `.decide_multistationarity()`), `DeficiencyAnalysis`, `HurwitzAnalysis` |
 | `symrs.verify` | `SmtFormula` (or plain `Formula` from `<`/`<=`/`>`/`>=`/`Eq`/`Ne`/`&`/`|`/`~`, `.solve()`), `smt_solve`, `smt_solve_all`, `Stmt`, `weakest_precondition`, `generate_vcs`, `verify_hoare_triple`, `Transition`, `synthesize_invariants`, `ideal_fixpoint`, `verify_ranking_function`, `synthesize_linear_ranking` |
-| `symrs.logic` | `PresburgerFormula` (`decide_presburger`, `eliminate_presburger`), `AcfFormula`, `QbfFormula`, `BoolExpr` (`craig_interpolant`, `verify_interpolant`), `Sequent`/`ModalFormula`/`KripkeModel` (`prove_sequent`), `Term`/`Rule` (`unify`, `knuth_bendix`), `LambdaTerm`/`SkiTerm`, `Regex`/`Dfa`/`WeightedAutomaton` |
-| `symrs.tcs` | `master_theorem`, `akra_bazzi`, `potential_method`, `competitive_ratio`, `BooleanFunction` (`.fourier_expansion()`, `.influence()`, `.sensitivity()`), `tutte_polynomial`, `chromatic_polynomial`, `spanning_tree_count`, `lovasz_theta_bound`, `ryser_permanent`, `pit_verify`, `resolution_refute`, `pc_degree_bound` |
+| `symrs.logic` | `PresburgerFormula` (`decide_presburger`, `eliminate_presburger`), `AcfFormula`, `QbfFormula`, `BoolExpr` (`craig_interpolant`, `verify_interpolant`), `Sequent`/`ModalFormula`/`KripkeModel` (`prove_sequent`), `Term`/`Rule` (`unify`, `knuth_bendix`), `LambdaTerm`/`SkiTerm`, `Regex`/`Dfa`/`WeightedAutomaton`; `fol.prove_by_resolution`, `temporal.check_ltl`, `cfg.ContextFreeGrammar` |
+| `symrs.tcs` | `master_theorem`, `akra_bazzi`, `potential_method`, `competitive_ratio`, `BooleanFunction` (`.fourier_expansion()`, `.influence()`, `.sensitivity()`), `tutte_polynomial`, `chromatic_polynomial`, `spanning_tree_count`, `lovasz_theta_bound`, `ryser_permanent`, `pit_verify`, `resolution_refute`, `pc_degree_bound`; `graph.UndirectedGraph`, `matroid.Matroid`, `interactive.SumCheckVerifier` |
+| `symrs.hep` | `GrassmannianPoint`, `ProjectivePolygon`, `LogarithmicTwist`, `AffineBetaFibration` for positive geometry and twisted intersections; see [HEP and numerics](HEP-AND-NUMERICS.md) for scattering and loop APIs. |
 | `symrs.ml` | `MatrixExpr` (matrix AD/K-FAC), `mup_scaling`, `ntk_kernel`, `marchenko_pastur_density`, `free_additive_convolution`, `pep_gradient_descent`, `rl_policy_gradient`, `backdoor_adjust`, `fisher_information_metric` |
 | `symrs.bio` | `jc69_transition_matrix`, `hadamard_phylogeny`, `kimura_fixation_probability`, `kingman_coalescent_moments`, `king_altman_rate`, `elementary_flux_modes`, `next_generation_r0`, `zimm_bragg_partition`, `fitzhugh_nagumo_hopf` |
 | `symrs.string` | `virasoro_ope`, `klt_kernel`, `veneziano_amplitude`, `toric_cy3_hodge`, `anomaly_polynomial`, `conformal_block_series` |

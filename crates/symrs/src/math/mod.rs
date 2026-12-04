@@ -9,6 +9,10 @@ pub use symrs_algebra::{
 };
 
 mod analysis;
+/// Symbolic asymptotic analysis and perturbation methods.
+/// Symbolic approximation theory and Gaussian/Newton-Cotes quadrature.
+pub mod approximation;
+pub mod asymptotics;
 /// Symbolic ordinary and partial differential equation solvers.
 pub mod diffeq;
 mod integration;
@@ -44,10 +48,12 @@ use solving::{
 };
 use special::{bessel_hypergeometric, orthogonal_polynomials};
 use structures::{
-    classical_mechanics, combinatorics, geometry, group_theory, noncommutative, permutation_group,
-    quantum_operators, statistics, symbolic_expr_matrix, units, vector,
+    classical_mechanics, geometry, noncommutative, permutation_group, quantum_operators,
+    statistics, symbolic_expr_matrix, units, vector,
 };
-pub use structures::{clifford, lie};
+pub use structures::{
+    clifford, combinatorics, fusion, group_theory, lie, order, quantum_group, superalgebra,
+};
 use summation::{bounded_finite_sums, creative_telescoping, gosper, hypergeometric_sum, ore};
 
 pub use crate::expr::{
@@ -65,7 +71,9 @@ pub use algebraic_number_field::{
     MAX_ALGEBRAIC_FIELD_DEGREE, MAX_IRREDUCIBILITY_CERTIFICATE_PRIME,
 };
 pub use analysis::vector_calculus;
-pub use analysis::{integral_transforms, multivariate_series, residue};
+pub use analysis::{
+    complex, distributions, fourier_series, integral_transforms, multivariate_series, residue,
+};
 pub use assumptions::{AssumptionError, Assumptions, GuardResult, MAX_ASSUMPTION_FACTS, Predicate};
 pub use bessel_hypergeometric::{
     BesselError, BesselResource, HYPERGEOMETRIC_LOWER_PARAMETERS_DOMAIN_PREDICATE,
@@ -143,14 +151,14 @@ pub use creative_telescoping::{
     CreativeTelescopingCertificate, CreativeTelescopingError, creative_telescoping_geometric_sum,
 };
 pub use definite::{
-    DefiniteIntegralCertificate, DefiniteIntegralDivergence, DefiniteIntegralEndpoint,
-    DefiniteIntegralLimits, DefiniteIntegralMethod, DefiniteIntegralOutcome,
-    DefiniteIntegralResourceLimit, DefiniteIntegralUnsupported, FiniteDefiniteIntegral,
-    LAPLACE_CONVERGENCE_DOMAIN_PREDICATE, LAPLACE_TIME_DOMAIN_PREDICATE, LaplaceTermCertificate,
-    LaplaceTransformCertificate, LaplaceTransformDirection, LaplaceTransformOutcome,
-    LaplaceTransformValue, definite_integral, definite_integral_with_limits,
-    inverse_laplace_transform, inverse_laplace_transform_with_limits, laplace_transform,
-    laplace_transform_with_limits,
+    DefiniteIntegralBound, DefiniteIntegralCertificate, DefiniteIntegralDivergence,
+    DefiniteIntegralEndpoint, DefiniteIntegralError, DefiniteIntegralLimits,
+    DefiniteIntegralMethod, DefiniteIntegralOutcome, DefiniteIntegralResourceLimit,
+    DefiniteIntegralUnsupported, FiniteDefiniteIntegral, LAPLACE_CONVERGENCE_DOMAIN_PREDICATE,
+    LAPLACE_TIME_DOMAIN_PREDICATE, LaplaceTermCertificate, LaplaceTransformCertificate,
+    LaplaceTransformDirection, LaplaceTransformOutcome, LaplaceTransformValue, definite_integral,
+    definite_integral_with_bounds, definite_integral_with_limits, inverse_laplace_transform,
+    inverse_laplace_transform_with_limits, laplace_transform, laplace_transform_with_limits,
 };
 pub use diffeq::higher_order_ode;
 pub use diffeq::linear_ode_system::{
@@ -244,7 +252,7 @@ pub use inverse_hyperbolic::{
 pub use laurent::{
     AsymptoticSeries, LaurentDomain, LaurentError, LaurentSeries, MAX_LAURENT_EXPONENT_MAGNITUDE,
     MAX_LAURENT_EXPRESSION_NODES, MAX_LAURENT_SERIES_ORDER, MAX_LAURENT_SERIES_TERMS,
-    asymptotic_series, laurent_series,
+    asymptotic_series, laurent_series, puiseux_power_series,
 };
 pub use limits::{
     CertifiedLimit, DEFAULT_LIMIT_EXPRESSION_NODE_LIMIT, GeneralLimitOutcome, LimitCertificate,

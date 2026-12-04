@@ -40,6 +40,7 @@ from .solvers import *
 
 if TYPE_CHECKING:
     from . import amo_optics as amo_optics
+    from . import ant as ant
     from . import bio as bio
     from . import circuits as circuits
     from . import clifford as clifford
@@ -76,6 +77,7 @@ if TYPE_CHECKING:
     from . import sympy_bridge as sympy_bridge
     from . import tcs as tcs
     from . import tensor as tensor
+    from . import topology as topology
     from . import verify as verify
     from .ntheory import *
     from .ode import *
@@ -92,6 +94,7 @@ if TYPE_CHECKING:
 
 _LAZY_SUBMODULES = (
     "amo_optics",
+    "ant",
     "bio",
     "circuits",
     "clifford",
@@ -128,6 +131,7 @@ _LAZY_SUBMODULES = (
     "sympy_bridge",
     "tcs",
     "tensor",
+    "topology",
     "verify",
 )
 

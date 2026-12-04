@@ -19,6 +19,7 @@ use thiserror::Error;
 pub use adm::{AdmDecomposition, AdmError};
 pub use curvature::{Connection, Curvature};
 pub use forms::{DifferentialForm, FormError, FrameSign, Orientation, OrthonormalFrame};
+pub use forms::{gauge, symplectic};
 pub use metric::{Chart, MetricTensor, Signature};
 pub use petrov::{ComplexExpr, NullTetrad, PetrovError, PetrovType, WeylScalars};
 pub use symmetry::{

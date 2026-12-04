@@ -1,5 +1,6 @@
 //! Exact linear codes and generalized Reed–Solomon codes over finite fields.
 
+pub mod advanced;
 mod linear;
 mod reed_solomon;
 

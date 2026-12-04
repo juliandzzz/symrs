@@ -8,6 +8,7 @@ use thiserror::Error;
 use crate::boolean_gb::{GroebnerError, GroebnerLimits};
 
 mod audit;
+pub mod commitments;
 mod fiber;
 mod qap;
 mod table;

@@ -21,6 +21,12 @@ pub(super) enum ComputationFailure {
 
 pub(super) type Calculation<T> = Result<T, ComputationFailure>;
 
+impl From<DefiniteIntegralUnsupported> for ComputationFailure {
+    fn from(reason: DefiniteIntegralUnsupported) -> Self {
+        Self::Unsupported(reason)
+    }
+}
+
 pub(super) struct WorkMeter {
     limit: usize,
     used: usize,
