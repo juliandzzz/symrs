@@ -60,7 +60,7 @@ SymRS separates **Horizontal Cross-Cutting Backbones** from **Vertical Domains**
    - `docs/<family>/<domain>.md` in the standard user-guide template (`Quick Start` + runnable Python verified against tests + displayed LaTeX + `![...](../assets/figures/<domain>.svg){ .domain-figure }` + `Core Workflows` + updated `Module Map & Reference`),
    - a live figure generator in `docs/scripts/generate_domain_figures.py` writing `docs/assets/figures/<domain>.svg` computed directly by `symrs`,
    - complete `.pyi` type stubs (`python/symrs/_*_stubs.pyi` / `_symrs.pyi`) covered by `ty check` and `python/tests/test_typing_contracts.py`,
-   - synchronized entries in `mkdocs.yml`, `docs/scripts/gen_ref_pages.py`, `docs/README.md`, `docs/index.md`, `README.md`, `ARCHITECTURE.md`, `AGENTS.md`, and `skills/symrs/SKILL.md`.
+   - synchronized entries in `zensical.toml`, `docs/scripts/gen_ref_pages.py`, `docs/README.md`, `docs/index.md`, `README.md`, `ARCHITECTURE.md`, `AGENTS.md`, and `skills/symrs/SKILL.md` (and regenerated `python/symrs/_api_index.json.gz`).
 8. **Jupyter Rich Display Parity Contract**: every primary user-facing `#[pyclass]` across all domains MUST implement native Jupyter rich display using `crates/python/src/display/` (`_repr_latex_` for algebraic/symbolic objects, `_repr_html_` for certificates/tables/proof trees/reports, and `_repr_svg_` for graphs/automata/circuits/trees/sparsity patterns), paired with `symrs.init_printing()` container formatting, `lambdify()`, and PEP 562 lazy submodule imports in `python/symrs/__init__.py`.
 
 ## Mandatory Verification Gates
@@ -89,7 +89,8 @@ maturin develop --release
 ruff check python demos docs/scripts
 ty check python/symrs demos scripts python/tests/test_typing_contracts.py
 pytest python/tests -q
-uv run --group docs mkdocs build --strict
+uv run --group docs python docs/scripts/gen_ref_pages.py
+uv run --group docs zensical build --strict
 ```
 
 When hot paths change, refresh benchmarks **on an idle machine** (no concurrent builds/tests) and update `README.md` + `docs/BENCHMARKS.md`:

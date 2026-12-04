@@ -137,4 +137,4 @@ transversality along the equilibrium branch is a separate step.
     - `.venv/bin/python -B -m pytest -p no:cacheprovider python/tests/test_crnt.py -q` runs the [Python regressions](../../python/tests/test_crnt.py). The [engineering demo](../../demos/engineering_bio_verify.py#L78) shows an abstract spectral Hopf check and a siphon query.
     - The [benchmark and audit notes](../BENCHMARKS.md) describe a correctness audit, not a timing benchmark. This crate has no dedicated Cargo benchmark; the [workspace SymPy comparison](../../scripts/bench_sympy_vs_symrs.py) times generic symbolic-matrix operations, not this API.
 
-[Documentation Index](../README.md)
+[Documentation Index](../index.md)

@@ -157,4 +157,4 @@ Construct a `SymbolicStep` with a fresh time-step symbol and one fresh increment
     - The [Malliavin/BEL](../../crates/math/sde/src/malliavin/tests.rs), [kernel](../../crates/math/sde/tests/feynman_kac_codegen.rs), and [Python domain](../../python/tests/test_dom_geom_stats.py) regressions cover guarded weights, step restrictions, and compiled simulation.
     - See the [benchmark and audit notes](../BENCHMARKS.md). This crate has no dedicated Cargo benchmark; the [workspace SymPy comparison](../../scripts/bench_sympy_vs_symrs.py) times generic symbolic-matrix operations, not this API.
 
-[Documentation Index](../README.md)
+[Documentation Index](../index.md)

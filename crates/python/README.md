@@ -17,8 +17,9 @@ ruff check python demos docs/scripts
 ty check python/symrs
 pytest python/tests -q
 
-# Interactive auto-generated Python API Reference (MkDocs Material + Griffe)
-uv run --group docs mkdocs serve
+# Interactive auto-generated Python API Reference (Zensical + Griffe + llms.txt)
+uv run --group docs python docs/scripts/gen_ref_pages.py
+uv run --group docs zensical serve
 
 # SymPy vs symrs & native AOT benchmarks
 python scripts/bench_sympy_vs_symrs.py

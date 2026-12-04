@@ -9,6 +9,21 @@ description: Write fast exact symbolic math, calculus, RUBI integration, equatio
 
 ## Reference Routing
 
+## Discovering Exact APIs (49 Submodules, 1,160+ Public Symbols)
+
+Do **not** guess SymPy-style function names, argument orders, or class methods. `symrs` ships a zero-dependency offline API index (`python/symrs/_api_index.json.gz`) queried directly via CLI or Python:
+
+```sh
+python -m symrs.api modules                     # list all 49 submodules + guide paths
+python -m symrs.api list ant                    # list classes/functions/constants in a module
+python -m symrs.api search "galois group"       # ranked search across names, methods & docstrings
+python -m symrs.api show NumberField            # exact signatures, attributes, methods & guide
+python -m symrs.api show NumberField.class_group --json
+```
+
+- Programmatic lookup in Python: `from symrs import api; api.search('persistent homology'); api.show('SimplicialComplex')`.
+- Remote/web lookup without a local shell: `https://juliandzzz.github.io/symrs/llms.txt` (plus `llms-full.txt` and `reference/api-index.json`).
+
 - Translating SymPy expressions, solvers, transforms, matrices, number theory, logic, or hitting subtle SymPy behavioral differences (`E(...)` vs `sympify`, `float` rejection, `DomainCondition`, `solve` return shape, `integrate_rules` vs `integrate`) -> read [SYMPY-DIFFS.md](SYMPY-DIFFS.md).
 - Writing compiled numeric `Evaluator` / AOT C99 `NativeEvaluator` / `VEGAS+`, programmable `Symbol` hooks, `PatternRestriction` / `Transformer` pipelines, or `symrs.hep` (Dirac traces, $SU(N_c)$ color, Feynman graphs, IBP, hyperlogarithms, AMFlow/DiffExp) -> read [HEP-AND-NUMERICS.md](HEP-AND-NUMERICS.md).
 - Computing maximal orders, $p$-adic lifts, Galois groups, or curve/modular invariants → [Algebraic Number Theory](https://juliandzzz.github.io/symrs/math/ant/). Computing torsion, cup products, persistence, group presentations, or derived functors → [Algebraic Topology](https://juliandzzz.github.io/symrs/math/topology/).

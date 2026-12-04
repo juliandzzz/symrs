@@ -153,4 +153,4 @@ Build a finite rational `DoubleComplex` from horizontal and vertical boundary ma
 | Presentations and Van Kampen | `fundamental_group`, `van_kampen`, `simplicial_van_kampen` | `fundamental_group` |
 | Chain maps, derived functors and pages | `ChainComplex`, `tor`, `ext`, `DoubleComplex`, `SpectralSequence` | `homological` |
 
-[Python API reference](../reference/topology/index.md) · [Documentation Index](../README.md)
+[Python API reference](../reference/topology/index.md) · [Documentation Index](../index.md)

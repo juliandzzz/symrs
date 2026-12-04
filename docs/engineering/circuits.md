@@ -111,4 +111,4 @@ See [Interoperability & External Solvers](../compute/interoperability.md#robotic
     - `.venv/bin/python -B -m pytest -p no:cacheprovider python/tests/test_circuits.py -q` runs the [Python regressions](../../python/tests/test_circuits.py). The [engineering demo](../../demos/engineering_bio_verify.py#L71) derives a symbolic RC response.
     - See the [benchmark and audit notes](../BENCHMARKS.md). This crate has no dedicated Cargo benchmark; the [workspace SymPy comparison](../../scripts/bench_sympy_vs_symrs.py) times generic symbolic-matrix operations, not this API.
 
-[Documentation Index](../README.md)
+[Documentation Index](../index.md)

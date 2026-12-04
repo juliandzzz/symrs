@@ -105,6 +105,6 @@ Most search and verification operations accept `limits=LogicLimits(...)` to boun
 
 A Boolean-game result includes a strategy whether the verifier or the falsifier wins. Sequent search yields a proof or a countermodel; the countermodel checker tests both the frame conditions and the truth values.
 
-See the [Python facade](../../python/symrs/logic.py), [type signatures](../../python/symrs/_logic_stubs.pyi), and [native bindings](../../crates/python/src/domains/cs/logic/mod.rs) for the exposed API. The [crate guide](../../crates/cs/logic/README.md) covers Rust usage; the [Python tests](../../python/tests/test_logic_theory.py) check exact results and boundary cases.
+See the [Python facade](../../python/symrs/logic.py), [type signatures](../../python/symrs/_logic_stubs.pyi), and [native bindings](../../crates/python/src/domains/cs/logic/mod.rs) for the exposed API. The [crate guide](https://github.com/juliandzzz/symrs/blob/main/crates/cs/logic/README.md) covers Rust usage; the [Python tests](../../python/tests/test_logic_theory.py) check exact results and boundary cases.
 
-[Documentation Index](../README.md)
+[Documentation Index](../index.md)

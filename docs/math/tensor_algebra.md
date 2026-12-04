@@ -159,4 +159,4 @@ $$
     - [Canonicalization tests](../../crates/math/tensor/src/tests.rs) exercise signed stabilizers, dummy renaming, rational Bianchi and Schouten reduction, explicit metric contractions, and limit errors.
     - [Python tensor tests](../../python/tests/test_tensor.py) exercise the public index and tensor types. The [extended binding regressions](../../python/tests/test_dom_geom_stats.py) check group membership and order, Young projector idempotence, and Garnir residuals. The [physics and GR demo](../../demos/physics_gr_quantum.py) constructs a Bianchi sum. There is no dedicated canonicalization benchmark.
 
-[Documentation Index](../README.md)
+[Documentation Index](../index.md)

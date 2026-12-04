@@ -196,4 +196,4 @@ See [Interoperability & External Solvers](interoperability.md#verification-and-o
     - The [Python tests](../../python/tests/test_sparse_ad.py) cover coloring, sparse entries, KKT, and both generators. The [engineering demo](../../demos/engineering_bio_verify.py) reports Hessian colors and emitted C99 source bytes. The crate has no dedicated Cargo benchmark target; the audit figures measure correctness and precision, not throughput.
     - The [NLP](../../crates/compute/sparse-ad/tests/nlp.rs), [Hamiltonian](../../crates/compute/sparse-ad/tests/integrator.rs), [stiff ODE](../../crates/compute/sparse-ad/tests/integrator_stiff.rs), and [Python control/NLP](../../python/tests/test_dom_control_nlp.py) regressions cover constrained solves and both integration APIs.
 
-[Documentation Index](../README.md)
+[Documentation Index](../index.md)

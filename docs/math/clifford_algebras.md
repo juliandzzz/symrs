@@ -150,4 +150,4 @@ $$
     - Run `.venv/bin/python demos/algebra_geometry_crypto.py` for the [PGA translation](../../demos/algebra_geometry_crypto.py#L79-L83).
     - The suites use mathematical identities and known exact cases. There is no separate external-oracle audit or dedicated Cargo benchmark for Clifford algebras; [`eval_streaming`](../../crates/symrs/benches/eval_streaming.rs) measures expression evaluation instead.
 
-[Documentation Index](../README.md)
+[Documentation Index](../index.md)

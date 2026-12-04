@@ -335,4 +335,4 @@ The Python entry point is [symrs.verify](../../python/symrs/verify.py); see its 
   Run `.venv/bin/python demos/engineering_bio_verify.py` for the [cross-domain demo](../../demos/engineering_bio_verify.py).
   [Backend selection and polynomial certificates](../../python/tests/test_dom_verify_crypto.py) have additional binding tests.
 
-[Documentation Index](../README.md)
+[Documentation Index](../index.md)

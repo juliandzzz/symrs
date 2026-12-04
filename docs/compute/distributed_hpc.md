@@ -343,4 +343,4 @@ cargo build -p symrs-distributed --features mpi --example mpi_smoke
 mpiexec -n 4 target/debug/examples/mpi_smoke
 ```
 
-[Documentation Index](../README.md)
+[Documentation Index](../index.md)

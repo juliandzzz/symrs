@@ -151,7 +151,7 @@ See [Interoperability & External Solvers](../compute/interoperability.md#high-en
 
 ## Guarantees, Internals & Verification
 
-[Documentation index](../README.md) · [Python bindings](../../crates/python/src/domains/physics/hep/mod.rs) · [Rust crate guide](../../crates/physics/hep/README.md)
+[Documentation index](../index.md) · [Python bindings](../../crates/python/src/domains/physics/hep/mod.rs) · [Rust crate guide](https://github.com/juliandzzz/symrs/blob/main/crates/physics/hep/README.md)
 
 ??? info "Scattering conventions and projection domains"
 

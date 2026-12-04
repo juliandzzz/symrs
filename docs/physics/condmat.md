@@ -108,4 +108,4 @@ $$
 | **Kubo & Nonlinear Optics** | `response` | `crates/physics/condmat/src/response/` | Quantized TKNN Hall conductivity, exact Kubo Berry-curvature summands, Berry curvature dipole density, and shift / injection nonlinear optical response kernels (`optics`) |
 | **Correlated & Superconducting Lattices** | `lattice` | `crates/physics/condmat/src/lattice/` | Bogoliubov–de Gennes particle-hole / Nambu Hamiltonians (`bdg`), Hubbard Schrieffer–Wolff strong-coupling expansion (`hubbard`), Kitaev chain/honeycomb (`kitaev`), and exact symbolic/rational MPS–MPO contractions & AKLT ground states (`mps`) |
 
-[Documentation index](../README.md) · [Rust crate](../../crates/physics/condmat/Cargo.toml) · [Python facade](../../python/symrs/condmat.py) · [Native binding](../../crates/python/src/domains/physics/condmat/mod.rs) · [Python tests](../../python/tests/test_condmat.py)
+[Documentation index](../index.md) · [Rust crate](../../crates/physics/condmat/Cargo.toml) · [Python facade](../../python/symrs/condmat.py) · [Native binding](../../crates/python/src/domains/physics/condmat/mod.rs) · [Python tests](../../python/tests/test_condmat.py)

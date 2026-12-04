@@ -98,6 +98,6 @@ assert helicity is not None and helicity.as_rational() == (24, 31)
 | `symrs.bio.epidemiology` | `crates/bioscience/bio/src/epidemiology/` | Automated labelled-flow Next-Generation Matrix ($F, V$) decomposition and symbolic/algebraic $R_0 = \rho(FV^{-1})$, DFE Routh–Hurwitz stability (`symrs-control`), semialgebraic endemic loci & backward-bifurcation certificates, Lotka–Volterra coexistence, Replicator–Mutator / Price equations, and Adaptive Dynamics ESS/CSS classification |
 | `symrs.bio.biophysics` | `crates/bioscience/bio/src/biophysics/` | DNA Zimm–Bragg & Poland–Scheraga helix–coil transfer sums, RNA noncrossing secondary-structure generating functions & asymptotics, FJC & exact thermodynamic low-load WLC Taylor series, planar neural models (FitzHugh–Nagumo, Morris–Lecar, Wilson–Cowan, reduced Hodgkin–Huxley) with `symrs-control::hopf` Lyapunov coefficients, and cable-equation Green's functions |
 
-See the [Python facade](../../python/symrs/bio.py), [type signatures](../../python/symrs/_bio_stubs.pyi), and [native bindings](../../crates/python/src/domains/bioscience/bio/mod.rs) for the exposed API. The [crate guide](../../crates/bioscience/bio/README.md) covers Rust usage; the [Python tests](../../python/tests/test_bio.py) check exact results and boundary cases.
+See the [Python facade](../../python/symrs/bio.py), [type signatures](../../python/symrs/_bio_stubs.pyi), and [native bindings](../../crates/python/src/domains/bioscience/bio/mod.rs) for the exposed API. The [crate guide](https://github.com/juliandzzz/symrs/blob/main/crates/bioscience/bio/README.md) covers Rust usage; the [Python tests](../../python/tests/test_bio.py) check exact results and boundary cases.
 
-[Documentation Index](../README.md)
+[Documentation Index](../index.md)

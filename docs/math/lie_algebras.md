@@ -165,4 +165,4 @@ $$
     - Run `.venv/bin/python demos/algebra_geometry_crypto.py` for the [Lie examples](../../demos/algebra_geometry_crypto.py#L67-L77), including the $A_2$ adjoint square, $E_8$ root counts and $D_5$ spinor branching.
     - The suites use mathematical identities and known exact cases. There is no separate external-oracle audit or dedicated Cargo benchmark for Lie algebras; [`eval_streaming`](../../crates/symrs/benches/eval_streaming.rs) measures expression evaluation instead.
 
-[Documentation Index](../README.md)
+[Documentation Index](../index.md)

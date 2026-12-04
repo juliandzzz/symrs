@@ -312,4 +312,4 @@ cargo bench -p symrs-integrate --bench rubi_dispatch
 The runnable [SymRS demo notebook](../../demos/symrs_demo.ipynb) contains the calculus walkthrough
 (traced rule integration, Taylor series, limits, and `RootSum` inversion); it is not a standalone Python script.
 
-[Documentation Index](../README.md)
+[Documentation Index](../index.md)

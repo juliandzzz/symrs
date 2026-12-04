@@ -249,4 +249,4 @@ The [evaluation benchmark report](../BENCHMARKS.md) gives the measured timings, 
 For generated sparse Jacobian and Hessian kernels, see [Sparse AD](sparse_ad.md).
 For generated stochastic simulation kernels, see [Stochastic Calculus](../math/stochastic_calculus.md).
 
-[Documentation Index](../README.md)
+[Documentation Index](../index.md)

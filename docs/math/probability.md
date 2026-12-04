@@ -161,4 +161,4 @@ Start with `MultivariateNormal(mean, covariance)`. Use `marginal(indices)` to ke
     - The [multivariate](../../crates/math/stats/src/multivariate/tests.rs), [factor graph](../../crates/math/stats/src/graphical/tests.rs), and [Python domain](../../python/tests/test_dom_geom_stats.py) regressions cover coordinate order, conjugate updates, and exact normalization.
     - See the [benchmark and audit notes](../BENCHMARKS.md). This crate has no dedicated Cargo benchmark; the [workspace SymPy comparison](../../scripts/bench_sympy_vs_symrs.py) times generic symbolic-matrix operations, not this API.
 
-[Documentation Index](../README.md)
+[Documentation Index](../index.md)

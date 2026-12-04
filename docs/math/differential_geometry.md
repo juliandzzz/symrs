@@ -189,4 +189,4 @@ For spacetime metrics and their physical interpretation, see [General Relativity
     - [Exterior and frame tests](../../crates/math/diffgeom/src/forms/tests.rs) check $d^2=0$, Hodge signs and orientation, codifferential signs, and the Cartan structure equations.
     - [Python geometry tests](../../python/tests/test_diffgeom.py) cover metrics, curvature, geodesics, and forms. The [extended binding regressions](../../python/tests/test_dom_geom_stats.py) compare translations, dilation, and shear and check residuals and the Killing contraction on a parametrized curve. The [physics and GR demo](../../demos/physics_gr_quantum.py) computes round-sphere invariants and exterior derivatives. There is no dedicated geometry benchmark or external oracle harness.
 
-[Documentation Index](../README.md)
+[Documentation Index](../index.md)

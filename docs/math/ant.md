@@ -128,4 +128,4 @@ $$
 | Rational elliptic curves | `EllipticCurveQ`, `TorsionSubgroup`, `MordellWeilResult` | `elliptic` |
 | Modular forms and Hecke operators | `ModularFormSpace`, `QExpansion`, `eisenstein_series`, `delta` | `modular` |
 
-[Python API reference](../reference/ant/index.md) · [Documentation Index](../README.md)
+[Python API reference](../reference/ant/index.md) · [Documentation Index](../index.md)

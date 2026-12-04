@@ -7,9 +7,9 @@ Path-verified documentation map for the 32-crate `SymRS` Rust workspace and `sym
 | Audience | Entry Point | What It Covers |
 | :--- | :--- | :--- |
 | **Users (Python & Rust)** | [README.md](../README.md) | Overview, installation, quick start, topic map, demos, and benchmark summary |
-| **Interactive API Reference** | `uv run --group docs mkdocs serve` / `cargo doc --workspace --no-deps --open` | Auto-generated MkDocs Material + Griffe Python API Reference and Rust rustdoc |
+| **Interactive API Reference** | `uv run --group docs python docs/scripts/gen_ref_pages.py && uv run --group docs zensical serve` / `cargo doc --workspace --no-deps --open` | Auto-generated Zensical + Griffe Python API Reference (`llms.txt` + `reference/api-index.json`) and Rust rustdoc |
 | **Python Developers** | [crates/python/README.md](../crates/python/README.md) | PyO3 build/test workflow, module layout, and Python API semantics |
-| **AI Users of `symrs`** | [skills/symrs/SKILL.md](../skills/symrs/SKILL.md) | Concise SymPy-to-`symrs` reference skill for coding agents |
+| **AI Users of `symrs`** | [skills/symrs/SKILL.md](../skills/symrs/SKILL.md) · `python -m symrs.api` | Concise SymPy-to-`symrs` skill plus offline CLI/JSON API search over all 1,160+ symbols (`llms.txt` on the docs site) |
 | **Contributors & Repo Agents** | [AGENTS.md](../AGENTS.md) | 2D ownership, anti-debt governance rules, and mandatory verification gates |
 | **System Architects** | [ARCHITECTURE.md](../ARCHITECTURE.md) | Acyclic 32-crate virtual workspace topology, FR–DP coupling matrix, and quality status |
 | **Performance & Audits** | [BENCHMARKS.md](BENCHMARKS.md) | Reproducible SymPy/Z3/FLINT/F4/Lazard/IBP/RUBI benchmarks and soundness audits |

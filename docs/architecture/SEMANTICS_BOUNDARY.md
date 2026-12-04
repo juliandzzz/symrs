@@ -17,4 +17,4 @@
 ## 3. Cleanroom & Verification Policy
 
 - **Cleanroom MIT**: All implementations derive strictly from mathematical textbooks, peer-reviewed papers, and MIT/permissive public specifications.
-- **Verification gates**: See the [workspace checks](../../AGENTS.md#verification-gates) for Rust tests, lints, and the Python suite. [External oracles and audits](../BENCHMARKS.md) record tested cases and their evidence; a differential test is not a proof over all inputs.
+- **Verification gates**: See the [workspace checks](https://github.com/juliandzzz/symrs/blob/main/AGENTS.md#verification-gates) for Rust tests, lints, and the Python suite. [External oracles and audits](../BENCHMARKS.md) record tested cases and their evidence; a differential test is not a proof over all inputs.

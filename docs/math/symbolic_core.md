@@ -362,4 +362,4 @@ The [`symrs-core` crate](../../crates/core/) owns exact expressions, rewriting, 
   queries, guarded wildcards, and antisymmetric attributes.
 - **Related contracts:** [domain and rewriting](../semantics/DOMAIN_AND_REWRITING.md) and [real rational powers](../semantics/RADICAL_SEMANTICS.md).
 
-[Documentation Index](../README.md)
+[Documentation Index](../index.md)

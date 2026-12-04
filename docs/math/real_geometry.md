@@ -325,4 +325,4 @@ The [`symrs` real geometry module](../../crates/symrs/src/math/solving/real_geom
 [historical benchmark notes](../BENCHMARKS.md#part-iii-external-industrial-oracle-audits-soundness-verification) also report 120 adversarial queries and name Z3 5.4.1; the
   checked-in corpus neither pins that version nor records the wider run, which was not reproduced here.
 
-[Documentation Index](../README.md)
+[Documentation Index](../index.md)

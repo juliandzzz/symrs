@@ -97,7 +97,7 @@ The `sugra`, `anomaly`, and `bootstrap` namespaces cover spinor and duality iden
 | **Green–Schwarz Anomalies** | `anomaly` | `crates/physics/string/src/anomaly/` | Exact $\hat{A}$, Hirzebruch $L$, and Chern character polynomials to degree 12, trace reductions for $SO/SU/Sp/E_6/E_7/E_8$, 10D Green–Schwarz $I_{12} = X_4 X_8$ certification ($SO(32)$, $E_8 \times E_8$), Type IIB gravitational anomaly cancellation, and 6D $\mathcal{N}=(1,0)$ anomaly factorization |
 | **Conformal Bootstrap & Holography** | `bootstrap` | `crates/physics/string/src/bootstrap/` | Exact 1D/2D/4D Dolan–Osborn blocks, arbitrary-$d$ radial/Casimir expansions, crossing derivatives, Mellin amplitudes & Mack polynomials, GFF OPE sum rules, Fefferman–Graham $\mathrm{AdS}_{d+1}$ expansion & holographic Weyl anomaly ($d=2$ Brown–Henneaux, $d=4$ $a=c$), and polynomial-matrix SDP with certified 1D gap bound |
 
-[Documentation index](../README.md) · [Rust crate](../../crates/physics/string/Cargo.toml) · [Python facade](../../python/symrs/string.py) · [Native binding](../../crates/python/src/domains/physics/string/mod.rs) · [Python tests](../../python/tests/test_string.py)
+[Documentation index](../index.md) · [Rust crate](../../crates/physics/string/Cargo.toml) · [Python facade](../../python/symrs/string.py) · [Native binding](../../crates/python/src/domains/physics/string/mod.rs) · [Python tests](../../python/tests/test_string.py)
 
 ## Companion Upgrades
 

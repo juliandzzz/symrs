@@ -116,6 +116,6 @@ assert model.verify_optimality(proof)
   refutation does not establish satisfiability. Wrong Python argument types raise
   `TypeError`.
 
-See the [Python facade](../../python/symrs/tcs.py), [type signatures](../../python/symrs/_tcs_stubs.pyi), and [native bindings](../../crates/python/src/domains/cs/tcs/mod.rs) for the exposed API. The [crate guide](../../crates/cs/tcs/README.md) covers Rust usage; the [Python tests](../../python/tests/test_tcs.py) check exact results and boundary cases.
+See the [Python facade](../../python/symrs/tcs.py), [type signatures](../../python/symrs/_tcs_stubs.pyi), and [native bindings](../../crates/python/src/domains/cs/tcs/mod.rs) for the exposed API. The [crate guide](https://github.com/juliandzzz/symrs/blob/main/crates/cs/tcs/README.md) covers Rust usage; the [Python tests](../../python/tests/test_tcs.py) check exact results and boundary cases.
 
-[Documentation Index](../README.md)
+[Documentation Index](../index.md)

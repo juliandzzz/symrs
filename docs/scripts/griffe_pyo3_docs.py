@@ -10,7 +10,7 @@ from typing import Any
 
 import griffe
 
-_PRIVATE_PATHS = ("symrs._symrs", "symrs._domain_stubs")
+_PRIVATE_PREFIX = "symrs._"
 
 
 class PyO3DocstringExtension(griffe.Extension):
@@ -216,7 +216,7 @@ def _public_annotation(
 ) -> str | griffe.Expr | None:
     if isinstance(value, (griffe.ExprName, griffe.ExprAttribute)):
         path = value.canonical_path
-        if path.startswith(_PRIVATE_PATHS):
+        if path.startswith(_PRIVATE_PREFIX):
             if path in public_paths:
                 module, _, name = public_paths[path].rpartition(".")
                 return griffe.ExprName(name, parent=module)

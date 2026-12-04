@@ -133,7 +133,7 @@ See [Interoperability & External Solvers](../compute/interoperability.md#quantum
 
 ## Guarantees, Internals & Verification
 
-[Documentation Index](../README.md) · [Rust crate](../../crates/physics/quantum/Cargo.toml) · [Python module](../../python/symrs/quantum.py) · [Python binding](../../crates/python/src/domains/physics/quantum/mod.rs)
+[Documentation Index](../index.md) · [Rust crate](../../crates/physics/quantum/Cargo.toml) · [Python module](../../python/symrs/quantum.py) · [Python binding](../../crates/python/src/domains/physics/quantum/mod.rs)
 
 The indexed Wick representation and the separate [fixed-mode operator algebra](../../crates/symrs/src/math/structures/quantum_operators.rs) serve different use cases. The communication tools evaluate mathematical models rather than run protocols.
 

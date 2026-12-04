@@ -164,4 +164,4 @@ Use `solve_hinf` to design normalized $H_\infty$ state feedback for a prescribed
     - The [Python tests](../../python/tests/test_control.py) check transfer, feedback, and stability results. The [engineering demo](../../demos/engineering_bio_verify.py) prints Ackermann and LQR gains. The crate has no dedicated Cargo benchmark target; the audit counts measure correctness, not throughput.
     - [Robust control](../../crates/engineering/control/tests/hinf.rs), [nonlinear/Hopf](../../crates/engineering/control/tests/nonlinear_hopf.rs), and [Python control/NLP](../../python/tests/test_dom_control_nlp.py) regressions cover strict attenuation, guarded cancellation, and Hopf coefficient signs.
 
-[Documentation Index](../README.md)
+[Documentation Index](../index.md)

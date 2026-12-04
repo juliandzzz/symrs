@@ -107,6 +107,6 @@ The graph is an input assumption, not inferred from the probability table. A non
 | `symrs.ml.info_geom` | `crates/cs/ml/src/info_geom/` | Exponential families, dual Bregman divergences, Fisher–Rao metric & natural gradients (`symrs-stats`/`symrs-diffgeom`), exact $f$-divergences & proper scoring rules, exact/bounded RDP & Gaussian DP ($f$-DP) composition/subsampling, 2-player matrix Nash/correlated equilibria, VCG/Myerson auctions, and replicator / entropic OMD Lyapunov analysis |
 | `symrs.ml.equivariance` | `crates/cs/ml/src/equivariance/` | $SO(3)$ Clebsch–Gordan / Wigner $3j/6j$ recoupling (`symrs-quantum`), $S_n$ permutation-equivariant Maron orbit bases (Bell/Stirling dimensions), spectral GNN filters & oversmoothing witnesses, and interval/Lipschitz/polytope ReLU robustness certificates (`symrs-verify`) |
 
-See the [Python facade](../../python/symrs/ml.py), [type signatures](../../python/symrs/_ml_stubs.pyi), and [native bindings](../../crates/python/src/domains/cs/ml/mod.rs) for the exposed API. The [crate guide](../../crates/cs/ml/README.md) covers Rust usage; the [Python tests](../../python/tests/test_ml.py) check exact results and boundary cases.
+See the [Python facade](../../python/symrs/ml.py), [type signatures](../../python/symrs/_ml_stubs.pyi), and [native bindings](../../crates/python/src/domains/cs/ml/mod.rs) for the exposed API. The [crate guide](https://github.com/juliandzzz/symrs/blob/main/crates/cs/ml/README.md) covers Rust usage; the [Python tests](../../python/tests/test_ml.py) check exact results and boundary cases.
 
-[Documentation Index](../README.md)
+[Documentation Index](../index.md)

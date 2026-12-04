@@ -310,4 +310,4 @@ See the [`symrs.crypto` module](../../python/symrs/crypto.py) and [domain stubs]
 - Demo: [Algebra, geometry, and crypto](../../demos/algebra_geometry_crypto.py#L110) covers lattices, fields, NTT, Vélu, R1CS, and Reed–Solomon.
   No dedicated benchmark target is declared in the crate’s [manifest](../../crates/cs/crypto/Cargo.toml).
 
-[Documentation Index](../README.md)
+[Documentation Index](../index.md)

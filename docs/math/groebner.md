@@ -238,4 +238,4 @@ $$
     - `cargo bench -p symrs-algebra --bench factor_groebner` runs [Cyclic-4 and Katsura-4](../../crates/algebra/benches/factor_groebner.rs). See [the Rust kernel benchmarks](../BENCHMARKS.md#21-polynomials-sparse-linear-algebra-factorization-grobner-cratesalgebra) for measured cases.
     - Run `.venv/bin/python demos/algebra_geometry_crypto.py` for [GTZ, Hilbert and Weyl normal forms](../../demos/algebra_geometry_crypto.py).
 
-[Documentation Index](../README.md)
+[Documentation Index](../index.md)

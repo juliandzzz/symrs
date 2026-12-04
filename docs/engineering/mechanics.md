@@ -225,4 +225,4 @@ See [Interoperability & External Solvers](../compute/interoperability.md#robotic
     - [Multibody tests](../../crates/engineering/mechanics/src/multibody/tests.rs) compare RNE with Euler–Lagrange for a double pendulum, Kane and Lagrange for a cart-pole, and PoE Jacobians with analytic derivatives. [DAE tests](../../crates/engineering/mechanics/src/dae/tests.rs) check matching against exhaustive enumeration on $3\times3$ graphs, BLT and tearing order, and pendulum and slider-crank reduction.
     - The [Python tests](../../python/tests/test_mechanics.py) cover the public workflows. The [engineering demo](../../demos/engineering_bio_verify.py) prints a PoE pose, planar IK angles, and pendulum indices. The crate has no dedicated Cargo benchmark target; the demo is not a timing benchmark.
 
-[Documentation Index](../README.md)
+[Documentation Index](../index.md)

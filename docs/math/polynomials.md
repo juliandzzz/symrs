@@ -284,4 +284,4 @@ For integers, the generalized Chinese remainder theorem can combine congruences 
 - **Runnable demo:** the [SymRS notebook](../../demos/symrs_demo.ipynb) expands and factors a polynomial in two variables, then shows exact partial fractions.
 - **Real roots:** [Python root-isolation tests](../../python/tests/test_real_roots.py) compare exact real roots and multiplicities with SymPy. The [external oracle audits](../BENCHMARKS.md#part-iii-external-industrial-oracle-audits-soundness-verification) include GCD and factorization comparisons against FLINT.
 
-[Documentation Index](../README.md)
+[Documentation Index](../index.md)

@@ -149,4 +149,4 @@ Dots denote derivatives with respect to the affine parameter $s$. If you already
     - [Metric tests](../../crates/math/diffgeom/src/metric/tests.rs) check domain and signature handling. The [curvature tests](../../crates/math/diffgeom/src/curvature.rs) verify Schwarzschild vacuum and $48M^2/r^6$, FLRW Friedmann components, and opposite AdS/dS scalar curvatures.
     - [Python GR tests](../../python/tests/test_diffgeom.py) cover the public metrics, invariants, and geodesics. The [extended binding regressions](../../python/tests/test_dom_geom_stats.py) exercise all Petrov types, a non-leading ADM time axis with variable shift, linear $f(R)$ versus Einstein–Hilbert, and the Brans–Dicke Noether residual. The [physics and GR demo](../../demos/physics_gr_quantum.py) computes Schwarzschild invariants. These tests use analytical references; there is no dedicated geometry benchmark or external oracle harness.
 
-[Documentation Index](../README.md)
+[Documentation Index](../index.md)

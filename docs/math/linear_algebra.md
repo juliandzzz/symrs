@@ -138,4 +138,4 @@ $$
     - The [sparse solve integration test](../../crates/algebra/tests/modular_solve.rs) compares with direct exact elimination. The [small-prime audit](../../crates/algebra/tests/small_prime_adversarial.rs) exercises rank drops, bad denominators, and rejection of modular-only solutions. `cargo bench -p symrs-algebra --bench sparse_modular` runs [modular versus direct IBP-style solves](../../crates/algebra/benches/sparse_modular.rs).
     - The [SymRS notebook](../../demos/symrs_demo.ipynb) includes symbolic matrix examples.
 
-[Documentation Index](../README.md)
+[Documentation Index](../index.md)

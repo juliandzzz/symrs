@@ -41,6 +41,7 @@ from .solvers import *
 if TYPE_CHECKING:
     from . import amo_optics as amo_optics
     from . import ant as ant
+    from . import api as api
     from . import bio as bio
     from . import circuits as circuits
     from . import clifford as clifford
@@ -95,6 +96,7 @@ if TYPE_CHECKING:
 _LAZY_SUBMODULES = (
     "amo_optics",
     "ant",
+    "api",
     "bio",
     "circuits",
     "clifford",
