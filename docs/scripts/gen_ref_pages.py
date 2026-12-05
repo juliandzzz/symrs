@@ -1,9 +1,8 @@
-"""Generate Zensical Python API reference pages, docs-index.md, and the offline AI API index."""
+"""Generate Zensical Python API reference pages, docs-index.md, and site api-index.json."""
 
 from __future__ import annotations
 
 import argparse
-import gzip
 import importlib
 import json
 import posixpath
@@ -12,130 +11,13 @@ from pathlib import Path
 from typing import Any
 
 import griffe
+from symrs._api_catalog import GUIDE_MAP, SECTIONS
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PYTHON_PATH = (REPO_ROOT / "python").resolve()
 DOCS_ROOT = (REPO_ROOT / "docs").resolve()
 REFERENCE_DIR = DOCS_ROOT / "reference"
-API_INDEX_PATH = PYTHON_PATH / "symrs" / "_api_index.json.gz"
 EXTENSION = Path(__file__).with_name("griffe_pyo3_docs.py")
-
-SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
-    ("Core", [
-        ("core", "Core Expressions, Symbols & Assumptions"),
-        ("abc", "Predefined Latin & Greek Symbols"),
-        ("api", "Offline API Search & Introspection for Users and AI Agents"),
-        ("formula", "Symbolic Relations & First-Order Formulas"),
-        ("algebra", "Polynomials, Matrices & Vector Calculus"),
-        ("calculus", "Calculus, Series, Limits & Integration"),
-        ("solvers", "Equations, Inequalities, Roots & Recurrences"),
-        ("simplification", "Simplification, Rewriting & Batch Ops"),
-        ("special", "Elementary & Special Functions"),
-        ("logic", "Boolean SAT, Quantifier Elimination, Sequents, Rewriting, Lambda & Automata"),
-        ("ntheory", "Number Theory"),
-        ("sympy_bridge", "SymPy Interoperability"),
-    ]),
-    ("Mathematics", [
-        ("commutative", "Commutative & Noncommutative Ideals"),
-        ("real_geometry", "Real Algebraic Geometry (CAD, QE, SOS, Wu)"),
-        ("ant", "Algebraic Number Theory, p-adics, Galois, Elliptic Curves & Modular Forms"),
-        ("tensor", "Abstract-Index Tensor Algebra & Canonicalization"),
-        ("diffgeom", "Differential Geometry & Exterior Calculus"),
-        ("lie", "Simple Lie Algebras & Representations"),
-        ("clifford", "Clifford, PGA & CGA Geometric Algebras"),
-        ("topology", "Algebraic Topology, Persistent Homology, Discrete Morse & Homological Algebra"),
-        ("holonomic", "Holonomic Functions & q-Hypergeometric"),
-        ("ode", "Ordinary Differential Equations"),
-        ("pde", "Partial Differential Equations & Discretization"),
-        ("stats", "Symbolic Probability, Bayes & Information"),
-        ("sde", "Stochastic Calculus (Ito/Stratonovich & Fokker-Planck)"),
-    ]),
-    ("Computing & HPC", [
-        ("numerics", "Compiled Eval, High Precision & VEGAS+"),
-        ("plotting", "Lambdify & Symbolic Plotting"),
-        ("sparse_ad", "Sparse AD, Coloring, KKT & Kernel Codegen"),
-        ("distributed", "Distributed MPI / TCP + Rayon"),
-        ("interop", "Interoperability & External Solvers"),
-    ]),
-    ("Physics", [
-        ("hep", "HEP (Dirac, Color, Graphs, IBP, HyperInt, Flow)"),
-        ("quantum", "Quantum Many-Body, Circuits/ZX & QKD"),
-        ("string", "String Theory, CFT, SUGRA, CY3 & Bootstrap"),
-        ("condmat", "Condensed Matter, k.p, Topology & Lattices"),
-        ("gravity", "Black Hole Perturbations, PN/EOB & Cosmology"),
-        ("qft", "EFT Hilbert Series, SUSY, Instantons & Lattice"),
-        ("statmech", "Integrable Models, RG & Non-Equilibrium"),
-        ("continuum", "Fluids, MHD, Plasma, Integrable PDEs & Elasticity"),
-        ("amo_optics", "Quantum Optics, AMO/Chemistry & Classical Optics"),
-    ]),
-    ("CS, Logic & AI", [
-        ("tcs", "TCS & Algorithms (Boolean Fourier, Algebraic/Proof Complexity, Spectral Graphs)"),
-        ("verify", "Program Verification (SMT-NRA, Hoare & Invariants)"),
-        ("crypto", "Cryptography, Lattices, ECC, ZK & Coding"),
-        ("ml", "Machine Learning, LLM Scaling, RL, Causal & RMT"),
-    ]),
-    ("Engineering & Bioscience", [
-        ("mechanics", "Multibody Mechanics, Kinematics & DAE"),
-        ("control", "Linear & Nonlinear Control (StateSpace, Routh, Lyapunov, LQR, Hinf)"),
-        ("dsp", "Discrete-Time Signal Processing & Z-Transform"),
-        ("circuits", "Analog Circuits (Modified Nodal Analysis)"),
-        ("crnt", "Chemical Reaction Network Theory (CRNT)"),
-        ("bio", "Computational Biology, Phylogenetics, PopGen & Systems"),
-    ]),
-]
-
-GUIDE_MAP: dict[str, str] = {
-    "core": "docs/math/symbolic_core.md",
-    "abc": "docs/math/symbolic_core.md",
-    "api": "docs/README.md",
-    "formula": "docs/math/real_geometry.md",
-    "algebra": "docs/math/polynomials.md",
-    "calculus": "docs/math/calculus.md",
-    "solvers": "docs/tutorial/solvers.md",
-    "simplification": "docs/math/symbolic_core.md",
-    "special": "docs/math/special_functions.md",
-    "logic": "docs/cs/logic.md",
-    "ntheory": "docs/math/polynomials.md",
-    "sympy_bridge": "docs/compute/interoperability.md",
-    "commutative": "docs/math/groebner.md",
-    "real_geometry": "docs/math/real_geometry.md",
-    "ant": "docs/math/ant.md",
-    "tensor": "docs/math/tensor_algebra.md",
-    "diffgeom": "docs/math/differential_geometry.md",
-    "lie": "docs/math/lie_algebras.md",
-    "clifford": "docs/math/clifford_algebras.md",
-    "topology": "docs/math/topology.md",
-    "holonomic": "docs/math/holonomic.md",
-    "ode": "docs/math/ode.md",
-    "pde": "docs/math/pde.md",
-    "stats": "docs/math/probability.md",
-    "sde": "docs/math/stochastic_calculus.md",
-    "numerics": "docs/compute/compiled_evaluation.md",
-    "plotting": "docs/tutorial/jupyter.md",
-    "sparse_ad": "docs/compute/sparse_ad.md",
-    "distributed": "docs/compute/distributed_hpc.md",
-    "interop": "docs/compute/interoperability.md",
-    "hep": "docs/physics/hep.md",
-    "quantum": "docs/physics/quantum.md",
-    "string": "docs/physics/string.md",
-    "condmat": "docs/physics/condmat.md",
-    "gravity": "docs/physics/gravity.md",
-    "qft": "docs/physics/qft.md",
-    "statmech": "docs/physics/statmech.md",
-    "continuum": "docs/physics/continuum.md",
-    "amo_optics": "docs/physics/amo_optics.md",
-    "tcs": "docs/cs/tcs.md",
-    "verify": "docs/cs/verification.md",
-    "crypto": "docs/cs/cryptography.md",
-    "ml": "docs/cs/ml.md",
-    "mechanics": "docs/engineering/mechanics.md",
-    "control": "docs/engineering/control.md",
-    "dsp": "docs/engineering/signal_processing.md",
-    "circuits": "docs/engineering/circuits.md",
-    "crnt": "docs/bioscience/reaction_networks.md",
-    "bio": "docs/bioscience/bio.md",
-}
-
 
 def load_symrs_package() -> griffe.Module:
     """Load the ``symrs`` package with the PyO3 docstring/type Griffe extension."""
@@ -148,8 +30,8 @@ def load_symrs_package() -> griffe.Module:
     return loader.load("symrs")
 
 
-def generate_all(*, index_only: bool = False) -> tuple[int, int]:
-    """Generate ``docs/reference/``, ``docs/docs-index.md``, and ``python/symrs/_api_index.json``."""
+def generate_all() -> tuple[int, int]:
+    """Generate ``docs/reference/`` (including ``api-index.json``) and ``docs/docs-index.md``."""
     package = load_symrs_package()
     modules = [package.modules[name] for _, section in SECTIONS for name, _ in section]
     exports = {module.name: _public_members(module) for module in modules}
@@ -157,10 +39,6 @@ def generate_all(*, index_only: bool = False) -> tuple[int, int]:
 
     api_index = _build_api_index(exports, class_pages)
     api_json = json.dumps(api_index, ensure_ascii=False, separators=(",", ":")) + "\n"
-    API_INDEX_PATH.write_bytes(gzip.compress(api_json.encode("utf-8"), compresslevel=9, mtime=0))
-
-    if index_only:
-        return 0, len(api_index["symbols"])
 
     pages = _reference_pages(exports, class_pages)
     if REFERENCE_DIR.exists():
@@ -567,15 +445,11 @@ def _summary(member: griffe.Object | griffe.Alias) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """CLI entry point for regenerating reference pages and the offline API index."""
-    parser = argparse.ArgumentParser(description="Generate SymRS Zensical reference pages and API index.")
-    parser.add_argument("--index-only", action="store_true", help="Only regenerate python/symrs/_api_index.json.")
-    args = parser.parse_args(argv)
-    page_count, symbol_count = generate_all(index_only=args.index_only)
-    if args.index_only:
-        print(f"Wrote {API_INDEX_PATH} ({symbol_count} symbols).")
-    else:
-        print(f"Wrote {page_count} reference pages to {REFERENCE_DIR} and {symbol_count} symbols to {API_INDEX_PATH}.")
+    """CLI entry point for regenerating Zensical reference pages."""
+    parser = argparse.ArgumentParser(description="Generate SymRS Zensical reference pages.")
+    parser.parse_args(argv)
+    page_count, symbol_count = generate_all()
+    print(f"Wrote {page_count} reference pages and {symbol_count} indexed symbols to {REFERENCE_DIR}.")
     return 0
 
 

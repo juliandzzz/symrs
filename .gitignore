@@ -14,3 +14,4 @@ __pycache__/
 /docs/reference/
 /docs/docs-index.md
 *.egg-info/
+/python/symrs/_api_index.json*

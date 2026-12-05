@@ -11,7 +11,7 @@ description: Write fast exact symbolic math, calculus, RUBI integration, equatio
 
 ## Discovering Exact APIs (49 Submodules, 1,160+ Public Symbols)
 
-Do **not** guess SymPy-style function names, argument orders, or class methods. `symrs` ships a zero-dependency offline API index (`python/symrs/_api_index.json.gz`) queried directly via CLI or Python:
+Do **not** guess SymPy-style function names, argument orders, or class methods. `symrs` ships a zero-dependency offline API discovery module (`symrs.api`, parsed live from the packaged `.py`/`.pyi` stubs) queried directly via CLI or Python:
 
 ```sh
 python -m symrs.api modules                     # list all 49 submodules + guide paths
@@ -80,7 +80,7 @@ Import these as namespaced submodules (they are not star-exported into top-level
 | `symrs.ant` | `NumberField` (`.prime_decomposition()`, `.class_group()`, `.unit_group()`), `Qp` (`.hensel_lift_root()`, `.teichmuller()`), `galois_group`, `splitting_field`, `EllipticCurveQ`, `ModularFormSpace`, `delta` |
 | `symrs.topology` | `SimplicialComplex`, `CWComplex`, `integer_homology`, `field_cohomology_ring`, `Filtration.vietoris_rips` / `.cech`, `persistent_homology`, `DiscreteMorseResult`, `van_kampen`, `ChainComplex`, `tor` / `ext`, `DoubleComplex.spectral_sequence` |
 | `symrs.commutative` | `PolynomialIdeal` (`.groebner_basis(order=...)`, `.quotient`, `.saturate`, `.eliminate`, `.radical()`, `.hilbert_series`, `.hilbert_polynomial`, `.krull_dimension`, `.primary_decomposition`, `.syzygies`, `.schreyer_resolution`, `.betti_table`), `NcPolynomial`, `nc_groebner_basis`, `nc_normal_form` |
-| `symrs.real_geometry` | `RealFormula` (`.eq`/`.ne`/`.lt`/`.le`/`.gt`/`.ge`, `&`/`|`/`~`, `.decide()`, `.eliminate_quantifiers()`), natural `<`/`<=`/`>`/`>=` + `Eq`/`Ne`/`exists`/`forall`, `cad`, `sturm_habicht_count`, `tarski_query`, `try_decompose_sos`, `wu_prove_theorem` |
+| `symrs.real_geometry` | `RealFormula` (`.eq`/`.ne`/`.lt`/`.le`/`.gt`/`.ge`, `&`/`\|`/`~`, `.decide()`, `.eliminate_quantifiers()`), natural `<`/`<=`/`>`/`>=` + `Eq`/`Ne`/`exists`/`forall`, `cad`, `sturm_habicht_count`, `tarski_query`, `try_decompose_sos`, `wu_prove_theorem` |
 | `symrs.lie` | `SimpleLieAlgebra` (`A..E8`, `.irrep()`, `.adjoint()`, `.dimension()`), `Irrep` (`.tensor()`, `.dimension()`, `.casimir()`, `.branch()`), `RegularEmbedding`, `branching_rule` |
 | `symrs.clifford` | `MetricSignature` (`euclidean`/`sta`/`pga3d`/`cga3d`), `Multivector` (`.grade()`, `.wedge()`, `.reverse()`, `.inv()`), `Pga3d`, `Cga3d` |
 | `symrs.holonomic` | `HolonomicFunction`, `PRecursiveSequence`, `diagonal`, `diagonal_square_root`, `rational_asymptotic`, `square_root_asymptotic`, `q_pochhammer`, `q_factorial`, `q_binomial`, `q_gosper`, `q_zeilberger` |

@@ -1,8 +1,8 @@
 """Offline API search and introspection for humans and AI coding agents.
 
-Uses the prebuilt Griffe API index shipped with ``symrs`` so callers can
-discover submodules, exact typed signatures, overloads, class methods, and
-domain guides without scanning stub files or requiring network access.
+Indexes the typed ``.py`` and ``.pyi`` sources shipped with ``symrs`` using
+only the Python standard library so callers can discover submodules, exact
+typed signatures, overloads, class methods, and domain guides offline.
 
 CLI usage::
 
@@ -15,17 +15,16 @@ CLI usage::
 from __future__ import annotations
 
 import argparse
-import gzip
 import json
 import re
 import sys
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from functools import lru_cache
-from pathlib import Path
 from typing import Any
 
-_INDEX_PATH = Path(__file__).with_name("_api_index.json.gz")
+from ._api_index import build_live_api_index
+
 _TOKEN_RE = re.compile(r"[A-Za-z0-9]+")
 _CAMEL_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 
@@ -105,13 +104,7 @@ def _load_index() -> tuple[
     dict[str, str],
     dict[str, str],
 ]:
-    if not _INDEX_PATH.is_file():
-        raise FileNotFoundError(
-            f"SymRS API index not found at {_INDEX_PATH}. "
-            "Regenerate it with `uv run --group docs python docs/scripts/gen_ref_pages.py`."
-        )
-    with gzip.open(_INDEX_PATH, "rt", encoding="utf-8") as fh:
-        raw: dict[str, Any] = json.load(fh)
+    raw: dict[str, Any] = build_live_api_index()
     modules = tuple(
         ModuleEntry(
             name=entry["name"],
