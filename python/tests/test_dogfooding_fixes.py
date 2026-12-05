@@ -45,12 +45,15 @@ def test_fractional_powers_combine_in_simplify_simplify_full_and_together() -> N
 
 
 def test_solve_and_solveset_handle_parametric_and_concrete_radical_equations() -> None:
+    x_free = S("x")
     x, D = S("x D", positive=True)
     lam, alpha, s = S("lam alpha s")
+    eq_free = Eq((lam / alpha) * x_free / sqrt(1 - x_free**2 / D**2), s)
     eq = Eq((lam / alpha) * x / sqrt(1 - x**2 / D**2), s)
 
+    assert len(solve(eq_free, x_free)) == 2
     roots = solve(eq, x)
-    assert len(roots) == 2
+    assert len(roots) == 1
     solution_set = solveset(eq, x).as_dict()
     assert solution_set["kind"] == "finite"
     assert len(solution_set["elements"]) == 2

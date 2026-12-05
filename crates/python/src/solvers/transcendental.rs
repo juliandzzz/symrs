@@ -67,11 +67,16 @@ impl PySymbolicSet {
 
 #[pymethods]
 impl PySymbolicSet {
+    fn __str__(&self) -> String {
+        self.format(SetNotation::Text)
+    }
+
+    fn __repr__(&self) -> String {
+        format!("SymbolicSet({})", self.__str__())
+    }
+
     fn _repr_latex_(&self) -> String {
-        inline_math(&match &self.0 {
-            Set::Symbolic(set) => symbolic_set_latex(set),
-            Set::Rational(set) => rational_set_latex(set),
-        })
+        inline_math(&self.format(SetNotation::Latex))
     }
 
     /// Return True or False for decidable membership, or None if unresolved.
@@ -125,122 +130,172 @@ impl PySymbolicSet {
     }
 }
 
-fn symbolic_set_latex(set: &SymbolicSet) -> String {
-    match set {
-        SymbolicSet::Empty => r"\varnothing".to_owned(),
-        SymbolicSet::Finite(elements) => finite_set_latex(elements.iter().map(latex)),
-        SymbolicSet::Interval {
-            lower,
-            upper,
-            left_open,
-            right_open,
-        } => interval_latex(
-            lower.as_ref().map(latex),
-            upper.as_ref().map(latex),
-            *left_open,
-            *right_open,
-        ),
-        SymbolicSet::ImageSet {
-            param,
-            expr,
-            domain,
-        } => {
-            let expression = latex(expr);
-            let parameter = symbol_latex(param.name());
-            let domain = domain_latex(*domain);
-            format!(r"\left\{{{expression}\mid {parameter}\in {domain}\right\}}")
-        }
-        SymbolicSet::Domain(domain) => domain_latex(*domain).to_owned(),
-        SymbolicSet::Union(sets) | SymbolicSet::Intersection(sets) => {
-            let operator = if matches!(set, SymbolicSet::Union(_)) {
-                r" \cup "
-            } else {
-                r" \cap "
-            };
-            sets.iter()
-                .map(set_operand_latex)
-                .collect::<Vec<_>>()
-                .join(operator)
-        }
-        SymbolicSet::Complement { universe, excluded } => {
-            format!(
-                r"{} \setminus {}",
-                set_operand_latex(universe),
-                set_operand_latex(excluded)
-            )
+impl PySymbolicSet {
+    fn format(&self, notation: SetNotation) -> String {
+        match &self.0 {
+            Set::Symbolic(set) => notation.symbolic(set),
+            Set::Rational(set) => notation.rational(set),
         }
     }
 }
 
-fn set_operand_latex(set: &SymbolicSet) -> String {
-    let body = symbolic_set_latex(set);
-    match set {
-        SymbolicSet::Union(_) | SymbolicSet::Intersection(_) | SymbolicSet::Complement { .. } => {
-            format!(r"\left({body}\right)")
+#[derive(Clone, Copy)]
+enum SetNotation {
+    Text,
+    Latex,
+}
+
+impl SetNotation {
+    fn symbolic(self, set: &SymbolicSet) -> String {
+        let expr = |value: &Expr| match self {
+            Self::Text => value.to_string(),
+            Self::Latex => latex(value),
+        };
+        match set {
+            SymbolicSet::Empty => self.choose("∅", r"\varnothing").to_owned(),
+            SymbolicSet::Finite(elements) => self.finite(elements.iter().map(expr)),
+            SymbolicSet::Interval {
+                lower,
+                upper,
+                left_open,
+                right_open,
+            } => self.interval(
+                lower.as_ref().map(expr),
+                upper.as_ref().map(expr),
+                *left_open,
+                *right_open,
+            ),
+            SymbolicSet::ImageSet {
+                param,
+                expr: value,
+                domain,
+            } => {
+                let parameter = match self {
+                    Self::Text => param.name().to_owned(),
+                    Self::Latex => symbol_latex(param.name()),
+                };
+                let separator = self.choose(" | ", r"\mid ");
+                let membership = self.choose(" ∈ ", r"\in ");
+                self.enclose(
+                    "{",
+                    "}",
+                    &format!(
+                        "{}{separator}{parameter}{membership}{}",
+                        expr(value),
+                        self.domain(*domain),
+                    ),
+                )
+            }
+            SymbolicSet::Domain(domain) => self.domain(*domain).to_owned(),
+            SymbolicSet::Union(sets) | SymbolicSet::Intersection(sets) => {
+                let operator = if matches!(set, SymbolicSet::Union(_)) {
+                    self.union()
+                } else {
+                    self.choose(" ∩ ", r" \cap ")
+                };
+                sets.iter()
+                    .map(|set| self.operand(set))
+                    .collect::<Vec<_>>()
+                    .join(operator)
+            }
+            SymbolicSet::Complement { universe, excluded } => format!(
+                "{}{}{}",
+                self.operand(universe),
+                self.choose(" ∖ ", r" \setminus "),
+                self.operand(excluded),
+            ),
         }
-        SymbolicSet::Empty
-        | SymbolicSet::Finite(_)
-        | SymbolicSet::Interval { .. }
-        | SymbolicSet::ImageSet { .. }
-        | SymbolicSet::Domain(_) => body,
     }
-}
 
-fn rational_set_latex(set: &RationalInequalitySolution) -> String {
-    let mut parts = set
-        .intervals
-        .iter()
-        .map(|interval| {
-            interval_latex(
-                interval.lower.as_ref().map(real_algebraic_latex),
-                interval.upper.as_ref().map(real_algebraic_latex),
-                true,
-                true,
-            )
-        })
-        .collect::<Vec<_>>();
-    if !set.points.is_empty() {
-        parts.push(finite_set_latex(
-            set.points.iter().map(real_algebraic_latex),
-        ));
+    fn rational(self, set: &RationalInequalitySolution) -> String {
+        let root = |value: &RealAlgebraic| match self {
+            Self::Text => value.to_string(),
+            Self::Latex => real_algebraic_latex(value),
+        };
+        let mut parts = set
+            .intervals
+            .iter()
+            .map(|interval| {
+                self.interval(
+                    interval.lower.as_ref().map(root),
+                    interval.upper.as_ref().map(root),
+                    true,
+                    true,
+                )
+            })
+            .collect::<Vec<_>>();
+        if !set.points.is_empty() {
+            parts.push(self.finite(set.points.iter().map(root)));
+        }
+        if parts.is_empty() {
+            self.choose("∅", r"\varnothing").to_owned()
+        } else {
+            parts.join(self.union())
+        }
     }
-    if parts.is_empty() {
-        r"\varnothing".to_owned()
-    } else {
-        parts.join(r" \cup ")
+
+    fn operand(self, set: &SymbolicSet) -> String {
+        let body = self.symbolic(set);
+        if matches!(
+            set,
+            SymbolicSet::Union(_) | SymbolicSet::Intersection(_) | SymbolicSet::Complement { .. }
+        ) {
+            self.enclose("(", ")", &body)
+        } else {
+            body
+        }
     }
-}
 
-fn finite_set_latex(values: impl Iterator<Item = String>) -> String {
-    let values = values.collect::<Vec<_>>().join(", ");
-    format!(r"\left\{{{values}\right\}}")
-}
+    fn finite(self, values: impl Iterator<Item = String>) -> String {
+        self.enclose("{", "}", &values.collect::<Vec<_>>().join(", "))
+    }
 
-fn interval_latex(
-    lower: Option<String>,
-    upper: Option<String>,
-    left_open: bool,
-    right_open: bool,
-) -> String {
-    let left = if lower.is_none() || left_open {
-        "("
-    } else {
-        "["
-    };
-    let right = if upper.is_none() || right_open {
-        ")"
-    } else {
-        "]"
-    };
-    let lower = lower.as_deref().unwrap_or(r"-\infty");
-    let upper = upper.as_deref().unwrap_or(r"\infty");
-    format!(r"\left{left}{lower}, {upper}\right{right}")
-}
+    fn interval(
+        self,
+        lower: Option<String>,
+        upper: Option<String>,
+        left_open: bool,
+        right_open: bool,
+    ) -> String {
+        let left = if lower.is_none() || left_open {
+            "("
+        } else {
+            "["
+        };
+        let right = if upper.is_none() || right_open {
+            ")"
+        } else {
+            "]"
+        };
+        let lower = lower.as_deref().unwrap_or(self.choose("-∞", r"-\infty"));
+        let upper = upper.as_deref().unwrap_or(self.choose("∞", r"\infty"));
+        self.enclose(left, right, &format!("{lower}, {upper}"))
+    }
 
-fn domain_latex(domain: SetDomain) -> &'static str {
-    match domain {
-        SetDomain::Reals => r"\mathbb{R}",
-        SetDomain::Integers => r"\mathbb{Z}",
+    fn enclose(self, left: &str, right: &str, body: &str) -> String {
+        match (self, left) {
+            (Self::Text, _) => format!("{left}{body}{right}"),
+            (Self::Latex, "{") => format!(r"\left\{{{body}\right\}}"),
+            (Self::Latex, _) => format!(r"\left{left}{body}\right{right}"),
+        }
+    }
+
+    fn domain(self, domain: SetDomain) -> &'static str {
+        match domain {
+            SetDomain::Reals => self.choose("ℝ", r"\mathbb{R}"),
+            SetDomain::Integers => self.choose("ℤ", r"\mathbb{Z}"),
+        }
+    }
+
+    fn union(self) -> &'static str {
+        self.choose(" ∪ ", r" \cup ")
+    }
+
+    fn choose<'a>(self, text: &'a str, latex: &'a str) -> &'a str {
+        match self {
+            Self::Text => text,
+            Self::Latex => latex,
+        }
     }
 }
 

@@ -139,7 +139,7 @@ impl PyExpr {
         Ok(result)
     }
 
-    fn substitution_map(mapping: &Bound<'_, PyAny>) -> PyResult<HashMap<Symbol, Expr>> {
+    pub(crate) fn substitution_map(mapping: &Bound<'_, PyAny>) -> PyResult<HashMap<Symbol, Expr>> {
         let mut replacements = HashMap::new();
         let items = mapping.call_method0("items")?;
         for item in items.try_iter()? {
@@ -181,7 +181,10 @@ impl PyExpr {
         ))
     }
 
-    fn rebuild_substituted_function(name: &str, args: Vec<Expr>) -> Result<Expr, ExprError> {
+    pub(crate) fn rebuild_substituted_function(
+        name: &str,
+        args: Vec<Expr>,
+    ) -> Result<Expr, ExprError> {
         if matches!(name, "real_power" | "principal_power")
             && let [base, exponent] = args.as_slice()
             && let Some(value) = exponent.as_rational().filter(|value| value.is_integer())
@@ -250,7 +253,7 @@ impl PyExpr {
                 }
                 "-inf" | "-oo" | "-infinity" => Ok(LimitTarget::NegativeInfinity),
                 other => Err(PyValueError::new_err(format!(
-                    "unsupported limit target {other:?}; use a number or ±oo"
+                    "unsupported limit target {other:?}; use an exact expression, number, or ±oo"
                 ))),
             };
         }
@@ -270,6 +273,22 @@ impl PyExpr {
                 PyValueError::new_err("limit target is not representable exactly")
             })?;
             return Ok(LimitTarget::AtRational {
+                point,
+                direction: LimitDirection::Both,
+            });
+        }
+        if let Ok(expression) = value.cast::<PyExpr>() {
+            let point = expression.borrow().inner.clone();
+            if let Some(value) = point
+                .as_rational()
+                .filter(|_| point.domain_conditions().is_empty())
+            {
+                return Ok(LimitTarget::AtRational {
+                    point: value.clone(),
+                    direction: LimitDirection::Both,
+                });
+            }
+            return Ok(LimitTarget::AtExpression {
                 point,
                 direction: LimitDirection::Both,
             });

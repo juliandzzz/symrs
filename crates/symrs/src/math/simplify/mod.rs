@@ -10,6 +10,7 @@ pub mod goal_simplification;
 pub mod guarded_cancellation;
 pub mod inverse_hyperbolic;
 pub mod log_simplification;
+mod power_normalization;
 pub mod radical_simplification;
 pub mod sympy_simplify;
 pub mod trig_identity;

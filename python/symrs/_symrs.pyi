@@ -2316,8 +2316,8 @@ class Expr:
         ----------
         variable : Expr or str
             Symbol or symbol name.
-        target : int, fractions.Fraction, float, or str
-            Finite point for a two-sided limit, or signed infinity, such as ``"-oo"``.
+        target : Expr, int, fractions.Fraction, float, or str
+            Exact finite point independent of the variable, or signed infinity such as ``"-oo"``.
 
         Returns
         -------
@@ -3711,7 +3711,7 @@ class Matrix:
         """Return the number of columns."""
 
     def det(self, /) -> Expr:
-        """Compute the exact determinant of a bounded square polynomial matrix.
+        """Compute the exact determinant of a bounded square rational-function matrix.
 
         Returns
         -------
@@ -3989,6 +3989,61 @@ class Matrix:
     @property
     def shape(self) -> tuple[int, int]:
         """Return the number of rows and columns as a tuple."""
+
+    def simplify(self, /, full: bool = False) -> Matrix:
+        """Simplify the entries while retaining the matrix source domain.
+
+        Parameters
+        ----------
+        full : bool, default=False
+            Apply the full simplifier instead of elementary and rational simplification.
+
+        Returns
+        -------
+        Matrix
+            Simplified matrix with the same shape.
+        """
+
+    def is_zero(self, /) -> bool:
+        """Test whether all entries simplify to zero.
+
+        Returns
+        -------
+        bool
+            Whether all entries are algebraically zero on the source domain.
+        """
+
+    @overload
+    def subs(self, /, mapping_or_old: Mapping[_SymbolT, ExprLike]) -> Matrix:
+        """Substitute a mapping of symbols simultaneously, including in the source guards.
+
+        Parameters
+        ----------
+        mapping_or_old : Mapping[SymbolLike, ExprLike]
+            Symbols or symbol names and their exact replacements.
+
+        Returns
+        -------
+        Matrix
+            Matrix with the substitutions applied to every entry.
+        """
+
+    @overload
+    def subs(self, /, mapping_or_old: SymbolLike, new: ExprLike) -> Matrix:
+        """Substitute one symbol, including in the source guards.
+
+        Parameters
+        ----------
+        mapping_or_old : SymbolLike
+            Symbol or symbol name to replace.
+        new : ExprLike
+            Exact replacement value.
+
+        Returns
+        -------
+        Matrix
+            Matrix with the substitution applied to every entry.
+        """
 
     def smith_normal_form(self, /) -> tuple[Matrix, Matrix, Matrix]:
         """Compute the Smith normal form of an integer matrix.
@@ -18262,6 +18317,7 @@ ExprLike = Expr | RationalLike
 SymbolLike = Expr | str
 LimitTarget = (
     RationalLike
+    | Expr
     | float
     | Literal["inf", "+inf", "-inf", "oo", "+oo", "-oo", "infinity", "+infinity", "-infinity"]
 )

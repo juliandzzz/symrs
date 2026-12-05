@@ -1,13 +1,16 @@
 """Construct symbolic relations and first-order real formulas.
 
-Comparisons model constraints rather than Python truth values. Compose
-them with ``&``, ``|``, or ``~`` and choose a solver only when needed.
+Symbolic comparisons model constraints rather than Python truth values.
+Compose them with ``&``, ``|``, or ``~`` and choose a solver only when
+needed. Closed atomic comparisons also support exact truth-value testing.
 """
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Iterable
 from dataclasses import dataclass
+from operator import eq, ge, gt, le, lt, ne
 from typing import TYPE_CHECKING, Literal, NoReturn, Union
 
 from ._symrs import Expr, _real_geometry, _verify, symbol
@@ -20,19 +23,42 @@ else:
     RealFormula = _real_geometry.RealFormula
     SmtFormula = _verify.SmtFormula
 
-__all__ = ["Eq", "Formula", "Ge", "Gt", "Le", "Lt", "Ne", "Relational", "exists", "forall"]
+__all__ = [
+    "Eq",
+    "Formula",
+    "Ge",
+    "Gt",
+    "Le",
+    "Lt",
+    "Ne",
+    "Relational",
+    "exists",
+    "forall",
+    "implies",
+]
 
 _FormulaOperand = Union["Formula", RealFormula, SmtFormula]
 _RealOperand = Union["Formula", RealFormula]
 _RelationOp = Literal["==", "!=", "<", "<=", ">", ">="]
+_Variables = Union[Expr, str, Iterable[Union[Expr, str]]]
+_SIGN_COMPARE = {"==": eq, "!=": ne, "<": lt, "<=": le, ">": gt, ">=": ge}
+_REAL_COMPARE = {
+    "==": RealFormula.eq,
+    "!=": RealFormula.ne,
+    "<": RealFormula.lt,
+    "<=": RealFormula.le,
+    ">": RealFormula.gt,
+    ">=": RealFormula.ge,
+}
 
 
 class Formula(ABC):
     """An immutable symbolic formula built from comparisons and connectives.
 
     Use ``&``, ``|``, and ``~`` for conjunction, disjunction, and negation.
-    A formula has no Python truth value. Use `decide` for a closed real
-    sentence or `solve` for a quantifier-free polynomial constraint.
+    Only closed atomic comparisons have an implicit Python truth value.
+    Use `decide` for a closed real sentence or `solve` for a quantifier-free
+    polynomial constraint.
 
     Examples
     --------
@@ -45,7 +71,7 @@ class Formula(ABC):
 
     __slots__ = ()
 
-    def __bool__(self) -> NoReturn:
+    def __bool__(self) -> bool:
         """Reject implicit conversion of a symbolic formula to bool."""
         raise TypeError("a symbolic formula has no truth value; use &, |, ~, or decide()")
 
@@ -79,7 +105,7 @@ class Formula(ABC):
 
     def implies(self, other: _FormulaOperand) -> Formula:
         """Return the implication from this formula to `other`."""
-        return _Binary("or", ~self, _require_operand(other))
+        return implies(self, other)
 
     def iff(self, other: _FormulaOperand) -> Formula:
         """Return a formula asserting logical equivalence to `other`."""
@@ -215,9 +241,26 @@ class Relational(Formula):
         object.__setattr__(self, "rhs", E(rhs))
         object.__setattr__(self, "op", op)
 
+    def __bool__(self) -> bool:
+        """Decide a closed comparison exactly; reject symbolic truth testing."""
+        if self.lhs.free_symbols() or self.rhs.free_symbols():
+            return super().__bool__()
+        try:
+            difference = (self.lhs - self.rhs).simplify()
+            rational = difference.without_conditions().as_rational()
+            if rational is not None and not difference.conditions:
+                numerator, _ = rational
+                return _SIGN_COMPARE[self.op](numerator, 0)
+            decision = self.decide()
+        except ValueError as error:
+            raise TypeError("cannot determine the truth value of this closed comparison") from error
+        if decision.is_true or decision.is_false:
+            return decision.is_true
+        raise TypeError("cannot determine the truth value of this closed comparison")
+
     def to_real_formula(self) -> RealFormula:
-        """Convert the comparison to a polynomial relation against zero."""
-        return RealFormula.atom(self.lhs - self.rhs, self.op)
+        """Lower this comparison to an exact semialgebraic formula."""
+        return _REAL_COMPARE[self.op](self.lhs, self.rhs)
 
     def to_smt_formula(self) -> SmtFormula:
         """Convert the comparison to an SMT atom."""
@@ -294,13 +337,19 @@ def Ge(lhs: ExprLike, rhs: ExprLike = 0) -> Relational:
     return Relational(lhs, rhs, ">=")
 
 
-def exists(var: Expr | str, body: _RealOperand) -> Formula:
-    """Bind a variable existentially over the real numbers.
+def implies(antecedent: _FormulaOperand, consequent: _FormulaOperand) -> Formula:
+    """Construct an implication from `antecedent` to `consequent`."""
+    return _Binary("or", _Negated(_require_operand(antecedent)), _require_operand(consequent))
+
+
+def exists(var: _Variables, body: _RealOperand) -> Formula:
+    """Bind one or more variables existentially over the reals.
 
     Parameters
     ----------
-    var : Expr or str
-        Symbol or symbol name to bind.
+    var : Expr, str, or iterable of Expr or str
+        Symbols or names to bind, in outermost-first order. Sign assumptions
+        restrict each variable's domain.
     body : Formula or RealFormula
         Real formula in the scope of the quantifier.
 
@@ -318,13 +367,14 @@ def exists(var: Expr | str, body: _RealOperand) -> Formula:
     return _quantify("exists", var, body)
 
 
-def forall(var: Expr | str, body: _RealOperand) -> Formula:
-    """Bind a variable universally over the real numbers.
+def forall(var: _Variables, body: _RealOperand) -> Formula:
+    """Bind one or more variables universally over the reals.
 
     Parameters
     ----------
-    var : Expr or str
-        Symbol or symbol name to bind.
+    var : Expr, str, or iterable of Expr or str
+        Symbols or names to bind, in outermost-first order. Sign assumptions
+        restrict each variable's domain.
     body : Formula or RealFormula
         Real formula in the scope of the quantifier.
 
@@ -348,16 +398,26 @@ def _require_operand(other: object) -> _FormulaOperand:
     raise TypeError("expected a Formula, RealFormula, or SmtFormula")
 
 
-def _quantify(kind: Literal["exists", "forall"], var: Expr | str, body: object) -> Formula:
-    if isinstance(var, str):
-        var = symbol(var)
-    elif not isinstance(var, Expr) or var.symbol_name() is None:
-        raise TypeError("quantifier variable must be a symbol or a symbol name")
+def _quantify(kind: Literal["exists", "forall"], var: _Variables, body: object) -> Formula:
     if isinstance(body, SmtFormula):
         raise ValueError("a native SmtFormula cannot be quantified over the reals")
     if not isinstance(body, (Formula, RealFormula)):
         raise TypeError("quantifier body must be a Formula or RealFormula")
-    return _Quantified(kind, var, body)
+    variables = (var,) if isinstance(var, (Expr, str)) else tuple(var)
+    if not variables:
+        raise ValueError("quantifier requires at least one variable")
+    quantified = _Quantified(kind, _quantifier_symbol(variables[-1]), body)
+    for variable in reversed(variables[:-1]):
+        quantified = _Quantified(kind, _quantifier_symbol(variable), quantified)
+    return quantified
+
+
+def _quantifier_symbol(variable: Expr | str) -> Expr:
+    if isinstance(variable, str):
+        return symbol(variable)
+    if isinstance(variable, Expr) and variable.symbol_name() is not None:
+        return variable
+    raise TypeError("quantifier variable must be a symbol or a symbol name")
 
 
 @dataclass(frozen=True)
@@ -387,15 +447,15 @@ class _Binary(Formula):
 class _Negated(Formula):
     __slots__ = ("body",)
 
-    body: Formula
+    body: _FormulaOperand
 
     def to_real_formula(self) -> RealFormula:
         """Convert the operand to a real formula and negate it."""
-        return self.body.to_real_formula().not_()
+        return _as_real(self.body).not_()
 
     def to_smt_formula(self) -> SmtFormula:
         """Convert the operand to an SMT formula and negate it."""
-        return ~self.body.to_smt_formula()
+        return ~_as_smt(self.body)
 
 
 @dataclass(frozen=True)

@@ -240,7 +240,7 @@ pub use math::{
     RationalIntegrationLimits, RationalIntegrationTimings, SeriesError, TaylorSeries,
     TaylorSeriesStatistics, differentiate, integrate_rational, integrate_rational_with_limits,
     integrate_rational_with_limits_and_timings, integrate_rational_with_timings, limit, limit_at,
-    taylor_series,
+    limit_at_with_assumptions, taylor_series,
 };
 pub use math::{
     CompositeTransformError, FactoredLogRatioCertificate, certify_factored_logarithmic_ratio,

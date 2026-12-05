@@ -3,6 +3,8 @@ use crate::math::numeric_predicates::{
     PredicateDecision, exact_equal, exact_greater_or_equal, exact_less_or_equal, exact_not_equal,
     is_exact_negative, is_exact_positive,
 };
+use crate::math::rational_power::RealPowerRequirement;
+use crate::math::{REAL_POWER_DOMAIN_PREDICATE, REAL_RATIONAL_POWER_DOMAIN_PREDICATE};
 
 use super::equality::{disequality_pair, intersects};
 use super::{Assumptions, NEGATIVE, NONNEGATIVE, NONPOSITIVE, POSITIVE, Predicate};
@@ -92,6 +94,22 @@ impl Assumptions {
                 }
                 ("algebra.not_equal", [left, right]) => {
                     self.decide_raw(&Predicate::not_equal(left.clone(), right.clone()))
+                }
+                (REAL_RATIONAL_POWER_DOMAIN_PREDICATE, [base, exponent]) => {
+                    let (Some(base), Some(exponent)) = (base.as_rational(), exponent.as_rational())
+                    else {
+                        return PredicateDecision::Unknown;
+                    };
+                    if RealPowerRequirement::from_exponent(exponent).accepts_rational(base) {
+                        PredicateDecision::True
+                    } else {
+                        PredicateDecision::False
+                    }
+                }
+                (REAL_POWER_DOMAIN_PREDICATE, [base, exponent])
+                    if exponent.as_rational().is_some() =>
+                {
+                    self.decide_raw(&Predicate::positive(base.clone()))
                 }
                 _ => PredicateDecision::Unknown,
             },

@@ -9,6 +9,7 @@ use symrs::{Assumptions, Expr};
 use crate::core::PyExpr;
 use crate::core::assumptions::{
     PyAssumptions, bridge_complex_heads, canonical_complex_heads, kernel_assumptions,
+    simplify_conditions,
 };
 
 use crate::special::{preserve_source_conditions, project_complex_expression};
@@ -47,8 +48,8 @@ fn simplified(
     let normalized = canonical_complex_heads(&source)?;
     let result = transform(&normalized, Some(&facts));
     let result = bridge_complex_heads(&result)?;
-    Ok(PyExpr::from_expr(preserve_source_conditions(
-        &source, result,
+    Ok(PyExpr::from_expr(simplify_conditions(
+        preserve_source_conditions(&source, result),
     )))
 }
 

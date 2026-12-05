@@ -524,6 +524,60 @@ fn reduces_redundant_guards_but_retains_unknown_predicates() {
 }
 
 #[test]
+fn reduction_discharges_constant_domains_but_keeps_invalid_guards() {
+    let invalid = rational_power_domain(Expr::integer(-2), 3, 2);
+    let conditions = [
+        nonzero(Expr::integer(4)),
+        positive(Expr::integer(1)),
+        nonnegative(Expr::integer(2)),
+        DomainCondition::predicate("real.positive", [Expr::integer(2)]),
+        rational_power_domain(Expr::integer(2), 3, 2),
+        invalid.clone(),
+    ];
+    assert_eq!(remove_redundant_conditions(&conditions), vec![invalid]);
+}
+
+#[test]
+fn reduction_keeps_only_one_canonical_guard_and_the_strongest_sign() {
+    let d = Expr::symbol("D");
+    let x = Expr::symbol("x");
+    let u = Expr::symbol("u");
+    let radicand = |reciprocal| {
+        Expr::add([
+            Expr::integer(1),
+            -Expr::mul([reciprocal, Expr::pow(x.clone(), 2).unwrap()]),
+        ])
+    };
+    let flat = Expr::pow(d.clone(), -2).unwrap();
+    let nested = Expr::pow(Expr::pow(d, 2).unwrap(), -1).unwrap();
+    let guards = [
+        nonzero(radicand(flat.clone())),
+        nonzero(radicand(nested)),
+        nonzero(u.clone()),
+        nonnegative(u.clone()),
+        positive(u.clone()),
+        DomainCondition::predicate("real.positive", [u]),
+    ];
+    let reduced = remove_redundant_conditions(&guards);
+    assert_eq!(
+        reduced
+            .iter()
+            .filter(|guard| matches!(guard, DomainCondition::NonZero(argument)
+        if argument.without_conditions() == radicand(flat.clone()).without_conditions()))
+            .count(),
+        1
+    );
+    assert_eq!(
+        reduced
+            .iter()
+            .filter(|guard| matches!(guard, DomainCondition::Predicate { .. }))
+            .count(),
+        1
+    );
+    assert!(!reduced.contains(&nonzero(Expr::symbol("u"))));
+}
+
+#[test]
 fn declines_unknown_relations_and_conditions_over_the_count_limit() {
     let x = Expr::symbol("x");
     let shifted = Expr::add([x.clone(), Expr::integer(1)]);

@@ -8,6 +8,7 @@ use super::log_simplification::logcombine;
 use super::radical_simplification::{combine_fractional_powers, radsimp, sqrtdenest, square_root};
 use super::rewrite_bottom_up;
 use super::trig_identity::trigsimp;
+use crate::math::remove_redundant_conditions;
 use crate::transform::{TransformLimits, rational_cancellation_with_limits};
 use crate::{Assumptions, Expr, ExprView};
 
@@ -50,7 +51,12 @@ pub fn simplify_full(expr: &Expr, assumptions: Option<&Assumptions>) -> Expr {
             break;
         }
     }
-    best
+    let conditions = remove_redundant_conditions(best.domain_conditions());
+    if conditions == best.domain_conditions() {
+        best
+    } else {
+        best.without_conditions().with_conditions(conditions)
+    }
 }
 
 fn accept(best: &mut Expr, score: &mut usize, stage: impl FnOnce(&Expr) -> Expr) {
@@ -203,9 +209,12 @@ mod tests {
         let guard = DomainCondition::predicate("example::restriction", [x]);
         let value = reciprocal.with_domain_condition(guard.clone());
         let simplified = simplify_full(&value, None);
-        assert_eq!(simplified, radsimp(&value));
+        assert_eq!(
+            simplified.without_conditions(),
+            radsimp(&value).without_conditions()
+        );
         assert_ne!(simplified, value);
-        assert!(simplified.domain_conditions().contains(&guard));
+        assert_eq!(simplified.domain_conditions(), &[guard]);
     }
 
     #[test]

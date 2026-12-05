@@ -8,7 +8,7 @@ use num_traits::Zero;
 use pyo3::exceptions::{PyAttributeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyAnyMethods, PyDict, PyInt};
-use symrs::{Expr, Symbol};
+use symrs::{Assumptions, Expr, Symbol};
 
 pub(crate) fn symrs_error(error: impl std::fmt::Display) -> PyErr {
     PyValueError::new_err(error.to_string())
@@ -69,9 +69,9 @@ pub(crate) fn integer_power(base: &Expr, exponent: &BigInt) -> PyResult<Expr> {
 }
 
 /// Applies elementary and rational canonical simplification.
-pub(crate) fn simplify_expression(expression: &Expr) -> Expr {
+pub(crate) fn simplify_expression(expression: &Expr, assumptions: &Assumptions) -> Expr {
     let elementary = symrs::simplify_elementary(expression).unwrap_or_else(|_| expression.clone());
-    let combined = symrs::combine_fractional_powers(&elementary, None);
+    let combined = symrs::combine_fractional_powers(&elementary, Some(assumptions));
     let rational = match symrs::simplification::simplify(
         &combined,
         &[],
@@ -81,7 +81,8 @@ pub(crate) fn simplify_expression(expression: &Expr) -> Expr {
         Ok(result) => result.target().clone(),
         Err(_) => combined,
     };
-    symrs::combine_fractional_powers(&rational, None)
+    let powers = symrs::combine_fractional_powers(&rational, Some(assumptions));
+    symrs::logcombine(&powers, Some(assumptions))
 }
 
 /// Builds exact fixed-point bindings keyed by symbol name.

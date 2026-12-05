@@ -36,10 +36,8 @@ pub fn logcombine(expr: &Expr, assumptions: Option<&Assumptions>) -> Expr {
         } else {
             "log"
         };
-        let logarithm = Expr::apply(
-            head,
-            [Expr::mul(factors.into_iter().map(|(_, factor, _)| factor))],
-        );
+        let argument = Expr::mul(factors.into_iter().map(|(_, factor, _)| factor));
+        let logarithm = log_value(head, argument);
         if rest.is_empty() {
             return Some(logarithm);
         }
@@ -50,12 +48,24 @@ pub fn logcombine(expr: &Expr, assumptions: Option<&Assumptions>) -> Expr {
     // Fold isolated weights after additive groups have consumed their original arguments.
     rewrite_bottom_up(&sums, |node| {
         let (head, argument, weight) = weighted_log(node)?;
-        if weight.is_one() {
-            return None;
-        }
-        let powered = combine_argument(argument, &weight, assumptions)?;
-        Some(Expr::apply(head, [powered]))
+        let powered = if weight.is_one() {
+            if !argument.as_rational().is_some_and(One::is_one) {
+                return None;
+            }
+            argument.clone()
+        } else {
+            combine_argument(argument, &weight, assumptions)?
+        };
+        Some(log_value(head, powered))
     })
+}
+
+fn log_value(head: &str, argument: Expr) -> Expr {
+    if argument.as_rational().is_some_and(One::is_one) {
+        Expr::integer(0).with_conditions(argument.domain_conditions().iter().cloned())
+    } else {
+        Expr::apply(head, [argument])
+    }
 }
 
 fn weighted_log(term: &Expr) -> Option<(&str, &Expr, BigRational)> {
@@ -80,7 +90,8 @@ fn combine_argument(
     let power = || Expr::pow_rational(argument.clone(), weight.clone());
     match assumptions {
         Some(facts)
-            if facts.decide(&Predicate::positive(argument.clone())) == PredicateDecision::True =>
+            if facts.decide(&Predicate::positive(argument.without_conditions()))
+                == PredicateDecision::True =>
         {
             Some(power().expect("a positive base admits every rational exponent"))
         }
@@ -152,5 +163,21 @@ mod tests {
         let source = Expr::mul([Expr::integer(2), log(x.clone())]);
         assert_eq!(logcombine(&source, Some(&Assumptions::new())), source);
         assert_eq!(logcombine(&source, None), log(Expr::pow(x, 2).unwrap()));
+    }
+
+    #[test]
+    fn combines_reciprocal_arguments_to_zero_without_dropping_source_guards() {
+        let u = Expr::symbol("u");
+        let mut facts = Assumptions::new();
+        facts.assume(Predicate::positive(u.clone()), true).unwrap();
+        let reciprocal = Expr::pow(u.clone(), -1).unwrap();
+        let source = Expr::add([log(reciprocal), log(u)]);
+        let zero = Expr::integer(0).with_conditions(source.domain_conditions().iter().cloned());
+        assert_eq!(logcombine(&source, Some(&facts)), zero);
+        assert_eq!(logcombine(&source, None), zero);
+        assert_eq!(
+            logcombine(&log(Expr::integer(1)), Some(&facts)),
+            Expr::integer(0)
+        );
     }
 }

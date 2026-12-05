@@ -1,4 +1,4 @@
-//! Certified limit evaluation at rational points and real infinities.
+//! Certified limit evaluation using exact local Taylor and Laurent expansions.
 
 use std::collections::BTreeSet;
 
@@ -8,7 +8,6 @@ use crate::math::{LaurentError, laurent_series};
 use crate::{DomainCondition, Expr, ExprView, Symbol};
 
 use super::domain::{DomainProof, Side, certify_conditions, expression_domain_conditions};
-use super::gruntz;
 use super::local::classify_ratio;
 use super::quotient::{ComputationError, LeadingTerm, analyze_quotient};
 use super::{
@@ -69,78 +68,6 @@ pub(super) fn certify_direct_rational_continuity(
             domain_check,
         },
     ))
-}
-
-pub(super) fn asymptotic_side(
-    expression: &Expr,
-    variable: &Symbol,
-    side: Side,
-    target: LimitTarget,
-    coordinate_change: LimitCoordinateChange,
-    limits: LimitLimits,
-    source_conditions: &[DomainCondition],
-) -> Option<GeneralLimitOutcome> {
-    let local_side = side.direction();
-    let local_sign = if side == Side::Left { -1 } else { 1 };
-    let outcome = match gruntz::analyze(
-        expression,
-        variable,
-        local_sign,
-        limits.max_taylor_order,
-        limits.max_expression_nodes,
-        source_conditions,
-    ) {
-        Ok(gruntz::Proof::Limit {
-            value,
-            leading_term,
-            remainder_order,
-            expanded_through,
-            checked_domain_conditions,
-            used_singular_scale,
-        }) => {
-            // Regular compositions at finite points stay in the local continuity grammar.
-            if !used_singular_scale && matches!(target, LimitTarget::AtRational { .. }) {
-                return None;
-            }
-            GeneralLimitOutcome::Certified(CertifiedLimit {
-                value: match value {
-                    gruntz::Value::Finite(value) => LimitValue::Finite(value),
-                    gruntz::Value::PositiveInfinity => LimitValue::Infinite(LimitSign::Positive),
-                    gruntz::Value::NegativeInfinity => LimitValue::Infinite(LimitSign::Negative),
-                },
-                certificate: LimitCertificate {
-                    target,
-                    coordinate_change,
-                    evidence: LimitCertificateEvidence::AsymptoticComparison {
-                        local_side,
-                        parameter: variable.clone(),
-                        leading_term,
-                        remainder_order,
-                        expanded_through,
-                        checked_domain_conditions,
-                    },
-                },
-            })
-        }
-        Ok(gruntz::Proof::NoApproach(condition)) => {
-            GeneralLimitOutcome::NoApproach(LimitCertificate {
-                target,
-                coordinate_change,
-                evidence: LimitCertificateEvidence::NoApproach {
-                    local_side,
-                    failed_condition: Some(condition),
-                    numerator: None,
-                    denominator: None,
-                },
-            })
-        }
-        Err(gruntz::Failure::ResourceLimit) => GeneralLimitOutcome::ResourceLimit,
-        Err(gruntz::Failure::Unknown | gruntz::Failure::NeedMoreTerms) => {
-            GeneralLimitOutcome::Unknown
-        }
-        Err(gruntz::Failure::Unsupported | gruntz::Failure::OutsideDomain) => return None,
-    };
-    Some(outcome)
 }
 
 pub(super) fn taylor_local_side(

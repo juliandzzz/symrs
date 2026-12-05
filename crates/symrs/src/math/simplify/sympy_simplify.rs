@@ -18,9 +18,8 @@ use thiserror::Error;
 
 use super::rewrite_bottom_up;
 use crate::math::{
-    Assumptions, BinaryPrecision, GuardResult, Predicate, REAL_GAMMA_DOMAIN_PREDICATE,
-    REAL_POSITIVE_DOMAIN_PREDICATE, SpecialFunctionRequest, evaluate_real,
-    normalize_special_function, real_power,
+    Assumptions, BinaryPrecision, REAL_GAMMA_DOMAIN_PREDICATE, SpecialFunctionRequest,
+    evaluate_real, normalize_special_function, real_power,
 };
 use crate::{DomainCondition, Expr, ExprError, ExprView, Symbol, free_symbols, substitute};
 
@@ -68,7 +67,8 @@ pub fn gammasimp(expression: &Expr) -> Expr {
 /// Denests nested powers and combines common exponents where the real branch is valid.
 /// `force` treats bases of unknown sign as positive and records that restriction.
 pub fn powdenest(expression: &Expr, assumptions: &Assumptions, force: bool) -> Expr {
-    rewrite_bottom_up(expression, |node| denest_node(node, assumptions, force))
+    let normalized = super::power_normalization::normalize_powers(expression, assumptions, force);
+    super::power_normalization::merge_equal_exponents(&normalized, assumptions, force)
 }
 
 /// Extracts repeated structural value nodes in first-encounter postorder.
@@ -396,138 +396,6 @@ fn simplify_binomial(n: &Expr, k: &Expr) -> Option<Expr> {
     let factors = (0..k).map(|i| Expr::add([n.clone(), Expr::integer(-BigInt::from(i))]));
     let coefficient = Expr::from_normalized_rational(BigRational::new(1.into(), denominator));
     Some(Expr::mul(factors.chain([coefficient])))
-}
-
-#[allow(clippy::mutable_key_type)]
-fn denest_node(node: &Expr, assumptions: &Assumptions, force: bool) -> Option<Expr> {
-    if let Some((base, outer, head)) = power_parts(node) {
-        let (inner_base, inner, inner_head) = power_parts(base)?;
-        let mut guards = Vec::new();
-        if !is_integer_power(head, &outer) {
-            require_nonnegative(
-                inner_base,
-                positive_exponent(&outer) && positive_exponent(&inner),
-                assumptions,
-                force,
-                &mut guards,
-            )?;
-        }
-        let head = if head == "real_power" || inner_head == "real_power" {
-            "real_power"
-        } else {
-            head
-        };
-        let exponent = Expr::mul([outer, inner]);
-        return Some(build_power(inner_base.clone(), exponent, head)?.with_conditions(guards));
-    }
-    let ExprView::Mul(factors) = node.view() else {
-        return None;
-    };
-    let mut groups = BTreeMap::<_, Vec<_>>::new();
-    let mut combined = Vec::new();
-    for factor in factors {
-        let Some((base, exponent, head)) = power_parts(factor) else {
-            combined.push(factor.clone());
-            continue;
-        };
-        let mut guards = Vec::new();
-        if is_integer_power(head, &exponent)
-            || require_nonnegative(
-                base,
-                positive_exponent(&exponent),
-                assumptions,
-                force,
-                &mut guards,
-            )
-            .is_some()
-        {
-            groups
-                .entry((head, exponent))
-                .or_default()
-                .push((base, factor, guards));
-        } else {
-            combined.push(factor.clone());
-        }
-    }
-    for ((head, exponent), group) in groups {
-        if group.len() == 1 {
-            combined.push(group[0].1.clone());
-        } else {
-            let base = Expr::mul(group.iter().map(|(base, _, _)| (*base).clone()));
-            let power = build_power(base, exponent, head)?;
-            combined
-                .push(power.with_conditions(group.into_iter().flat_map(|(_, _, guards)| guards)));
-        }
-    }
-    (combined.len() < factors.len()).then(|| Expr::mul(combined))
-}
-
-fn is_integer_power(head: &str, exponent: &Expr) -> bool {
-    head != "real_power" && exponent.as_rational().is_some_and(BigRational::is_integer)
-}
-
-fn positive_exponent(exponent: &Expr) -> bool {
-    exponent.as_rational().is_some_and(Signed::is_positive)
-}
-
-fn build_power(base: Expr, exponent: Expr, head: &str) -> Option<Expr> {
-    match exponent.as_rational() {
-        Some(value) if head != "real_power" => Expr::pow_rational(base, value.clone()).ok(),
-        _ if head == "real_power" => Some(real_power(base, exponent)),
-        _ => Some(Expr::apply(head, [base, exponent])),
-    }
-}
-
-fn power_parts(node: &Expr) -> Option<(&Expr, Expr, &str)> {
-    match node.view() {
-        ExprView::Pow { base, exponent } => Some((base, Expr::integer(exponent.clone()), "Power")),
-        ExprView::RationalPow { base, exponent } => Some((
-            base,
-            Expr::from_normalized_rational(exponent.clone()),
-            "Power",
-        )),
-        ExprView::Function {
-            function,
-            args: [base, exponent],
-        } if matches!(function.name(), "real_power" | "Power" | "pow") => {
-            Some((base, exponent.clone(), function.name()))
-        }
-        ExprView::Function {
-            function,
-            args: [base],
-        } if matches!(function.name(), "sqrt" | "Sqrt") => Some((
-            base,
-            Expr::rational(1, 2).expect("nonzero denominator"),
-            "Power",
-        )),
-        _ => None,
-    }
-}
-
-fn require_nonnegative(
-    base: &Expr,
-    zero_allowed: bool,
-    assumptions: &Assumptions,
-    force: bool,
-    guards: &mut Vec<DomainCondition>,
-) -> Option<()> {
-    match assumptions.decide_guard(&Predicate::positive(base.clone())) {
-        GuardResult::True => Some(()),
-        _ if zero_allowed
-            && assumptions.decide_guard(&Predicate::nonnegative(base.clone()))
-                == GuardResult::True =>
-        {
-            Some(())
-        }
-        GuardResult::Unknown if force => {
-            guards.push(DomainCondition::predicate(
-                REAL_POSITIVE_DOMAIN_PREDICATE,
-                [base.clone()],
-            ));
-            Some(())
-        }
-        _ => None,
-    }
 }
 
 #[allow(clippy::mutable_key_type)]

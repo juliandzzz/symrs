@@ -65,24 +65,21 @@ fn full_simplification_selects_the_proved_real_branch_and_keeps_guards() {
     let root = Expr::pow_rational(square.clone(), BigRational::new(1.into(), 2.into())).unwrap();
     let abs = Expr::apply("abs", [x.clone()]);
     let guard = DomainCondition::predicate("example::restriction", [x.clone()]);
-    let source = Expr::apply("pair", [root.clone(), abs]).with_domain_condition(guard);
+    let source = Expr::apply("pair", [root, abs]).with_domain_condition(guard.clone());
     let negative_x = Expr::mul([Expr::integer(-1), x.clone()]);
     let mut facts = Assumptions::new();
     facts
         .assume(Predicate::nonpositive(x.clone()), true)
         .unwrap();
-    let expected = Expr::apply(
-        "pair",
-        [
-            negative_x
-                .clone()
-                .with_conditions(root.domain_conditions().iter().cloned()),
-            negative_x,
-        ],
-    )
-    .with_conditions(source.domain_conditions().iter().cloned());
-    assert_eq!(simplify_full(&source, Some(&facts)), expected);
-    assert_eq!(simplify_full(&source, None), source);
+    let actual = simplify_full(&source, Some(&facts));
+    assert_eq!(
+        actual.without_conditions(),
+        Expr::apply("pair", [negative_x.clone(), negative_x])
+    );
+    assert!(actual.domain_conditions().contains(&guard));
+    let unproved = simplify_full(&source, None);
+    assert_eq!(unproved.without_conditions(), source.without_conditions());
+    assert!(unproved.domain_conditions().contains(&guard));
 
     let mut facts = Assumptions::new();
     facts.assume(Predicate::positive(x.clone()), true).unwrap();

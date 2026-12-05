@@ -362,9 +362,9 @@ def limit(expr: ExprLike, var: SymbolLike, target: LimitTarget) -> Expr | float:
     var : SymbolLike
         Variable that approaches the target, given as a symbol or its name.
     target : LimitTarget
-        Finite rational point (two-sided), a float, or an infinity such as
-        ``oo``, ``-oo`` or the strings ``"oo"`` and ``"-oo"``. A finite
-        float is treated as its exact binary rational value.
+        Exact finite point independent of the variable (two-sided), a float,
+        or an infinity such as ``oo``, ``-oo`` or the strings ``"oo"`` and
+        ``"-oo"``. A finite float is treated as its exact binary rational value.
 
     Returns
     -------

@@ -103,7 +103,7 @@ def test_symbolic_radical_real_domain_is_rejected_instead_of_guessed() -> None:
 def test_zero_equation_is_unconstrained_and_transcendentals_are_rejected() -> None:
     x = S("x")
     assert Expression.solve(0, x) == [{}]
-    with pytest.raises(ValueError, match="unsupported system"):
+    with pytest.raises(ValueError, match="use solveset"):
         Expression.solve(symrs.func("sin", x) - 1, x)
 
 

@@ -258,7 +258,7 @@ pub use limits::{
     CertifiedLimit, DEFAULT_LIMIT_EXPRESSION_NODE_LIMIT, GeneralLimitOutcome, LimitCertificate,
     LimitCertificateEvidence, LimitCoordinateChange, LimitDirection, LimitError, LimitLeadingTerm,
     LimitLimits, LimitOutcome, LimitSign, LimitTarget, LimitValue, MAX_LIMIT_TAYLOR_ORDER, limit,
-    limit_at,
+    limit_at, limit_at_with_assumptions,
 };
 pub use limits::{RationalContinuityDomainCheck, RationalContinuityHead};
 pub use linear_program::{

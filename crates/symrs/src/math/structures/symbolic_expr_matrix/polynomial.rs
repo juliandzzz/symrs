@@ -7,33 +7,6 @@ use super::{
 use crate::{DomainCondition, Expr, ExprView, Polynomial, Symbol};
 
 impl SymbolicExprMatrix {
-    /// Computes the exact symbolic determinant of a square polynomial matrix.
-    ///
-    /// The value is returned as Expr and carries matrix-level domain
-    /// restrictions. Determinants are limited to a small order and use the
-    /// existing Polynomial arithmetic; non-polynomial or guarded scalar entries
-    /// are rejected.
-    pub fn determinant(&self) -> Result<Expr, SymbolicMatrixError> {
-        self.determinant_with_limits(SymbolicMatrixLimits::default())
-    }
-
-    /// Computes a polynomial determinant subject to caller-selected limits.
-    pub fn determinant_with_limits(
-        &self,
-        limits: SymbolicMatrixLimits,
-    ) -> Result<Expr, SymbolicMatrixError> {
-        self.ensure_limits(limits)?;
-        self.ensure_square()?;
-        check_determinant_dimension(self.rows, limits)?;
-        let mut work = PolynomialWork::new(limits)?;
-        let entries = self.polynomial_entries(limits)?;
-        let determinant = determinant_polynomial(&entries, &mut work)?;
-        work.check_terms(&determinant)?;
-        Ok(determinant
-            .to_expr()
-            .with_conditions(self.domain_conditions.iter().cloned()))
-    }
-
     /// Computes det(lambda I - A) as an exact symbolic polynomial expression.
     ///
     /// The indeterminate must be distinct from every matrix variable and guard

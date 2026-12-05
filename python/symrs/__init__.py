@@ -34,6 +34,7 @@ from ._symrs import (
 from .algebra import *
 from .calculus import *
 from .core import *
+from .formula import implies as implies
 from .numerics import *
 from .simplification import *
 from .solvers import *
@@ -288,6 +289,7 @@ __all__ = [
     "simplify_logic",
     "sop_form",
     "__version__",
+    "implies",
     "init_printing",
     "latex",
     "pprint",

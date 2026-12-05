@@ -1,4 +1,5 @@
 use num_rational::BigRational;
+use num_traits::{Signed, Zero};
 use thiserror::Error;
 
 use crate::{Expr, ExprError};
@@ -50,6 +51,43 @@ pub fn real_rational_power(base: Expr, exponent: BigRational) -> Result<Expr, Ra
         ExprError::NegativeBaseEvenDenominator => RationalPowerError::NegativeBaseEvenDenominator,
         other => RationalPowerError::Expression(other),
     })
+}
+
+#[derive(Clone, Copy)]
+/// Real-base restrictions imposed by a rational-power domain predicate.
+pub(crate) enum RealPowerRequirement {
+    Real,
+    NonZero,
+    NonNegative,
+    Positive,
+}
+
+impl RealPowerRequirement {
+    pub(crate) fn from_exponent(exponent: &BigRational) -> Self {
+        let denominator_is_even = (exponent.denom() % 2u8).is_zero();
+        if exponent.numer().is_zero() {
+            Self::NonZero
+        } else if denominator_is_even {
+            if exponent.numer().is_negative() {
+                Self::Positive
+            } else {
+                Self::NonNegative
+            }
+        } else if exponent.numer().is_negative() {
+            Self::NonZero
+        } else {
+            Self::Real
+        }
+    }
+
+    pub(crate) fn accepts_rational(self, base: &BigRational) -> bool {
+        match self {
+            Self::Real => true,
+            Self::NonZero => !base.is_zero(),
+            Self::NonNegative => !base.is_negative(),
+            Self::Positive => base.is_positive(),
+        }
+    }
 }
 
 #[cfg(test)]

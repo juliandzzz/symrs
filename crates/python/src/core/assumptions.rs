@@ -171,30 +171,30 @@ fn is_declaration(condition: &DomainCondition) -> bool {
     matches!(condition, DomainCondition::Predicate { name, .. } if name.as_ref() == DECLARATION)
 }
 
+fn declaration_parts(condition: &DomainCondition) -> Option<(&Expr, &'static str, bool)> {
+    let DomainCondition::Predicate { name, args } = condition else {
+        return None;
+    };
+    let [value, flag] = args.as_ref() else {
+        return None;
+    };
+    if name.as_ref() != DECLARATION {
+        return None;
+    }
+    let code = usize::try_from(flag.as_rational()?.to_integer()).ok()?;
+    Some((value, *FLAGS.get(code / 2)?, code % 2 == 1))
+}
+
 pub(crate) fn symbol_declarations<'a>(
     expressions: impl IntoIterator<Item = &'a [DomainCondition]>,
 ) -> PyResult<SymbolDeclarations> {
     let mut declarations = SymbolDeclarations::new();
     for conditions in expressions {
-        for condition in conditions.iter().filter(|value| is_declaration(value)) {
-            let DomainCondition::Predicate { args, .. } = condition else {
-                unreachable!("declarations are predicate domain conditions");
-            };
-            let [symbol, encoded] = args.as_ref() else {
-                unreachable!("symbol assumption has a symbol and flag");
-            };
+        for (value, flag, truth) in conditions.iter().filter_map(declaration_parts) {
             // Core substitution can replace a declared symbol with a nonsymbol.
-            let Some(symbol) = symbol.as_symbol() else {
+            let Some(symbol) = value.as_symbol() else {
                 continue;
             };
-            let encoded: usize = encoded
-                .as_rational()
-                .expect("encoded flag is rational")
-                .to_integer()
-                .try_into()
-                .expect("encoded flag is in range");
-            let flag = FLAGS[encoded / 2];
-            let truth = encoded % 2 == 1;
             let flags = declarations.entry(symbol.name().to_owned()).or_default();
             if flags
                 .insert(flag.to_owned(), truth)
@@ -212,15 +212,9 @@ pub(crate) fn symbol_declarations<'a>(
 
 /// Formats a single domain condition for Python display, decoding symbol assumption tags.
 pub(crate) fn format_condition(condition: &DomainCondition) -> String {
-    if is_declaration(condition)
-        && let DomainCondition::Predicate { args, .. } = condition
-        && let [target_expr, encoded] = args.as_ref()
-        && let Some(rational) = encoded.as_rational()
-        && let Ok(code) = usize::try_from(rational.to_integer())
-        && let Some(flag) = FLAGS.get(code / 2)
-    {
-        let target = target_expr.without_conditions();
-        return if code % 2 == 1 {
+    if let Some((target, flag, truth)) = declaration_parts(condition) {
+        let target = target.without_conditions();
+        return if truth {
             format!("{flag}({target})")
         } else {
             format!("not {flag}({target})")
@@ -703,12 +697,195 @@ pub(crate) fn simplify_with_assumptions(
     assumptions: Option<&PyAssumptions>,
 ) -> PyResult<Expr> {
     let environment = Environment::new(assumptions.map(|facts| &facts.inner), [expr])?;
-    if environment.declarations.is_empty() && environment.inner.is_empty() {
-        return Ok(simplify_expression(expr));
+    let rewritten = if environment.declarations.is_empty() && environment.inner.is_empty() {
+        expr.clone()
+    } else {
+        rewrite_bottom_up(expr, &environment).map_err(symrs_error)?
+    };
+    Ok(simplify_conditions(simplify_expression(
+        &rewritten,
+        &environment.inner,
+    )))
+}
+
+pub(crate) fn simplify_conditions(expression: Expr) -> Expr {
+    let conditions = expression.domain_conditions();
+    let positive_symbols: BTreeSet<_> = conditions
+        .iter()
+        .filter_map(|condition| {
+            let (value, "positive", true) = declaration_parts(condition)? else {
+                return None;
+            };
+            value.as_symbol()
+        })
+        .collect();
+    let retained = conditions
+        .iter()
+        .filter(|condition| {
+            !constant_declaration_holds(condition)
+                && !subsumed_by_positive_declaration(condition, &positive_symbols)
+        })
+        .cloned()
+        .collect::<Vec<_>>();
+    let reduced = symrs::remove_redundant_conditions(&retained);
+    if reduced == conditions {
+        expression
+    } else {
+        expression.without_conditions().with_conditions(reduced)
     }
-    let rewritten = rewrite_bottom_up(expr, &environment).map_err(symrs_error)?;
-    Ok(simplify_expression(&rewritten)
-        .with_conditions(rewritten.domain_conditions().iter().cloned()))
+}
+
+fn constant_declaration_holds(condition: &DomainCondition) -> bool {
+    let Some((value, flag, truth)) = declaration_parts(condition) else {
+        return false;
+    };
+    if !value.domain_conditions().is_empty() {
+        return false;
+    }
+    let Some(value) = value.as_rational() else {
+        return false;
+    };
+    let actual = match flag {
+        "real" => true,
+        "integer" => value.is_integer(),
+        sign => {
+            let predicate = sign_predicate(sign, Expr::from_normalized_rational(value.clone()))
+                .expect("known sign predicate");
+            Assumptions::new().decide(&predicate) == PredicateDecision::True
+        }
+    };
+    actual == truth
+}
+
+fn subsumed_by_positive_declaration(
+    condition: &DomainCondition,
+    positive_symbols: &BTreeSet<&Symbol>,
+) -> bool {
+    let operand = match condition {
+        DomainCondition::NonZero(operand) => Some(operand),
+        DomainCondition::Predicate { name, args }
+            if matches!(
+                name.as_ref(),
+                "real.positive"
+                    | "real.nonnegative"
+                    | symrs::REAL_POSITIVE_DOMAIN_PREDICATE
+                    | symrs::math::RATIONAL_POWER_NONNEGATIVE_DOMAIN_PREDICATE
+            ) =>
+        {
+            let [operand] = args.as_ref() else {
+                return false;
+            };
+            Some(operand)
+        }
+        _ => None,
+    };
+    operand
+        .and_then(Expr::as_symbol)
+        .is_some_and(|symbol| positive_symbols.contains(symbol))
+}
+
+pub(crate) struct SolveAssumptions {
+    environment: Environment,
+    declarations: BTreeSet<DomainCondition>,
+}
+
+impl SolveAssumptions {
+    pub(crate) fn new<'a>(
+        expressions: impl IntoIterator<Item = &'a Expr> + Clone,
+    ) -> PyResult<Self> {
+        Ok(Self {
+            environment: Environment::new(None, expressions.clone())?,
+            declarations: expressions
+                .into_iter()
+                .flat_map(Expr::domain_conditions)
+                .filter(|condition| is_declaration(condition))
+                .cloned()
+                .collect(),
+        })
+    }
+
+    pub(crate) fn simplify_candidate(
+        &self,
+        variable: &Symbol,
+        value: Expr,
+    ) -> PyResult<Option<Expr>> {
+        if self.declarations.is_empty() {
+            return Ok(Some(value));
+        }
+        let simplified = symrs::simplify_full(&value, Some(&self.environment.inner));
+        let bare = simplified.without_conditions();
+        if !self.admits(variable, |property| {
+            self.candidate_property(property, &bare)
+        })? {
+            return Ok(None);
+        }
+        let symbols = free_symbols(&bare);
+        let declarations = self.declarations.iter().filter(|condition| {
+            matches!(condition, DomainCondition::Predicate { args, .. }
+                if args.first().and_then(Expr::as_symbol).is_some_and(|symbol| symbols.contains(symbol)))
+        });
+        Ok(Some(simplified.with_conditions(declarations.cloned())))
+    }
+
+    fn candidate_property(&self, property: &str, value: &Expr) -> PyResult<PredicateDecision> {
+        let decision = self.environment.decide_unary(property, value)?;
+        if property != "real" || decision != PredicateDecision::Unknown {
+            return Ok(decision);
+        }
+        let imaginary = symrs::complex_im(value, Some(&self.environment.inner));
+        Ok(symrs::exact_equal(&imaginary, &Expr::integer(0)))
+    }
+
+    pub(crate) fn accepts_real_root(
+        &self,
+        variable: &Symbol,
+        sign: impl FnOnce() -> PyResult<std::cmp::Ordering>,
+    ) -> PyResult<bool> {
+        let Some(flags) = self.environment.declarations.get(variable.name()) else {
+            return Ok(true);
+        };
+        let sign = if flags
+            .keys()
+            .any(|name| !matches!(name.as_str(), "real" | "integer"))
+        {
+            use std::cmp::Ordering::{Equal, Greater, Less};
+            Some(Expr::integer(match sign()? {
+                Less => -1,
+                Equal => 0,
+                Greater => 1,
+            }))
+        } else {
+            None
+        };
+        self.admits(variable, |property| match property {
+            "real" => Ok(PredicateDecision::True),
+            "integer" => Ok(PredicateDecision::Unknown),
+            _ => self
+                .environment
+                .decide_unary(property, sign.as_ref().expect("sign was computed")),
+        })
+    }
+
+    fn admits(
+        &self,
+        variable: &Symbol,
+        decide: impl Fn(&str) -> PyResult<PredicateDecision>,
+    ) -> PyResult<bool> {
+        if let Some(flags) = self.environment.declarations.get(variable.name()) {
+            if declared_real(flags) == Some(true) && decide("real")? == PredicateDecision::False {
+                return Ok(false);
+            }
+            for (property, truth) in flags {
+                if matches!(
+                    (decide(property)?, truth),
+                    (PredicateDecision::True, false) | (PredicateDecision::False, true)
+                ) {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
+    }
 }
 
 /// Extracts symbol assumptions for parameters (excluding `excluded`) as a native `Assumptions` set.

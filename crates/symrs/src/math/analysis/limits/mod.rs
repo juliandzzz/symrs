@@ -2,24 +2,25 @@
 
 //! Exact, locally certified real limits at zero and transformed real targets.
 
-use std::collections::HashMap;
-
 use num_rational::BigRational;
 use thiserror::Error;
 
 use crate::math::{MAX_DOMAIN_REASONING_CONDITIONS, MAX_TAYLOR_SERIES_ORDER};
-use crate::{DomainCondition, Expr, ExprError, Symbol, substitute};
+use crate::{DomainCondition, Expr, ExprError, Symbol};
 
+mod asymptotic;
 mod domain;
+mod evaluation;
 mod general;
 mod gruntz;
 mod local;
 mod quotient;
+mod target;
+
+pub use evaluation::{limit_at, limit_at_with_assumptions};
+pub use target::{LimitCoordinateChange, LimitTarget};
 
 use domain::{DomainProof, Side, certify_conditions, expression_domain_conditions};
-use general::{
-    asymptotic_side, certify_direct_rational_continuity, combine_two_sides, taylor_local_side,
-};
 use local::{combine_sides, computation_outcome, finish_one_side, limit_one_side, proof_outcome};
 use quotient::analyze_quotient;
 
@@ -152,15 +153,6 @@ pub enum RationalContinuityDomainCheck {
     LogarithmArgumentIsStrictlyPositive { value: BigRational },
 }
 
-/// Local coordinate map used by a limit certificate.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum LimitCoordinateChange {
-    /// x = point + h, with h tending to zero.
-    RationalShift { point: BigRational },
-    /// x = 1/h, with h tending to the indicated side of zero.
-    ReciprocalAtInfinity { direction: LimitSign },
-}
-
 /// Exact leading-term information for one quotient component.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum LimitLeadingTerm {
@@ -216,6 +208,11 @@ pub enum LimitCertificateEvidence {
         /// Exact domain-membership fact for the argument value at the target.
         domain_check: RationalContinuityDomainCheck,
     },
+    /// A signed infinite argument determines the limit of its exponential.
+    ExponentialGrowth {
+        /// Asymptotic comparison establishing the signed argument growth.
+        argument_comparison: Box<LimitCertificateEvidence>,
+    },
     /// The exact one-sided results agree and therefore establish a two-sided result.
     TwoSidedAgreement {
         /// Certificate for approaching from the left.
@@ -261,22 +258,6 @@ pub enum LimitCertificateEvidence {
         /// Right-side exclusion certificate, when present.
         right: Option<Box<LimitCertificate>>,
     },
-}
-
-/// Target for a real one-sided or two-sided limit.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum LimitTarget {
-    /// Approach a rational point from the requested side(s).
-    AtRational {
-        /// Exact rational point.
-        point: BigRational,
-        /// Direction(s) of approach to the point.
-        direction: LimitDirection,
-    },
-    /// Approach positive infinity along the real axis.
-    PositiveInfinity,
-    /// Approach negative infinity along the real axis.
-    NegativeInfinity,
 }
 
 /// Invalid caller-supplied work limits.
@@ -355,145 +336,6 @@ pub fn limit(
             Ok(combine_sides(left, right))
         }
     }
-}
-
-/// Computes a bounded exact real limit at a rational point or either infinity.
-///
-/// Finite points are translated to zero using x = a + h. Infinite targets use
-/// x = 1/h, mapping positive infinity to h -> 0+ and negative infinity to
-/// h -> 0-. The transformed expression is analyzed by the local exact limit
-/// engine, and source domain conditions are structurally substituted and
-/// checked on the requested punctured side(s). If the local Taylor comparison
-/// is inconclusive, a bounded asymptotic comparison can resolve expressions
-/// mixing exponential, power, and logarithmic scales.
-///
-/// The result is deliberately typed: exact finite values, signed infinity,
-/// proven divergence, missing approaches, unresolved cases, unsupported
-/// expressions, and resource exhaustion are distinct. An oscillatory
-/// sin(g(t)) is called Divergent only when a Laurent certificate proves g has
-/// a pole; other unsupported singularities are not guessed.
-pub fn limit_at(
-    expression: &Expr,
-    variable: &Symbol,
-    target: LimitTarget,
-    limits: LimitLimits,
-) -> Result<GeneralLimitOutcome, LimitError> {
-    validate_limits(limits)?;
-    if expression.node_count() > limits.max_expression_nodes {
-        return Ok(GeneralLimitOutcome::ResourceLimit);
-    }
-    if expression.domain_conditions().len() > MAX_DOMAIN_REASONING_CONDITIONS {
-        return Ok(GeneralLimitOutcome::ResourceLimit);
-    }
-
-    let variable_expr = Expr::symbol(variable.name());
-    let (replacement, local_direction, coordinate_change) = match &target {
-        LimitTarget::AtRational { point, direction } => (
-            Expr::add([
-                Expr::from_normalized_rational(point.clone()),
-                variable_expr.clone(),
-            ]),
-            *direction,
-            LimitCoordinateChange::RationalShift {
-                point: point.clone(),
-            },
-        ),
-        LimitTarget::PositiveInfinity => (
-            Expr::pow(variable_expr.clone(), -1)?,
-            LimitDirection::Right,
-            LimitCoordinateChange::ReciprocalAtInfinity {
-                direction: LimitSign::Positive,
-            },
-        ),
-        LimitTarget::NegativeInfinity => (
-            Expr::pow(variable_expr.clone(), -1)?,
-            LimitDirection::Left,
-            LimitCoordinateChange::ReciprocalAtInfinity {
-                direction: LimitSign::Negative,
-            },
-        ),
-    };
-    let transformed = substitute(expression, &HashMap::from([(variable_expr, replacement)]))?;
-    if transformed.node_count() > limits.max_expression_nodes {
-        return Ok(GeneralLimitOutcome::ResourceLimit);
-    }
-    if transformed.domain_conditions().len() > MAX_DOMAIN_REASONING_CONDITIONS {
-        return Ok(GeneralLimitOutcome::ResourceLimit);
-    }
-
-    let continuity_target = target.clone();
-    let continuity_coordinate_change = coordinate_change.clone();
-    let continuity = certify_direct_rational_continuity(expression, variable, &target);
-    let source_conditions = expression_domain_conditions(&transformed)
-        .into_iter()
-        .collect::<Vec<_>>();
-    let evaluate_side = |side, target: LimitTarget, coordinate_change: LimitCoordinateChange| {
-        let local = taylor_local_side(
-            &transformed,
-            variable,
-            side,
-            target.clone(),
-            coordinate_change.clone(),
-            limits,
-            &source_conditions,
-        )?;
-        if continuity.is_none()
-            && matches!(
-                local,
-                GeneralLimitOutcome::Unknown | GeneralLimitOutcome::Unsupported
-            )
-        {
-            Ok(asymptotic_side(
-                &transformed,
-                variable,
-                side,
-                target,
-                coordinate_change,
-                limits,
-                &source_conditions,
-            )
-            .unwrap_or(local))
-        } else {
-            Ok(local)
-        }
-    };
-    let outcome = match local_direction {
-        LimitDirection::Both => {
-            let LimitTarget::AtRational { point, .. } = &target else {
-                unreachable!("infinity targets have a single local direction");
-            };
-            let left_target = LimitTarget::AtRational {
-                point: point.clone(),
-                direction: LimitDirection::Left,
-            };
-            let right_target = LimitTarget::AtRational {
-                point: point.clone(),
-                direction: LimitDirection::Right,
-            };
-            let left = evaluate_side(Side::Left, left_target, coordinate_change.clone())?;
-            let right = evaluate_side(Side::Right, right_target, coordinate_change.clone())?;
-            combine_two_sides(left, right, target, coordinate_change)
-        }
-        LimitDirection::Left => evaluate_side(Side::Left, target, coordinate_change),
-        LimitDirection::Right => evaluate_side(Side::Right, target, coordinate_change),
-    }?;
-
-    if matches!(
-        &outcome,
-        GeneralLimitOutcome::Unknown | GeneralLimitOutcome::Unsupported
-    ) && let Some((value, evidence)) = continuity
-    {
-        return Ok(GeneralLimitOutcome::Certified(CertifiedLimit {
-            value: LimitValue::Finite(value),
-            certificate: LimitCertificate {
-                target: continuity_target,
-                coordinate_change: continuity_coordinate_change,
-                evidence,
-            },
-        }));
-    }
-
-    Ok(outcome)
 }
 
 fn validate_limits(limits: LimitLimits) -> Result<(), LimitError> {

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use num_bigint::BigInt;
 use num_traits::{One, Signed, Zero};
@@ -6,7 +6,7 @@ use rayon::prelude::*;
 
 use super::{
     SymbolicExprMatrix, SymbolicMatrixError, SymbolicMatrixLimits, SymbolicMatrixResource,
-    check_expression, is_algebraic_zero, resource_limit, union_conditions,
+    check_expression, extend_conditions, is_algebraic_zero, resource_limit, union_conditions,
 };
 use crate::Expr;
 
@@ -138,6 +138,31 @@ impl SymbolicExprMatrix {
         for (row, column, value) in self.iter_stored() {
             result.set_entry(column, row, value.clone(), limits)?;
         }
+        Ok(result)
+    }
+
+    /// Transforms stored entries and the matrix-wide guards, keeping the shape.
+    /// The scalar transform must preserve algebraic zero.
+    pub fn try_map_entries(
+        &self,
+        mut transform: impl FnMut(&Expr) -> Result<Expr, SymbolicMatrixError>,
+    ) -> Result<Self, SymbolicMatrixError> {
+        let limits = SymbolicMatrixLimits::default();
+        self.ensure_limits(limits)?;
+        let mut result = Self::zeros_with_limits(self.rows, self.columns, limits)?;
+        let mut conditions = BTreeSet::new();
+        if !self.domain_conditions.is_empty() {
+            let guarded_zero =
+                Expr::integer(0).with_conditions(self.domain_conditions.iter().cloned());
+            let transformed = transform(&guarded_zero)?;
+            extend_conditions(&mut conditions, transformed.domain_conditions(), limits)?;
+        }
+        for (row, column, value) in self.iter_stored() {
+            let transformed = transform(value)?;
+            extend_conditions(&mut conditions, transformed.domain_conditions(), limits)?;
+            result.set_entry(row, column, transformed, limits)?;
+        }
+        result.domain_conditions = conditions.into_iter().collect();
         Ok(result)
     }
 

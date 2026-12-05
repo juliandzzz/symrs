@@ -16,7 +16,9 @@ use crate::algebra::rational_ops::{apart, cancel, together};
 use crate::algebra::rational_poly::PyRationalPolynomial;
 use crate::calculus::{PyStepOverview, integrate_with_overview};
 use crate::core::PyExpr;
-use crate::core::assumptions::{PyAssumptions, simplify_with_assumptions, symbol_declarations};
+use crate::core::assumptions::{
+    PyAssumptions, simplify_conditions, simplify_with_assumptions, symbol_declarations,
+};
 use crate::core::{programming, symbols};
 use crate::support::{
     default_precision, integer_power, rational_power, rational_value, symrs_error,
@@ -61,7 +63,7 @@ impl PyExpr {
     fn __hash__(&self) -> isize {
         use std::hash::{DefaultHasher, Hash, Hasher};
         let mut hasher = DefaultHasher::new();
-        self.inner.hash(&mut hasher);
+        self.inner.without_conditions().hash(&mut hasher);
         hasher.finish() as isize
     }
 
@@ -73,7 +75,9 @@ impl PyExpr {
         let py = slf.py();
         let relation = match op {
             CompareOp::Eq | CompareOp::Ne => {
-                let equal = Self::coerce_expr(other).is_ok_and(|other| slf.inner == other);
+                let equal = Self::coerce_expr(other).is_ok_and(|other| {
+                    slf.inner.without_conditions() == other.without_conditions()
+                });
                 let result = if matches!(op, CompareOp::Eq) {
                     equal
                 } else {
@@ -169,9 +173,16 @@ impl PyExpr {
             ));
         }
         if let Ok(exponent) = other.cast::<PyExpr>() {
+            let exponent = &exponent.borrow().inner;
+            if let Some(value) = exponent.as_rational() {
+                return Ok(Self::from_expr(
+                    rational_power(&self.inner, value)?
+                        .with_conditions(exponent.domain_conditions().iter().cloned()),
+                ));
+            }
             return Ok(Self::from_expr(symrs::math::real_power(
                 self.inner.clone(),
-                exponent.borrow().inner.clone(),
+                exponent.clone(),
             )));
         }
         if let Ok(integer) = other.extract::<BigInt>() {
@@ -299,7 +310,9 @@ impl PyExpr {
 
     /// Simultaneously substitutes symbols, preserving transformed domain conditions.
     fn subs(&self, mapping: &Bound<'_, PyAny>) -> PyResult<Self> {
-        self.substitute_mapping(mapping)
+        Ok(Self::from_expr(simplify_conditions(
+            self.substitute_mapping(mapping)?.inner,
+        )))
     }
 
     /// Differentiates `order` times with respect to `variable`, including registered partial derivatives.
@@ -451,7 +464,7 @@ impl PyExpr {
         }
     }
 
-    /// Computes a two-sided real limit at a rational point or infinity.
+    /// Computes a two-sided real limit at a finite point or infinity.
     fn limit(
         &self,
         py: Python<'_>,
@@ -459,18 +472,28 @@ impl PyExpr {
         target: &Bound<'_, PyAny>,
     ) -> PyResult<Py<PyAny>> {
         let variable = Self::coerce_symbol(variable)?;
-        let target = PyExpr::limit_target(target)?;
+        let mut target = Self::limit_target(target)?;
+        let mut parameter_source = self.inner.clone();
+        if let symrs::LimitTarget::AtExpression { point, .. } = &mut target {
+            parameter_source =
+                parameter_source.with_conditions(point.domain_conditions().iter().cloned());
+            *point = crate::core::assumptions::strip_symbol_declarations(point);
+        }
+        let assumptions =
+            crate::core::assumptions::parameter_assumptions(&parameter_source, &variable)?;
+        let expression = crate::core::assumptions::strip_symbol_declarations(&self.inner);
         let outcome = py
             .detach(|| {
-                symrs::limit_at(
-                    &self.inner,
+                symrs::limit_at_with_assumptions(
+                    &expression,
                     &variable,
                     target,
                     symrs::LimitLimits::default(),
+                    &assumptions,
                 )
             })
             .map_err(symrs_error)?;
-        PyExpr::limit_value(py, outcome)
+        Self::limit_value(py, outcome)
     }
 
     /// Integrates a univariate rational expression exactly.

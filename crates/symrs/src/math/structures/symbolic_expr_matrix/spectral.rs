@@ -16,6 +16,38 @@ use crate::multivariate_factorization::{
 use crate::{Expr, Polynomial, RationalFunction, RationalFunctionError, Symbol};
 
 impl SymbolicExprMatrix {
+    /// Computes the exact determinant of a square rational-function matrix.
+    pub fn determinant(&self) -> Result<Expr, SymbolicMatrixError> {
+        self.determinant_with_limits(SymbolicMatrixLimits::default())
+    }
+
+    /// Computes a determinant under caller-selected bounds, retaining source guards.
+    pub fn determinant_with_limits(
+        &self,
+        limits: SymbolicMatrixLimits,
+    ) -> Result<Expr, SymbolicMatrixError> {
+        self.ensure_limits(limits)?;
+        self.ensure_square()?;
+        check_determinant_dimension(self.rows, limits)?;
+        let mut work = FieldWork::new(limits);
+        let entries = self.read_field_rows(&mut work)?;
+        let rows: Vec<_> = entries.iter().collect();
+        let columns: Vec<_> = (0..self.columns).collect();
+        let value = determinant(&rows, &columns, &mut work)?;
+        work.check_terms(&value)?;
+        let result = value
+            .to_expr()?
+            .with_conditions(self.domain_conditions.iter().cloned());
+        check_expression(&result, limits)?;
+        if result.domain_conditions().len() > limits.max_domain_conditions {
+            return Err(resource_limit(
+                SymbolicMatrixResource::DomainConditions,
+                limits.max_domain_conditions,
+            ));
+        }
+        Ok(result)
+    }
+
     /// Computes the transpose of the cofactor matrix over the rational-function field.
     pub fn adjugate(&self) -> Result<Self, SymbolicMatrixError> {
         self.adjugate_with_limits(SymbolicMatrixLimits::default())
@@ -293,4 +325,36 @@ fn coefficients(polynomial: &Polynomial, variable: &Symbol) -> Vec<Expr> {
         groups[power].push(Expr::mul(std::iter::once(scalar).chain(factors)));
     }
     groups.into_iter().map(Expr::add).collect()
+}
+
+#[cfg(test)]
+mod determinant_tests {
+    use super::*;
+    use crate::DomainCondition;
+
+    #[test]
+    fn rational_determinant_retains_source_domain() {
+        let t = Expr::symbol("t");
+        let t2 = Expr::pow(t.clone(), 2).unwrap();
+        let reciprocal = Expr::pow(t.clone(), -1).unwrap();
+        let singular = SymbolicExprMatrix::from_rows(vec![
+            vec![reciprocal.clone(), Expr::integer(1)],
+            vec![Expr::integer(1), Expr::mul([t2, reciprocal.clone()])],
+        ])
+        .unwrap();
+        assert_eq!(
+            singular.determinant().unwrap(),
+            Expr::integer(0).with_domain_condition(DomainCondition::NonZero(t))
+        );
+
+        let diagonal = SymbolicExprMatrix::from_rows(vec![
+            vec![reciprocal.clone(), Expr::integer(0)],
+            vec![Expr::integer(0), Expr::integer(2)],
+        ])
+        .unwrap();
+        assert_eq!(
+            diagonal.determinant().unwrap(),
+            Expr::mul([Expr::integer(2), reciprocal])
+        );
+    }
 }

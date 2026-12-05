@@ -3,9 +3,10 @@
 //! This module proves only exact local consequences; every unsupported or
 //! over-budget query is declined rather than guessed.
 
+use crate::{Assumptions, DomainCondition, PredicateDecision};
+use crate::{Expr, ExprView, RewriteRule};
 use std::collections::BTreeSet;
-
-use crate::DomainCondition;
+use symrs_core::rewrite::AlgebraicRewrite;
 
 mod reasoner;
 mod trig;
@@ -45,7 +46,7 @@ pub fn implies_condition(
     implies_condition_with_budget(assumptions, conclusion, &mut StepBudget::new())
 }
 
-/// Removes conditions that are proved by the other retained conditions.
+/// Canonicalizes equivalent conditions and removes those proved true or redundant.
 ///
 /// The output is structurally sorted and duplicate-free. If more than
 /// MAX_DOMAIN_REASONING_CONDITIONS conditions are supplied, they are returned
@@ -56,7 +57,19 @@ pub fn remove_redundant_conditions(conditions: &[DomainCondition]) -> Vec<Domain
         return conditions.to_vec();
     }
 
-    let mut retained = conditions.iter().cloned().collect::<BTreeSet<_>>();
+    let exact = Assumptions::new();
+    let mut retained = BTreeSet::new();
+    for condition in conditions {
+        let constant = match condition {
+            DomainCondition::NonZero(argument) => argument.free_symbols_iter().next().is_none(),
+            DomainCondition::Predicate { args, .. } => args
+                .iter()
+                .all(|argument| argument.free_symbols_iter().next().is_none()),
+        };
+        if !constant || exact.decide_domain_condition(condition) != PredicateDecision::True {
+            insert_canonical_condition(&mut retained, condition);
+        }
+    }
     let mut candidates = retained.iter().cloned().collect::<Vec<_>>();
     candidates.sort_by_key(elimination_priority);
     let mut budget = StepBudget::new();
@@ -81,6 +94,44 @@ pub fn remove_redundant_conditions(conditions: &[DomainCondition]) -> Vec<Domain
     }
 
     retained.into_iter().collect()
+}
+
+fn insert_canonical_condition(
+    retained: &mut BTreeSet<DomainCondition>,
+    condition: &DomainCondition,
+) {
+    if let DomainCondition::NonZero(argument) = condition
+        && argument.node_count() <= MAX_DOMAIN_REASONING_DEPTH
+        && let Ok(normalized) = AlgebraicRewrite.rewrite(argument, &FlattenIntegerPowers)
+        && normalized != *argument
+    {
+        retained.extend(argument.domain_conditions().iter().cloned());
+        retained.insert(DomainCondition::NonZero(normalized));
+    } else {
+        retained.insert(condition.clone());
+    }
+}
+
+struct FlattenIntegerPowers;
+
+impl RewriteRule for FlattenIntegerPowers {
+    fn apply(&self, expression: &Expr) -> Option<Expr> {
+        let ExprView::Pow {
+            base,
+            exponent: outer,
+        } = expression.view()
+        else {
+            return None;
+        };
+        let ExprView::Pow {
+            base,
+            exponent: inner,
+        } = base.view()
+        else {
+            return None;
+        };
+        Expr::pow(base.clone(), inner * outer).ok()
+    }
 }
 
 #[cfg(test)]

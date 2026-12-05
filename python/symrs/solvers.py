@@ -59,7 +59,6 @@ from ._symrs import (
     solve_transcendental,
     sturm_liouville_green,
     subdifferential,
-    symbol,
     volterra_neumann_resolvent,
 )
 from ._symrs import (
@@ -192,29 +191,7 @@ def solve(
     expressions = [eq.as_expr() if isinstance(eq, Eq) else E(eq) for eq in items]
     if vars is None:
         vars = sorted({symbol for expr in expressions for symbol in expr.free_symbols()}, key=str)
-    try:
-        return Expr.solve(expressions, vars, domain)
-    except ValueError as polynomial_error:
-        if len(expressions) != 1:
-            raise
-        if isinstance(vars, (str, Expr)):
-            var = vars
-        elif isinstance(vars, Sequence) and len(vars) == 1:
-            var = vars[0]
-        else:
-            raise
-        try:
-            result = solve_transcendental(expressions[0], var).as_dict()
-        except NotImplementedError:
-            raise polynomial_error from None
-        if result["kind"] == "empty":
-            return []
-        if result["kind"] == "finite":
-            key = symbol(var) if isinstance(var, str) else var
-            return [{key: value} for value in result["elements"]]
-        raise ValueError(
-            "solve cannot return an infinite solution set; use solveset(eq, var)"
-        ) from None
+    return Expr.solve(expressions, vars, domain)
 
 
 def solveset(equation_or_inequality: ExprLike | Relational, var: SymbolLike) -> SymbolicSet:

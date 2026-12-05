@@ -256,8 +256,9 @@ def test_invalid_shapes_and_unsupported_algebra():
         Matrix([[x]]).charpoly(x)
     with pytest.raises(TypeError, match="expected a symbol expression"):
         Matrix.eye(1).charpoly(x + 1)
-    with pytest.raises(ValueError):
-        Matrix([[1 / x]]).det()
+    rational_det = Matrix([[1 / x]]).det()
+    assert rational_det == 1 / x
+    assert rational_det.conditions == ["nonzero(x)"]
 
 
 def test_resource_limits_apply_before_unbounded_input_materialization():

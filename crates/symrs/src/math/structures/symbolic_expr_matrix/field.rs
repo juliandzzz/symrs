@@ -177,7 +177,7 @@ impl FieldWork {
         Ok(ratio)
     }
 
-    fn check_terms(&self, value: &RationalFunction) -> Result<(), SymbolicMatrixError> {
+    pub(super) fn check_terms(&self, value: &RationalFunction) -> Result<(), SymbolicMatrixError> {
         self.check_term_bound(value.numerator().term_count())?;
         if !is_constant(value.denominator()) {
             self.check_term_bound(value.denominator().term_count())?;

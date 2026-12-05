@@ -8,9 +8,12 @@ use num_complex::Complex64;
 use num_integer::Integer;
 use num_rational::BigRational;
 use num_traits::{Signed, ToPrimitive, Zero};
-use pyo3::exceptions::{PyTypeError, PyValueError};
+use pyo3::exceptions::{PyOverflowError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyAnyMethods, PyDict, PyList, PyString};
+use symrs::math::transcendental_solver::{
+    SymbolicSet, TranscendentalSolveError, solve_transcendental_with_assumptions,
+};
 use symrs::{
     Assumptions, DomainCondition, Expr, ExprError, ExprView, Polynomial, PolynomialUtilityOutcome,
     PredicateDecision, RationalFunction, RationalFunctionError, RealAlgebraic, Symbol,
@@ -20,6 +23,10 @@ use symrs::{
 
 use crate::algebra::rational_ops::AtomProtector;
 use crate::core::PyExpr;
+use crate::core::assumptions::{
+    SolveAssumptions, parameter_assumptions, strip_symbol_declarations,
+    strip_symbol_declarations_for,
+};
 use crate::support::symrs_error;
 
 use super::domain::SolveDomain;
@@ -59,21 +66,24 @@ pub(crate) fn solve_python(
         }
     };
     let expressions = collect_equations(equations)?;
-    let declared = collect_variables(vars)?;
+    let keys = collect_solve_keys(vars)?;
+    let variables = keys
+        .iter()
+        .map(PyExpr::coerce_expr)
+        .collect::<PyResult<Vec<_>>>()?;
+    let declared: Vec<_> = variables
+        .iter()
+        .map(|value| value.as_symbol().unwrap().clone())
+        .collect();
+    let keys: HashMap<_, _> = declared.iter().zip(keys).collect();
     let domain = SolveDomain::from_python(domain)?;
-    let rows = match domain {
-        SolveDomain::Generic => solve(&expressions, &declared)?
-            .into_iter()
-            .map(|row| {
-                row.into_iter()
-                    .map(|(variable, expression)| (variable, SolutionValue::Expression(expression)))
-                    .collect()
-            })
-            .collect(),
-        SolveDomain::Reals => solve_with_domain(&expressions, &declared, domain)?,
-    };
+    let assumptions = SolveAssumptions::new(expressions.iter().chain(&variables))?;
+    let rows = solve_candidates(py, &expressions, &declared, domain)?;
     let list = PyList::empty(py);
     for row in rows {
+        let Some(row) = restrict_assumptions(row, &assumptions)? else {
+            continue;
+        };
         let entry = PyDict::new(py);
         for (variable, value) in row {
             let value: Py<PyAny> = match value {
@@ -89,18 +99,110 @@ pub(crate) fn solve_python(
                 )?
                 .into_any(),
             };
-            entry.set_item(PyExpr::from_expr(Expr::symbol(variable.name())), value)?;
+            entry.set_item(&keys[&variable], value)?;
         }
         list.append(entry)?;
     }
     Ok(list.into_any().unbind())
 }
 
-/// Solves `equations` as zero-valued expressions over the generic domain.
-pub(crate) fn solve(
+fn collect_solve_keys<'py>(value: &Bound<'py, PyAny>) -> PyResult<Vec<Bound<'py, PyAny>>> {
+    let single = value.is_instance_of::<PyString>() || value.cast::<PyExpr>().is_ok();
+    let values = if single {
+        vec![value.clone()]
+    } else {
+        value.try_iter()?.collect::<PyResult<Vec<_>>>()?
+    };
+    values
+        .into_iter()
+        .map(|value| {
+            let symbol = PyExpr::coerce_symbol(&value)?;
+            if value.is_instance_of::<PyString>() {
+                Ok(
+                    Bound::new(value.py(), PyExpr::from_expr(Expr::symbol(symbol.name())))?
+                        .into_any(),
+                )
+            } else {
+                Ok(value)
+            }
+        })
+        .collect()
+}
+
+fn solve_candidates(
+    py: Python<'_>,
     expressions: &[Expr],
     declared: &[Symbol],
-) -> PyResult<Vec<Vec<(Symbol, Expr)>>> {
+    domain: SolveDomain,
+) -> PyResult<Vec<Row>> {
+    let stripped: Vec<_> = expressions.iter().map(strip_symbol_declarations).collect();
+    match py.detach(|| solve_with_domain(&stripped, declared, domain)) {
+        Err(error) if error.is_instance_of::<PyValueError>(py) => {
+            let ([expression], [variable]) = (expressions, declared) else {
+                return Err(error);
+            };
+            let assumptions = parameter_assumptions(expression, variable)?;
+            let expression = strip_symbol_declarations_for(expression, variable);
+            match py.detach(|| {
+                solve_transcendental_with_assumptions(&expression, variable, &assumptions)
+            }) {
+                Ok(SymbolicSet::Empty) => Ok(Vec::new()),
+                Ok(SymbolicSet::Finite(values)) => Ok(values
+                    .into_iter()
+                    .map(|value| vec![(variable.clone(), SolutionValue::Expression(value))])
+                    .collect()),
+                Ok(_) => Err(PyValueError::new_err(
+                    "solve cannot return an infinite solution set; use solveset(eq, var)",
+                )),
+                Err(
+                    TranscendentalSolveError::UnsupportedEquation
+                    | TranscendentalSolveError::UnsupportedPolynomial,
+                ) => Err(error),
+                Err(error @ TranscendentalSolveError::ResourceLimit) => {
+                    Err(PyOverflowError::new_err(error.to_string()))
+                }
+                Err(error @ TranscendentalSolveError::UndeterminedDomain) => {
+                    Err(symrs_error(error))
+                }
+            }
+        }
+        result => result,
+    }
+}
+
+fn restrict_assumptions(mut row: Row, assumptions: &SolveAssumptions) -> PyResult<Option<Row>> {
+    for (variable, value) in &mut row {
+        match value {
+            SolutionValue::Expression(expression) => {
+                let Some(simplified) =
+                    assumptions.simplify_candidate(variable, expression.clone())?
+                else {
+                    return Ok(None);
+                };
+                *expression = simplified;
+            }
+            SolutionValue::Real(root) => {
+                let accepted = if let Some(exact) = rational_expression(root) {
+                    assumptions.simplify_candidate(variable, exact)?.is_some()
+                } else {
+                    assumptions.accepts_real_root(variable, || {
+                        let zero = RealAlgebraic::from_rational(BigRational::zero())
+                            .map_err(symrs_error)?;
+                        root.compare(&zero).map_err(symrs_error)
+                    })?
+                };
+                if !accepted {
+                    return Ok(None);
+                }
+            }
+        }
+    }
+    Ok(Some(row))
+}
+
+/// Solves `equations` as zero-valued expressions over the generic domain.
+#[cfg(test)]
+fn solve(expressions: &[Expr], declared: &[Symbol]) -> PyResult<Vec<Vec<(Symbol, Expr)>>> {
     let rows = solve_with_domain(expressions, declared, SolveDomain::Generic)?;
     rows.into_iter()
         .map(|row| {

@@ -3,6 +3,7 @@ use std::collections::{HashMap, HashSet};
 use num_rational::BigRational;
 use num_traits::{One, Signed, Zero};
 
+use crate::math::rational_power::RealPowerRequirement;
 use crate::math::{
     RATIONAL_POWER_NONNEGATIVE_DOMAIN_PREDICATE, REAL_ARCCOSH_DOMAIN_PREDICATE,
     REAL_POSITIVE_DOMAIN_PREDICATE, REAL_RATIONAL_POWER_DOMAIN_PREDICATE,
@@ -45,39 +46,11 @@ struct Reasoner<'a, 'b> {
     budget: &'b mut StepBudget,
 }
 
-#[derive(Clone, Copy)]
-/// Real-base restrictions imposed by a rational-power domain predicate.
-enum RealPowerRequirement {
-    Real,
-    NonZero,
-    NonNegative,
-    Positive,
-}
-
 #[derive(Default)]
 struct RealBaseFacts {
     real: bool,
     nonzero: bool,
     nonnegative: bool,
-}
-
-impl RealPowerRequirement {
-    fn from_exponent(exponent: &num_rational::BigRational) -> Self {
-        let denominator_is_even = (exponent.denom() % num_bigint::BigInt::from(2u8)).is_zero();
-        if exponent.numer().is_zero() {
-            Self::NonZero
-        } else if denominator_is_even {
-            if exponent.numer().is_negative() {
-                Self::Positive
-            } else {
-                Self::NonNegative
-            }
-        } else if exponent.numer().is_negative() {
-            Self::NonZero
-        } else {
-            Self::Real
-        }
-    }
 }
 
 impl RealBaseFacts {
@@ -112,7 +85,7 @@ impl<'a, 'b> Reasoner<'a, 'b> {
                     }
                 }
                 DomainCondition::Predicate { name, args }
-                    if name.as_ref() == REAL_POSITIVE_DOMAIN_PREDICATE && args.len() == 1 =>
+                    if is_positive_predicate(name) && args.len() == 1 =>
                 {
                     if !reasoner.add_nonzero_facts(&args[0], 0) {
                         return None;
@@ -186,11 +159,13 @@ impl<'a, 'b> Reasoner<'a, 'b> {
                 }
             }
             DomainCondition::Predicate { name, args }
-                if name.as_ref() == REAL_POSITIVE_DOMAIN_PREDICATE && args.len() == 1 =>
+                if is_positive_predicate(name) && args.len() == 1 =>
             {
-                if args[0]
-                    .as_rational()
-                    .is_some_and(|value| value.is_positive())
+                if args[0].as_rational().is_some_and(Signed::is_positive)
+                    || self.assumptions.iter().any(|condition| {
+                        matches!(condition, DomainCondition::Predicate { name, args: premises }
+                            if is_positive_predicate(name) && premises.as_ref() == args.as_ref())
+                    })
                 {
                     DomainImplication::Implied
                 } else {
@@ -198,10 +173,13 @@ impl<'a, 'b> Reasoner<'a, 'b> {
                 }
             }
             DomainCondition::Predicate { name, args }
-                if name.as_ref() == RATIONAL_POWER_NONNEGATIVE_DOMAIN_PREDICATE
-                    && args.len() == 1 =>
+                if is_nonnegative_predicate(name) && args.len() == 1 =>
             {
-                if self.real_nonnegative_trig_form_is_implied(&args[0]) {
+                if self.real_nonnegative_trig_form_is_implied(&args[0])
+                    || self
+                        .real_base_facts(&args[0], depth + 1)
+                        .is_some_and(|facts| facts.real && facts.nonnegative)
+                {
                     DomainImplication::Implied
                 } else {
                     DomainImplication::Unknown
@@ -211,19 +189,6 @@ impl<'a, 'b> Reasoner<'a, 'b> {
                 if name.as_ref() == REAL_RATIONAL_POWER_DOMAIN_PREDICATE && args.len() == 2 =>
             {
                 if self.real_rational_power_domain_is_implied(&args[0], &args[1], depth + 1) {
-                    DomainImplication::Implied
-                } else {
-                    DomainImplication::Unknown
-                }
-            }
-            DomainCondition::Predicate { name, args }
-                if name.as_ref() == RATIONAL_POWER_NONNEGATIVE_DOMAIN_PREDICATE
-                    && args.len() == 1 =>
-            {
-                if self
-                    .real_base_facts(&args[0], depth + 1)
-                    .is_some_and(|facts| facts.real && facts.nonnegative)
-                {
                     DomainImplication::Implied
                 } else {
                     DomainImplication::Unknown
@@ -262,12 +227,7 @@ impl<'a, 'b> Reasoner<'a, 'b> {
             let DomainCondition::Predicate { name, args } = condition else {
                 continue;
             };
-            if args.len() != 1
-                || !matches!(
-                    name.as_ref(),
-                    RATIONAL_POWER_NONNEGATIVE_DOMAIN_PREDICATE | REAL_POSITIVE_DOMAIN_PREDICATE
-                )
-            {
+            if args.len() != 1 || !(is_nonnegative_predicate(name) || is_positive_predicate(name)) {
                 continue;
             }
             if same_real_nonnegative_trig_form(&args[0], expression) {
@@ -294,16 +254,12 @@ impl<'a, 'b> Reasoner<'a, 'b> {
             match condition {
                 DomainCondition::Predicate { name, args }
                     if args.len() == 1
-                        && matches!(
-                            name.as_ref(),
-                            REAL_POSITIVE_DOMAIN_PREDICATE
-                                | RATIONAL_POWER_NONNEGATIVE_DOMAIN_PREDICATE
-                        )
+                        && (is_nonnegative_predicate(name) || is_positive_predicate(name))
                         && same_real_nonnegative_trig_form(&args[0], base) =>
                 {
                     facts.real = true;
                     facts.nonnegative = true;
-                    if name.as_ref() == REAL_POSITIVE_DOMAIN_PREDICATE {
+                    if is_positive_predicate(name) {
                         facts.nonzero = true;
                     }
                 }
@@ -520,6 +476,17 @@ pub(super) fn implies_condition_with_budget(
     reasoner.implies(conclusion, 0)
 }
 
+fn is_positive_predicate(name: &str) -> bool {
+    matches!(name, "real.positive" | REAL_POSITIVE_DOMAIN_PREDICATE)
+}
+
+fn is_nonnegative_predicate(name: &str) -> bool {
+    matches!(
+        name,
+        "real.nonnegative" | RATIONAL_POWER_NONNEGATIVE_DOMAIN_PREDICATE
+    )
+}
+
 pub(super) fn elimination_priority(condition: &DomainCondition) -> u8 {
     match condition {
         DomainCondition::NonZero(expression) => match expression.view() {
@@ -530,7 +497,7 @@ pub(super) fn elimination_priority(condition: &DomainCondition) -> u8 {
             | ExprView::Function { .. } => 1,
         },
         DomainCondition::Predicate { name, args }
-            if name.as_ref() == REAL_POSITIVE_DOMAIN_PREDICATE && args.len() == 1 =>
+            if name.as_ref() == "real.positive" && args.len() == 1 =>
         {
             2
         }

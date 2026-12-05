@@ -5,8 +5,9 @@ use num_rational::BigRational;
 use num_traits::{One, Signed, Zero};
 
 use crate::transform::{TransformLimits, rational_cancellation_with_limits};
-use crate::{Assumptions, DomainCondition, Expr, ExprView, Predicate, PredicateDecision};
+use crate::{Assumptions, Expr, ExprView};
 
+use super::power_normalization::normalize_powers;
 use super::rewrite_bottom_up;
 
 /// Rationalizes denominators made from one or two real square-root terms.
@@ -36,12 +37,12 @@ pub fn sqrtdenest(expr: &Expr) -> Expr {
 pub fn combine_fractional_powers(expr: &Expr, assumptions: Option<&Assumptions>) -> Expr {
     let empty = Assumptions::new();
     let facts = assumptions.unwrap_or(&empty);
-    let normalized = rewrite_bottom_up(expr, |node| collapse_nested_power(node, facts));
+    let normalized = normalize_powers(expr, facts, false);
     let factored = rewrite_bottom_up(&normalized, factor_fractional_power_sum);
     if factored == normalized {
         normalized
     } else {
-        rewrite_bottom_up(&factored, |node| collapse_nested_power(node, facts))
+        normalize_powers(&factored, facts, false)
     }
 }
 
@@ -169,79 +170,6 @@ fn scale(value: &Expr, coefficient: BigRational) -> Expr {
 
 fn half() -> BigRational {
     BigRational::new(1.into(), 2.into())
-}
-
-fn collapse_nested_power(node: &Expr, assumptions: &Assumptions) -> Option<Expr> {
-    match node.view() {
-        ExprView::Pow {
-            base,
-            exponent: outer,
-        } => {
-            if (outer.clone() % BigInt::from(2u8)).is_zero()
-                && let ExprView::Mul([coeff, inner]) = base.view()
-                && coeff
-                    .as_rational()
-                    .is_some_and(|r| *r == -BigRational::one())
-                && let Some((inner_base, inner_exp)) = inner_power_parts(inner)
-            {
-                let combined = inner_exp.clone() * BigRational::from_integer(outer.clone());
-                let mut conditions = node.domain_conditions().to_vec();
-                conditions.extend(base.domain_conditions().iter().cloned());
-                if !inner_exp.is_positive() || !outer.is_positive() {
-                    conditions.push(DomainCondition::NonZero(inner_base.clone()));
-                }
-                let built = build_rational_or_int_power(inner_base.clone(), combined)?;
-                return Some(built.with_conditions(conditions));
-            }
-            let (inner_base, inner_exp) = inner_power_parts(base)?;
-            let combined = inner_exp.clone() * BigRational::from_integer(outer.clone());
-            let mut conditions = node.domain_conditions().to_vec();
-            conditions.extend(base.domain_conditions().iter().cloned());
-            if !inner_exp.is_positive() || !outer.is_positive() {
-                conditions.push(DomainCondition::NonZero(inner_base.clone()));
-            }
-            let built = build_rational_or_int_power(inner_base.clone(), combined)?;
-            Some(built.with_conditions(conditions))
-        }
-        ExprView::RationalPow {
-            base,
-            exponent: outer,
-        } => {
-            let (inner_base, inner_exp) = inner_power_parts(base)?;
-            let positive = assumptions.decide(&Predicate::positive(inner_base.clone()))
-                == PredicateDecision::True;
-            let nonnegative = positive
-                || (inner_exp.is_positive()
-                    && outer.is_positive()
-                    && assumptions.decide(&Predicate::nonnegative(inner_base.clone()))
-                        == PredicateDecision::True);
-            if !nonnegative {
-                return None;
-            }
-            let combined = inner_exp * outer.clone();
-            let mut conditions = node.domain_conditions().to_vec();
-            conditions.extend(base.domain_conditions().iter().cloned());
-            let built = build_rational_or_int_power(inner_base.clone(), combined)?;
-            Some(built.with_conditions(conditions))
-        }
-        _ => None,
-    }
-}
-
-fn inner_power_parts(expr: &Expr) -> Option<(&Expr, BigRational)> {
-    match expr.view() {
-        ExprView::Pow { base, exponent } => {
-            Some((base, BigRational::from_integer(exponent.clone())))
-        }
-        ExprView::RationalPow { base, exponent } => Some((base, exponent.clone())),
-        ExprView::Function {
-            function,
-            args: [base, exponent],
-        } if matches!(function.name(), "principal_power" | "real_power") => {
-            Some((base, exponent.as_rational()?.clone()))
-        }
-        _ => square_root(expr).map(|(_, radicand)| (radicand, half())),
-    }
 }
 
 fn build_rational_or_int_power(base: Expr, exponent: BigRational) -> Option<Expr> {
