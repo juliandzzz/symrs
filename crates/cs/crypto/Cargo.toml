@@ -4,12 +4,6 @@ version = "0.1.0"
 edition = "2024"
 description = "Symbolic cryptography, LLL/BKZ lattices, finite extension fields, Boolean/Fq Groebner, cyclotomic/NTT, ECC/isogenies, ZK constraints, and coding theory"
 license = "MIT"
-autobenches = false
-
-[[bench]]
-harness = false
-name = "lattice_lll"
-test = false
 
 [dependencies]
 num-bigint = "0.4"

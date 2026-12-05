@@ -146,7 +146,7 @@ Construct a `SymbolicStep` with a fresh time-step symbol and one fresh increment
     | `SdePde`, `MomentSystem` | Get `symbolic_equation(field_name)` or `residual(&field)` for an explicit candidate field; query `equation(&powers)`, `variance_equation(coordinate)`, and `process_domain`. |
     | `symrs_sde` free functions | `ito_lemma`, `infinitesimal_generator`, `backward_equation`, `fokker_planck`, and `feynman_kac` also accept the system explicitly. |
 | [`malliavin`](../../crates/math/sde/src/malliavin.rs) | The same three free functions and symbolic return types; `scalar_affine_derivative` can return `Option<Piecewise>`. |
-| [`codegen`](../../crates/math/sde/src/codegen.rs) | `SymbolicStep::new`, `FeynmanKacKernel::new`, `run`, `emit_rust`, `emit_c99`; Rust uses a time range for `run` and variants for `TerminalPayoff`. |
+| [`codegen`](../../crates/math/sde/src/codegen/mod.rs) | `SymbolicStep::new`, `FeynmanKacKernel::new`, `run`, `emit_rust`, `emit_c99`; Rust uses a time range for `run` and variants for `TerminalPayoff`. |
 
     Systems allow up to 16 states and 16 noise drivers. Moment construction caps total order at 32 and the basis at 256 entries. Rust reports fallible results as `SdeError`, `MomentError`, `MalliavinError`, or `CodegenError`; Python maps native domain errors to `ValueError` and argument conversion can fail separately.
 
@@ -154,7 +154,7 @@ Construct a `SymbolicStep` with a fresh time-step symbol and one fresh increment
 
     - `cargo test -p symrs-sde` includes the [SDE unit suite](../../crates/math/sde/src/tests.rs), with mixed Itô terms and the Black–Scholes PDE.
     - `.venv/bin/python -B -m pytest -p no:cacheprovider python/tests/test_sde.py -q` runs the [Python regressions](../../python/tests/test_sde.py). The [engineering demo](../../demos/engineering_bio_verify.py#L60) uses Itô’s lemma and Feynman–Kac.
-    - The [Malliavin/BEL](../../crates/math/sde/src/malliavin/tests.rs), [kernel](../../crates/math/sde/tests/feynman_kac_codegen.rs), and [Python domain](../../python/tests/test_dom_geom_stats.py) regressions cover guarded weights, step restrictions, and compiled simulation.
+    - The [Malliavin/BEL](../../crates/math/sde/src/malliavin.rs), [kernel](../../crates/math/sde/tests/feynman_kac_codegen.rs), and [Python domain](../../python/tests/test_dom_geom_stats.py) regressions cover guarded weights, step restrictions, and compiled simulation.
     - See the [benchmark and audit notes](../BENCHMARKS.md). This crate has no dedicated Cargo benchmark; the [workspace SymPy comparison](../../scripts/bench_sympy_vs_symrs.py) times generic symbolic-matrix operations, not this API.
 
 [Documentation Index](../index.md)

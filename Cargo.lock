@@ -426,6 +426,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "symrs-benches"
+version = "0.1.0"
+dependencies = [
+ "num-bigint",
+ "num-rational",
+ "num-traits",
+ "rayon",
+ "symrs",
+ "symrs-algebra",
+ "symrs-core",
+ "symrs-crypto",
+ "symrs-hep",
+ "symrs-integrate",
+]
+
+[[package]]
 name = "symrs-bio"
 version = "0.1.0"
 dependencies = [
@@ -569,6 +585,17 @@ dependencies = [
  "symrs-algebra",
  "symrs-core",
  "thiserror",
+]
+
+[[package]]
+name = "symrs-examples"
+version = "0.1.0"
+dependencies = [
+ "mpi",
+ "rayon",
+ "symrs-core",
+ "symrs-distributed",
+ "symrs-gravity",
 ]
 
 [[package]]

@@ -4,7 +4,6 @@ version = "0.1.0"
 edition = "2024"
 description = "Exact abstract-index tensor algebra, symmetry canonicalization, and Bianchi/Schouten identities"
 license = "MIT"
-autobenches = false
 
 [dependencies]
 num-bigint = "0.4"

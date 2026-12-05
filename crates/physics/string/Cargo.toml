@@ -4,7 +4,6 @@ version = "0.1.0"
 edition = "2024"
 description = "String theory symbolic computation: 2D CFT/VOA OPE & BRST, 10D/11D SUGRA Clifford/Fierz & dualities, string amplitudes (KLT, MZV, modular/MGF), toric Calabi-Yau geometry, Green-Schwarz anomalies, and conformal bootstrap/holography"
 license = "MIT"
-autobenches = false
 
 [dependencies]
 num-bigint = "0.4"

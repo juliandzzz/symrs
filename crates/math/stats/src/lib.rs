@@ -12,4 +12,4 @@ pub mod multivariate;
 pub use distribution::{Distribution, MAX_EXACT_COUNT, ProbabilityError};
 pub use multivariate::{Dirichlet, MultivariateNormal, NormalInverseWishart, Wishart};
 
-pub(crate) use distribution::{Law, expressions, normal_density, piecewise, supported};
+pub(crate) use distribution::{Law, expressions, piecewise};

@@ -4,7 +4,6 @@ version = "0.1.0"
 edition = "2024"
 description = "Graph-colored sparse Jacobian/Hessian AD, symbolic KKT construction, and C99/Rust kernel emission"
 license = "MIT"
-autobenches = false
 
 [dependencies]
 num-traits = "0.2"

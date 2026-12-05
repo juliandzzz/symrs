@@ -4,22 +4,6 @@ version = "0.1.0"
 edition = "2024"
 description = "Exact polynomial and rational-function algebra kernel for SymRS"
 license = "MIT"
-autobenches = false
-
-[[bench]]
-harness = false
-name = "compact_poly"
-test = false
-
-[[bench]]
-harness = false
-name = "factor_groebner"
-test = false
-
-[[bench]]
-harness = false
-name = "sparse_modular"
-test = false
 
 [dependencies]
 num-bigint = "0.4"

@@ -4,16 +4,15 @@
 //! the connection's metric. Odd derivations support the graded Leibniz rule;
 //! the Ricci and metric-volume divergence identities apply to even manifold directions.
 
-mod commutator;
-mod parts;
-
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use num_rational::BigRational;
+use num_traits::One;
 
 use super::budget::Budget;
 use super::model::{Label, TensorTerms, add_term};
+use super::straightening::{self, Relation};
 use super::{
     Grading, Index, Sign, TensorError, TensorFactor, TensorHead, TensorLimits, TensorMetric,
     TensorProduct, TensorSum, Variance,
@@ -277,6 +276,310 @@ impl CovariantConnection {
             }
         }
     }
+
+    /// Expands `[∇_a, ∇_b]` on a tensor expression in curvature and torsion.
+    ///
+    /// The commutator acts positively on upper slots and negatively on lower slots,
+    /// including slots of any inner derivatives. The torsion term is `-T^e_ab ∇_e`.
+    /// Derivatives in raised directions use this connection's inverse metric.
+    ///
+    /// # Errors
+    /// The two direction indices must be named and form valid Einstein bindings
+    /// with the expression. Returns [`TensorError::LimitExceeded`] on budget exhaustion.
+    pub fn commutator(
+        &self,
+        a: Index,
+        b: Index,
+        expr: &CovariantExpr,
+    ) -> Result<CovariantExpr, TensorError> {
+        let mut budget = Budget::new(self.limits);
+        let zero = expr.0.indexed_zero(&[&b, &a])?;
+        let mut expanded = TensorTerms::new();
+        for (coefficient, product) in expr.0.terms() {
+            budget.check_size(
+                product.factors().len(),
+                product.indices().count().saturating_add(2),
+            )?;
+            let factors = product.freshened_factors(&mut 0);
+            for (position, factor) in factors.iter().enumerate() {
+                if parallel(factor) {
+                    continue;
+                }
+                let mut selected = factors.clone();
+                selected[position] = factor.undifferentiated().with_derivative_slots(
+                    [(a.clone(), Grading::Bosonic), (b.clone(), Grading::Bosonic)]
+                        .into_iter()
+                        .chain(
+                            factor
+                                .derivative_slots()
+                                .map(|(index, grade)| (index.clone(), grade)),
+                        )
+                        .collect(),
+                );
+                let product = TensorProduct::from_valid_factors(selected);
+                for (term, scale) in self.ricci_terms(&product, position, 0, &mut budget)? {
+                    add_term(&mut expanded, term, scale * coefficient);
+                }
+            }
+        }
+        let raw = zero.normal_form(expanded);
+        let terms = straightening::reduce(raw.terms(), None, &mut budget)?;
+        Ok(CovariantExpr(raw.normal_form(terms)))
+    }
+
+    /// Canonicalizes ordered derivatives by adjacent even Ricci commutations.
+    ///
+    /// For free covariant axes this orders derivative indices lexicographically.
+    /// With contractions, it additionally quotients by dummy relabeling and slot
+    /// symmetries; the result can include lower-order curvature and torsion products.
+    /// Odd derivative directions are not commuted.
+    ///
+    /// # Errors
+    /// Returns [`TensorError::LimitExceeded`] without a partial result on budget exhaustion.
+    pub fn sort_derivatives(&self, expr: &CovariantExpr) -> Result<CovariantExpr, TensorError> {
+        let mut budget = Budget::new(self.limits);
+        let terms = straightening::reduce_with_relations(
+            expr.0.terms(),
+            None,
+            &mut budget,
+            |product, budget| self.derivative_relations(product, budget),
+        )?;
+        Ok(CovariantExpr(expr.0.normal_form(terms)))
+    }
+
+    pub(super) fn derivative_relations(
+        &self,
+        product: &TensorProduct,
+        budget: &mut Budget,
+    ) -> Result<Vec<Relation>, TensorError> {
+        let mut relations = Vec::new();
+        for (position, factor) in product.factors().iter().enumerate() {
+            let slots: Vec<_> = factor
+                .derivative_slots()
+                .map(|(index, grade)| (index.clone(), grade))
+                .collect();
+            for (offset, pair) in slots.windows(2).enumerate() {
+                if pair.iter().any(|(_, grade)| *grade == Grading::Fermionic) {
+                    continue;
+                }
+                let mut swapped = slots.clone();
+                swapped.swap(offset, offset + 1);
+                let mut factors = product.factors().to_vec();
+                factors[position] = factor.undifferentiated().with_derivative_slots(swapped);
+                let mut relation = vec![
+                    (product.clone(), BigRational::one()),
+                    (
+                        TensorProduct::from_valid_factors(factors),
+                        -BigRational::one(),
+                    ),
+                ];
+                relation.extend(
+                    self.ricci_terms(product, position, offset, budget)?
+                        .into_iter()
+                        .map(|(term, scale)| (term, -scale)),
+                );
+                relations.push(relation);
+            }
+        }
+        Ok(relations)
+    }
+
+    fn ricci_terms(
+        &self,
+        product: &TensorProduct,
+        selected: usize,
+        offset: usize,
+        budget: &mut Budget,
+    ) -> Result<Relation, TensorError> {
+        let factor = &product.factors()[selected];
+        let slots: Vec<_> = derivatives(factor).collect();
+        let suffix: Vec<_> = slots[offset + 2..]
+            .iter()
+            .map(|d| (d.index.clone(), d.grading))
+            .collect();
+        let operand = factor.undifferentiated().with_derivative_slots(suffix);
+        let mut fresh = FreshLabels::for_product(product);
+        let mut metrics = Vec::new();
+        let [a, b] = [offset, offset + 1]
+            .map(|i| self.lower_axis(&slots[i].index, &mut fresh, &mut metrics));
+        let mut fragments = Vec::new();
+        for (slot, axis) in operand.indices().iter().enumerate() {
+            budget.relation_steps(1)?;
+            let original = axis.label().clone();
+            let replacement = fresh.next();
+            let raised = fresh.next();
+            let (second, raised_name, sign) = match axis.variance() {
+                Variance::Contravariant => (replacement.clone(), original, Sign::Positive),
+                Variance::Covariant => (original, replacement.clone(), Sign::Negative),
+            };
+            let mut fragment = vec![
+                operand.with_slot_label(slot, replacement),
+                TensorFactor::with_labels(
+                    self.curvature.clone(),
+                    [raised.clone(), second, a.clone(), b.clone()],
+                ),
+                self.metric
+                    .with_labels(Variance::Contravariant, [raised_name, raised]),
+            ];
+            fragment.extend(metrics.iter().cloned());
+            fragments.push((sign, fragment));
+        }
+        if let Some(torsion) = &self.torsion {
+            budget.relation_steps(1)?;
+            let e = fresh.next();
+            let derivative =
+                CovariantDerivative::new(Index::with_label(e.clone(), Variance::Covariant));
+            let mut fragment = vec![
+                prepend(&operand, &derivative),
+                TensorFactor::with_labels(torsion.clone(), [e, a, b]),
+            ];
+            fragment.extend(metrics);
+            fragments.push((Sign::Negative, fragment));
+        }
+        let mut expanded = Vec::new();
+        for (sign, fragment) in apply_prefix(fragments, &slots[..offset], budget)? {
+            let mut factors = product.factors().to_vec();
+            factors.splice(selected..=selected, fragment);
+            let term = TensorProduct::from_valid_factors(factors);
+            expanded.push((term, sign.apply(BigRational::one())));
+        }
+        Ok(expanded)
+    }
+
+    /// Integrates the outer derivative off one selected factor of a scalar expression.
+    ///
+    /// `term` and `factor` are zero-based positions in the expression's current order.
+    /// The other summands are unchanged modulo tensor slot identities. A discarded
+    /// total divergence contributes zero in the torsion-free case. In the convention
+    /// `[∇_a, ∇_b] = R_{ab} - T^c_ab ∇_c`, the metric-volume identity is
+    /// `∫ ∇_a J^a = ∫ T^b_ba J^a` modulo boundary terms.
+    ///
+    /// # Errors
+    /// Requires a scalar integrand and an existing even outer derivative on the
+    /// selected factor. Returns [`TensorError::LimitExceeded`] on budget exhaustion.
+    pub fn integrate_by_parts(
+        &self,
+        expr: &CovariantExpr,
+        term: usize,
+        factor: usize,
+    ) -> Result<CovariantExpr, TensorError> {
+        require_scalar(expr)?;
+        let mut budget = Budget::new(self.limits);
+        let (coefficient, product) = expr
+            .0
+            .terms()
+            .nth(term)
+            .ok_or(TensorError::MissingDerivative { term, factor })?;
+        let source = product
+            .factors()
+            .get(factor)
+            .ok_or(TensorError::MissingDerivative { term, factor })?;
+        let derivative = derivatives(source)
+            .next()
+            .ok_or(TensorError::MissingDerivative { term, factor })?;
+        if derivative.grading == Grading::Fermionic {
+            return Err(TensorError::OddManifoldDerivative);
+        }
+
+        budget.check_size(product.factors().len(), product.indices().count())?;
+        let replacements = self.parts_terms(product, factor, &derivative, &mut budget)?;
+        let mut terms = TensorTerms::new();
+        for (i, (coefficient, product)) in expr.0.terms().enumerate() {
+            if i != term {
+                add_term(&mut terms, product.clone(), coefficient.clone());
+            }
+        }
+        for (product, scale) in replacements {
+            add_term(&mut terms, product, scale * coefficient);
+        }
+        let raw = expr.0.normal_form(terms);
+        let normalized = straightening::reduce(raw.terms(), None, &mut budget)?;
+        Ok(CovariantExpr(raw.normal_form(normalized)))
+    }
+
+    /// Reduces a scalar expression modulo IBP, even derivative commutators, and tensor identities.
+    ///
+    /// The bounded relation closure prefers lower derivative order, then lower
+    /// maximum derivative order of any factor, then ordinary structural tensor order.
+    /// Odd outer derivatives are not integrated by parts.
+    ///
+    /// # Errors
+    /// Returns [`TensorError::NonScalarIntegrand`] if any index is free, or
+    /// [`TensorError::LimitExceeded`] if the relation closure exhausts its budget.
+    pub fn normalize_ibp(&self, expr: &CovariantExpr) -> Result<CovariantExpr, TensorError> {
+        require_scalar(expr)?;
+        let mut budget = Budget::new(self.limits);
+        let terms = straightening::reduce_with_relations(
+            expr.0.terms(),
+            None,
+            &mut budget,
+            |product, budget| {
+                let mut rows = self.derivative_relations(product, budget)?;
+                for (position, factor) in product.factors().iter().enumerate() {
+                    if let Some(outer) = derivatives(factor).next()
+                        && outer.grading == Grading::Bosonic
+                    {
+                        let mut row = vec![(product.clone(), BigRational::one())];
+                        row.extend(
+                            self.parts_terms(product, position, &outer, budget)?
+                                .into_iter()
+                                .map(|(product, coefficient)| (product, -coefficient)),
+                        );
+                        rows.push(row);
+                    }
+                }
+                Ok(rows)
+            },
+        )?;
+        Ok(CovariantExpr(expr.0.normal_form(terms)))
+    }
+
+    fn parts_terms(
+        &self,
+        product: &TensorProduct,
+        selected: usize,
+        derivative: &CovariantDerivative,
+        budget: &mut Budget,
+    ) -> Result<Relation, TensorError> {
+        let mut current = product.factors().to_vec();
+        if parallel(&current[selected]) {
+            return Ok(Vec::new());
+        }
+        current[selected] = current[selected].undifferentiated().with_derivative_slots(
+            current[selected]
+                .derivative_slots()
+                .skip(1)
+                .map(|(index, grade)| (index.clone(), grade))
+                .collect(),
+        );
+        let mut replacements = Vec::new();
+        for (position, factor) in current.iter().enumerate() {
+            if position != selected && !parallel(factor) {
+                budget.relation_steps(1)?;
+                let mut factors = current.clone();
+                factors[position] = prepend(factor, derivative);
+                replacements.push((
+                    TensorProduct::from_valid_factors(factors),
+                    -BigRational::one(),
+                ));
+            }
+        }
+        if let Some(torsion) = &self.torsion {
+            budget.relation_steps(1)?;
+            let mut fresh = FreshLabels::for_product(product);
+            let a = self.lower_axis(&derivative.index, &mut fresh, &mut current);
+            let b = fresh.next();
+            current.push(TensorFactor::with_labels(
+                torsion.clone(),
+                [b.clone(), b, a],
+            ));
+            replacements.push((
+                TensorProduct::from_valid_factors(current),
+                BigRational::one(),
+            ));
+        }
+        Ok(replacements)
+    }
 }
 
 struct FreshLabels {
@@ -352,5 +655,501 @@ fn differentiate_product<'a>(
         })
 }
 
+fn apply_prefix(
+    mut terms: Vec<(Sign, Vec<TensorFactor>)>,
+    prefix: &[CovariantDerivative],
+    budget: &mut Budget,
+) -> Result<Vec<(Sign, Vec<TensorFactor>)>, TensorError> {
+    for derivative in prefix.iter().rev() {
+        let mut expanded = Vec::new();
+        for (sign, factors) in terms {
+            for (exchange, differentiated) in differentiate_product(&factors, derivative) {
+                budget.relation_steps(1)?;
+                expanded.push((sign.times(exchange), differentiated));
+            }
+        }
+        terms = expanded;
+    }
+    Ok(terms)
+}
+
+fn require_scalar(expr: &CovariantExpr) -> Result<(), TensorError> {
+    if expr.0.is_scalar() {
+        Ok(())
+    } else {
+        Err(TensorError::NonScalarIntegrand)
+    }
+}
+
 #[cfg(test)]
-mod tests;
+mod tests {
+    use super::*;
+    use crate::SignedPermutation;
+    use Variance::{Contravariant as Up, Covariant as Down};
+
+    #[test]
+    fn graded_leibniz_moves_past_odd_factors_with_the_koszul_sign() {
+        let psi = scalar("psi").with_grading(Grading::Fermionic);
+        let chi = scalar("chi").with_grading(Grading::Fermionic);
+        let p = tensor(&psi, []);
+        let q = tensor(&chi, []);
+        let input = expression([(1, vec![p.clone().into(), q.clone().into()])]);
+        for (grading, sign) in [(Grading::Bosonic, 1), (Grading::Fermionic, -1)] {
+            let d = CovariantDerivative::new(Index::covariant("a")).with_grading(grading);
+            let dp = CovariantFactor::new(p.clone(), vec![d.clone()]);
+            let dq = CovariantFactor::new(q.clone(), vec![d.clone()]);
+            assert_eq!(dp.grading(), Grading::Fermionic.combine(grading));
+            let expected = expression([
+                (1, vec![dp, q.clone().into()]),
+                (sign, vec![p.clone().into(), dq]),
+            ]);
+            let actual = input.differentiate(d).unwrap();
+            assert_eq!(canonical(&actual), canonical(&expected));
+        }
+    }
+
+    #[test]
+    fn differentiation_preserves_free_signatures_without_capturing_bound_names() {
+        let connection = levi_civita();
+        let metric = connection.metric().covariant("b", "c");
+        let result = expression([(1, vec![metric.into()])])
+            .differentiate(CovariantDerivative::new(Index::covariant("a")))
+            .unwrap();
+        assert!(result.is_zero());
+        assert_eq!(
+            result.free_indices(),
+            &[
+                Index::covariant("a"),
+                Index::covariant("b"),
+                Index::covariant("c")
+            ]
+        );
+        let vector = TensorHead::unsymmetric("V", vec![Up]);
+        let div = expression([(
+            1,
+            vec![derived(tensor(&vector, [("a", Up)]), [("a", Down)])],
+        )]);
+        let differentiated = div
+            .differentiate(CovariantDerivative::new(Index::covariant("a")))
+            .unwrap();
+        assert_eq!(differentiated.free_indices(), &[Index::covariant("a")]);
+        assert!(!differentiated.is_zero());
+    }
+
+    #[test]
+    fn torsionful_ricci_identity_acts_with_opposite_signs_on_mixed_slots() {
+        let connection = torsionful();
+        let x = TensorHead::unsymmetric("X", vec![Up, Down]);
+        let q = tensor(&x, [("c", Up), ("d", Down)]);
+        let input = expression([(1, vec![q.clone().into()])]);
+        let actual = connection
+            .commutator(Index::covariant("a"), Index::covariant("b"), &input)
+            .unwrap();
+        let r = connection.curvature();
+        let t = connection.torsion().unwrap();
+        let g = connection.metric();
+        let expected = expression([
+            (
+                1,
+                vec![
+                    curvature(r, ["i", "j", "a", "b"]),
+                    g.contravariant("c", "i").into(),
+                    tensor(&x, [("j", Up), ("d", Down)]).into(),
+                ],
+            ),
+            (
+                -1,
+                vec![
+                    curvature(r, ["i", "d", "a", "b"]),
+                    g.contravariant("j", "i").into(),
+                    tensor(&x, [("c", Up), ("j", Down)]).into(),
+                ],
+            ),
+            (
+                -1,
+                vec![
+                    tensor(t, [("i", Up), ("a", Down), ("b", Down)]).into(),
+                    derived(q, [("i", Down)]),
+                ],
+            ),
+        ]);
+        assert_eq!(actual, canonical(&expected));
+    }
+
+    #[test]
+    fn torsionful_ricci_identity_acts_positively_on_both_upper_slots() {
+        let connection = torsionful();
+        let x = TensorHead::unsymmetric("X", vec![Up, Up]);
+        let q = tensor(&x, [("c", Up), ("d", Up)]);
+        let actual = connection
+            .commutator(
+                Index::covariant("a"),
+                Index::covariant("b"),
+                &expression([(1, vec![q.clone().into()])]),
+            )
+            .unwrap();
+        let r = connection.curvature();
+        let g = connection.metric();
+        let expected = expression([
+            (
+                1,
+                vec![
+                    curvature(r, ["i", "j", "a", "b"]),
+                    g.contravariant("c", "i").into(),
+                    tensor(&x, [("j", Up), ("d", Up)]).into(),
+                ],
+            ),
+            (
+                1,
+                vec![
+                    curvature(r, ["i", "j", "a", "b"]),
+                    g.contravariant("d", "i").into(),
+                    tensor(&x, [("c", Up), ("j", Up)]).into(),
+                ],
+            ),
+            (
+                -1,
+                vec![
+                    tensor(
+                        connection.torsion().unwrap(),
+                        [("i", Up), ("a", Down), ("b", Down)],
+                    )
+                    .into(),
+                    derived(q, [("i", Down)]),
+                ],
+            ),
+        ]);
+        assert_eq!(actual, canonical(&expected));
+    }
+
+    #[test]
+    fn ricci_identity_counts_inner_derivative_slots_and_expands_outer_prefixes() {
+        let connection = levi_civita();
+        let phi = tensor(&scalar("phi"), []);
+        let dphi = expression([(1, vec![derived(phi.clone(), [("c", Down)])])]);
+        let correction = connection
+            .commutator(Index::covariant("b"), Index::covariant("a"), &dphi)
+            .unwrap();
+        let explicit = expression([(
+            -1,
+            vec![
+                curvature(connection.curvature(), ["i", "c", "b", "a"]),
+                connection.metric().contravariant("e", "i").into(),
+                derived(phi.clone(), [("e", Down)]),
+            ],
+        )]);
+        assert_eq!(correction, canonical(&explicit));
+        let differentiated = correction
+            .differentiate(CovariantDerivative::new(Index::covariant("z")))
+            .unwrap();
+        let difference = expression([
+            (
+                1,
+                vec![derived(
+                    phi.clone(),
+                    [("z", Down), ("b", Down), ("a", Down), ("c", Down)],
+                )],
+            ),
+            (
+                -1,
+                vec![derived(
+                    phi,
+                    [("z", Down), ("a", Down), ("b", Down), ("c", Down)],
+                )],
+            ),
+        ]);
+        let normal = connection.sort_derivatives(&difference).unwrap();
+        assert_eq!(
+            normal,
+            connection.sort_derivatives(&differentiated).unwrap()
+        );
+        assert_eq!(normal, connection.sort_derivatives(&normal).unwrap());
+    }
+
+    #[test]
+    fn derivative_sorting_uses_signed_dummy_stabilizers() {
+        let phi = tensor(&scalar("phi"), []);
+        let f = TensorHead::new(
+            "F",
+            vec![Up, Up],
+            vec![SignedPermutation::new([1, 0], Sign::Negative).unwrap()],
+        )
+        .unwrap();
+        let fab = tensor(&f, [("a", Up), ("b", Up)]);
+        let input = expression([(
+            1,
+            vec![
+                fab.clone().into(),
+                derived(phi.clone(), [("a", Down), ("b", Down)]),
+            ],
+        )]);
+        assert!(levi_civita().sort_derivatives(&input).unwrap().is_zero());
+        let connection = torsionful();
+        let expected = CovariantExpr::new([(
+            BigRational::new((-1).into(), 2.into()),
+            CovariantTerm::new(vec![
+                fab.into(),
+                tensor(
+                    connection.torsion().unwrap(),
+                    [("e", Up), ("a", Down), ("b", Down)],
+                )
+                .into(),
+                derived(phi, [("e", Down)]),
+            ])
+            .unwrap(),
+        )])
+        .unwrap();
+        assert_eq!(
+            connection.sort_derivatives(&input).unwrap(),
+            canonical(&expected)
+        );
+    }
+
+    #[test]
+    fn bianchi_straightens_differentiated_levi_civita_curvature_only() {
+        let cyclic = |connection: &CovariantConnection| {
+            let r = connection.curvature();
+            expression([
+                (
+                    1,
+                    vec![derived(
+                        curvature(r, ["d", "a", "b", "c"]).tensor(),
+                        [("e", Down)],
+                    )],
+                ),
+                (
+                    1,
+                    vec![derived(
+                        curvature(r, ["d", "b", "c", "a"]).tensor(),
+                        [("e", Down)],
+                    )],
+                ),
+                (
+                    1,
+                    vec![derived(
+                        curvature(r, ["d", "c", "a", "b"]).tensor(),
+                        [("e", Down)],
+                    )],
+                ),
+            ])
+        };
+        assert!(canonical(&cyclic(&levi_civita())).is_zero());
+        assert!(!canonical(&cyclic(&torsionful())).is_zero());
+
+        let differential = |r: &TensorHead| {
+            expression([
+                (
+                    1,
+                    vec![derived(
+                        curvature(r, ["d", "e", "b", "c"]).tensor(),
+                        [("a", Down)],
+                    )],
+                ),
+                (
+                    1,
+                    vec![derived(
+                        curvature(r, ["d", "e", "c", "a"]).tensor(),
+                        [("b", Down)],
+                    )],
+                ),
+                (
+                    1,
+                    vec![derived(
+                        curvature(r, ["d", "e", "a", "b"]).tensor(),
+                        [("c", Down)],
+                    )],
+                ),
+            ])
+        };
+        assert!(canonical(&differential(levi_civita().curvature())).is_zero());
+        assert!(!canonical(&differential(&TensorHead::riemann("R"))).is_zero());
+    }
+
+    #[test]
+    fn ibp_normalizes_the_scalar_kinetic_identity_and_keeps_nonzero_actions() {
+        let connection = levi_civita();
+        let phi = tensor(&scalar("phi"), []);
+        let g = connection.metric().contravariant("a", "b");
+        let laplacian = vec![
+            phi.clone().into(),
+            derived(phi.clone(), [("a", Down), ("b", Down)]),
+            g.clone().into(),
+        ];
+        let kinetic = vec![
+            derived(phi.clone(), [("a", Down)]),
+            derived(phi, [("b", Down)]),
+            g.into(),
+        ];
+        let zero = expression([(1, laplacian.clone()), (1, kinetic.clone())]);
+        assert!(connection.normalize_ibp(&zero).unwrap().is_zero());
+        let reduced = connection
+            .normalize_ibp(&expression([(1, kinetic.clone())]))
+            .unwrap();
+        assert!(!reduced.is_zero());
+        assert_eq!(reduced, connection.normalize_ibp(&reduced).unwrap());
+        let moved = connection
+            .integrate_by_parts(&expression([(1, laplacian)]), 0, 1)
+            .unwrap();
+        assert_eq!(moved, canonical(&expression([(-1, kinetic)])));
+    }
+
+    #[test]
+    fn ibp_uses_the_metric_volume_torsion_trace_with_ricci_sign_convention() {
+        let connection = torsionful();
+        let j = TensorHead::unsymmetric("J", vec![Up]);
+        let div = expression([(1, vec![derived(tensor(&j, [("a", Up)]), [("a", Down)])])]);
+        let expected = canonical(&expression([(
+            -1,
+            vec![
+                tensor(
+                    connection.torsion().unwrap(),
+                    [("b", Up), ("a", Down), ("b", Down)],
+                )
+                .into(),
+                tensor(&j, [("a", Up)]).into(),
+            ],
+        )]));
+        assert_eq!(connection.integrate_by_parts(&div, 0, 0).unwrap(), expected);
+        assert_eq!(connection.normalize_ibp(&div).unwrap(), expected);
+        assert!(levi_civita().normalize_ibp(&div).unwrap().is_zero());
+    }
+
+    #[test]
+    fn ibp_normalizes_crossed_two_form_derivative_contractions() {
+        let connection = levi_civita();
+        let f = TensorHead::new(
+            "F",
+            vec![Down, Down],
+            vec![SignedPermutation::new([1, 0], Sign::Negative).unwrap()],
+        )
+        .unwrap();
+        let g = connection.metric();
+        // (∇_a F_bc)(∇^b F^ac)
+        let crossed = expression([(
+            1,
+            vec![
+                derived(tensor(&f, [("b", Down), ("c", Down)]), [("a", Down)]),
+                derived(tensor(&f, [("e", Down), ("f", Down)]), [("d", Down)]),
+                g.contravariant("b", "d").into(),
+                g.contravariant("a", "e").into(),
+                g.contravariant("c", "f").into(),
+            ],
+        )]);
+        let moved = connection.integrate_by_parts(&crossed, 0, 0).unwrap();
+        let normal = connection.normalize_ibp(&crossed).unwrap();
+        assert!(!normal.is_zero());
+        assert_eq!(normal, connection.normalize_ibp(&moved).unwrap());
+        assert_eq!(normal, connection.normalize_ibp(&normal).unwrap());
+
+        // Integration by parts and the Ricci identity give div(F)^2 − F[∇,∇]F.
+        let divergence_squared = CovariantTerm::new(vec![
+            derived(tensor(&f, [("v", Down), ("c", Down)]), [("u", Down)]),
+            derived(tensor(&f, [("x", Down), ("f", Down)]), [("w", Down)]),
+            g.contravariant("u", "v").into(),
+            g.contravariant("w", "x").into(),
+            g.contravariant("c", "f").into(),
+        ])
+        .unwrap();
+        let target = expression([(1, vec![tensor(&f, [("e", Down), ("f", Down)]).into()])]);
+        let commutator = connection
+            .commutator(Index::covariant("a"), Index::covariant("d"), &target)
+            .unwrap();
+        let mut expected = vec![(BigRational::from_integer(1.into()), divergence_squared)];
+        for (coefficient, term) in commutator.terms() {
+            let factors = term
+                .factors()
+                .chain([
+                    tensor(&f, [("b", Down), ("c", Down)]).into(),
+                    g.contravariant("b", "d").into(),
+                    g.contravariant("a", "e").into(),
+                    g.contravariant("c", "f").into(),
+                ])
+                .collect();
+            expected.push((-coefficient, CovariantTerm::new(factors).unwrap()));
+        }
+        let expected = CovariantExpr::new(expected).unwrap();
+        assert_eq!(normal, connection.normalize_ibp(&expected).unwrap());
+    }
+
+    #[test]
+    fn invalid_selections_and_exhausted_budgets_are_reported() {
+        let connection = levi_civita();
+        let phi = tensor(&scalar("phi"), []);
+        let nonscalar = expression([(1, vec![derived(phi.clone(), [("a", Down)])])]);
+        assert_eq!(
+            connection.normalize_ibp(&nonscalar),
+            Err(TensorError::NonScalarIntegrand)
+        );
+        let scalar = expression([(1, vec![phi.clone().into()])]);
+        assert_eq!(
+            connection.integrate_by_parts(&scalar, 0, 0),
+            Err(TensorError::MissingDerivative { term: 0, factor: 0 })
+        );
+        let odd = CovariantDerivative::new(Index::covariant("a")).with_grading(Grading::Fermionic);
+        let j = tensor(&TensorHead::unsymmetric("J", vec![Up]), [("a", Up)]);
+        let odd_div = expression([(1, vec![CovariantFactor::new(j, vec![odd])])]);
+        assert_eq!(
+            connection.integrate_by_parts(&odd_div, 0, 0),
+            Err(TensorError::OddManifoldDerivative)
+        );
+        let hessian = expression([(1, vec![derived(phi, [("b", Down), ("a", Down)])])]);
+        let limited = connection.with_limits(TensorLimits::new(32, 500, 0));
+        assert!(matches!(
+            limited.sort_derivatives(&hessian),
+            Err(TensorError::LimitExceeded { .. })
+        ));
+    }
+
+    fn canonical(expr: &CovariantExpr) -> CovariantExpr {
+        expr.canonicalize().unwrap()
+    }
+
+    fn levi_civita() -> CovariantConnection {
+        CovariantConnection::torsion_free(TensorMetric::new("g"), "R")
+    }
+
+    fn torsionful() -> CovariantConnection {
+        CovariantConnection::torsionful(TensorMetric::new("g"), "R", "T")
+    }
+
+    fn scalar(name: &str) -> TensorHead {
+        TensorHead::unsymmetric(name, Vec::new())
+    }
+
+    fn curvature(head: &TensorHead, axes: [&str; 4]) -> CovariantFactor {
+        tensor(head, axes.map(|axis| (axis, Down))).into()
+    }
+
+    fn tensor<const N: usize>(head: &TensorHead, axes: [(&str, Variance); N]) -> TensorFactor {
+        TensorFactor::new(
+            head.clone(),
+            axes.into_iter()
+                .map(|(name, variance)| Index::new(name, variance))
+                .collect(),
+        )
+        .unwrap()
+    }
+
+    fn derived<const N: usize>(
+        tensor: TensorFactor,
+        prefix: [(&str, Variance); N],
+    ) -> CovariantFactor {
+        CovariantFactor::new(
+            tensor,
+            prefix
+                .into_iter()
+                .map(|(name, variance)| CovariantDerivative::new(Index::new(name, variance)))
+                .collect(),
+        )
+    }
+
+    fn expression<const N: usize>(terms: [(i64, Vec<CovariantFactor>); N]) -> CovariantExpr {
+        CovariantExpr::new(terms.into_iter().map(|(n, factors)| {
+            (
+                BigRational::from_integer(n.into()),
+                CovariantTerm::new(factors).unwrap(),
+            )
+        }))
+        .unwrap()
+    }
+}

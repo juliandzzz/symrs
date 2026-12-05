@@ -4,7 +4,6 @@ version = "0.1.0"
 edition = "2024"
 description = "Quantum optics (Moyal/Wigner/Q/P phase space, Gaussian symplectic, cavity QED), AMO/quantum chemistry (Wigner-Eckart, molecular SALCs, Boys/Obara-Saika integrals), and electrodynamics/optics (VSH, Mie, Fresnel, Zernike, Jones/Mueller)"
 license = "MIT"
-autobenches = false
 
 [dependencies]
 num-bigint = "0.4"

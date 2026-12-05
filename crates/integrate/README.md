@@ -68,7 +68,7 @@ assert!(result.verification().unwrap().is_verified());
 
 ```sh
 cargo test -p symrs-integrate
-cargo bench -p symrs-integrate --bench rubi_dispatch
+cargo bench -p symrs-benches --bench rubi_dispatch
 ```
 
 - Maintainer offline RUBI table compiler: [tools/README.md](tools/README.md)

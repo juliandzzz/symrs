@@ -59,7 +59,7 @@ it duplicates `MPI_COMM_WORLD` to isolate the library’s messages. Use the same
 MPI implementation at build and launch time.
 
 ```sh
-cargo build -p symrs-distributed --features mpi --example mpi_smoke
+cargo build -p symrs-examples --features mpi --example mpi_smoke
 RAYON_NUM_THREADS=2 mpirun --oversubscribe -np 4 target/debug/examples/mpi_smoke
 # In a Slurm allocation, if the site exposes Open MPI via its PMIx plugin:
 RAYON_NUM_THREADS=2 srun --mpi=pmix -n 4 -c 2 target/debug/examples/mpi_smoke

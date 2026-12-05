@@ -4,7 +4,6 @@ version = "0.1.0"
 edition = "2024"
 description = "Exact Laplace-domain modified nodal analysis (MNA) and Bode sensitivity for analog circuits"
 license = "MIT"
-autobenches = false
 
 [dependencies]
 symrs = { path = "../../symrs" }

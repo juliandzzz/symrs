@@ -9,10 +9,6 @@ license = "MIT"
 default = []
 mpi = ["dep:mpi"]
 
-[[example]]
-name = "mpi_smoke"
-required-features = ["mpi"]
-
 [dependencies]
 mpi = { version = "0.8", default-features = false, optional = true }
 num-bigint = "0.4"

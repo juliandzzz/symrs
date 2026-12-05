@@ -1,12 +1,13 @@
 //! Exact algebra and combinatorics of finite ordered sets.
-mod adjunction;
 mod incidence;
 mod lattice;
 mod poset;
 mod relation;
-pub use adjunction::{Concept, ConceptLattice, FixedPoint, FormalContext, GaloisConnection};
 pub use incidence::IncidenceElement;
-pub use lattice::{BirkhoffRepresentation, HeytingAlgebra, HeytingFormula, Lattice};
+pub use lattice::{
+    BirkhoffRepresentation, Concept, ConceptLattice, FixedPoint, FormalContext, GaloisConnection,
+    HeytingAlgebra, HeytingFormula, Lattice,
+};
 pub use poset::{DilworthDecomposition, LinearExtensionLimits, Poset};
 pub use relation::{EquivalenceQuotient, FiniteRelation};
 #[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]

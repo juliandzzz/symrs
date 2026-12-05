@@ -3,7 +3,6 @@
 mod clebsch_gordan;
 mod coefficients;
 mod finite;
-mod finite_examples;
 mod highest_weight;
 mod pbw;
 mod r_matrix;

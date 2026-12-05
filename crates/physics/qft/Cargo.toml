@@ -4,7 +4,6 @@ version = "0.1.0"
 edition = "2024"
 description = "Exact EFT Hilbert series, four-dimensional supersymmetry, instanton calculus, and lattice Haar integrals"
 license = "MIT"
-autobenches = false
 
 [dependencies]
 num-bigint = "0.4"

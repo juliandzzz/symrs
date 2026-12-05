@@ -1,20 +1,14 @@
 //! Exact supermatrices, Lie superalgebras, and universal enveloping algebras.
 
-mod berezinian;
-mod casimir;
 mod grassmann;
-mod kac;
 mod lie;
 mod matrix;
 mod pbw;
-mod roots;
 
 pub use grassmann::Grassmann;
-pub use kac::WeightMultiplicities;
-pub use lie::{LieSuperalgebra, SuperGenerator};
+pub use lie::{LieSuperalgebra, SuperGenerator, SuperRootSystem, WeightMultiplicities};
 pub use matrix::SuperMatrix;
 pub use pbw::{EnvelopingAlgebra, PbwPolynomial};
-pub use roots::SuperRootSystem;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum Parity {

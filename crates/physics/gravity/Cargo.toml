@@ -4,7 +4,6 @@ version = "0.1.0"
 edition = "2024"
 description = "Gravitational waves, black hole perturbation theory (RWZ, Kerr Teukolsky, QNM, MST/Love), Cartesian STF PN/EOB/Worldline EFT, and cosmological perturbations/bootstrap/EFTofLSS"
 license = "MIT"
-autobenches = false
 
 [dependencies]
 num-bigint = "0.4"

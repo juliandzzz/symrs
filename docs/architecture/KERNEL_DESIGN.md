@@ -14,7 +14,7 @@ This document records the core representation choices across `symrs-core`, `symr
 - **Flat integer `CompactPoly` (`polynomial/compact/`)**: contiguous sorted term storage over `Z[x_1, ..., x_n]` combining:
   - `SmallInt` (`small_int.rs`): inline `i64` fast path with automatic promotion/demotion to `BigInt`.
   - `PackedMonomial` (`monomial.rs`): 1-word (`u64`) and 2-word (`[u64; 2]`) bitfield exponents in lexicographic significance order with automatic `Wide(Box<[u32]>)` fallback.
-  - Chained Johnson / Monagan–Pearce binary-heap multiplication and exact division (`heap_ops.rs`, `packed_heap.rs`).
+  - Chained Johnson / Monagan–Pearce binary-heap multiplication and exact division (`compact/mod.rs`, `packed_heap.rs`).
   - Full-degree affine `Zp64` line images, Newton interpolation, multi-prime `crt_bigint` lifting, exact divisibility + degree certification, and sparse primitive PRS fallback (`gcd_image.rs`, `zippel_gcd.rs`, `exact_gcd.rs`).
 
 ## 3. Finite-Field, Modular Linear Algebra & Number-Field Extensions (`crates/algebra/src/{modular,linear,extension}/`)

@@ -1,15 +1,5 @@
 //! Local coefficient equations and the Taylor/recurrence correspondence.
 
-use std::collections::{BTreeMap, HashMap};
-
-use num_bigint::BigInt;
-use num_rational::BigRational;
-use num_traits::{One, Signed, Zero};
-use symrs_algebra::UniPolynomial;
-
-use crate::Symbol;
-use crate::math::rational_function::RationalFunction as Rat;
-
 use super::super::ore::DifferentialOreOperator;
 use super::closure::{
     basis, compose_series, convolution, cover_singular_shifts, differential_annihilator,
@@ -17,6 +7,13 @@ use super::closure::{
     tensor_system,
 };
 use super::support::{HolonomicError, HolonomicLimits, integer, order};
+use crate::math::rational_function::RationalFunction as Rat;
+use crate::{Expr, Symbol};
+use num_bigint::BigInt;
+use num_rational::BigRational;
+use num_traits::{One, Signed, Zero};
+use std::collections::{BTreeMap, HashMap};
+use symrs_algebra::{RationalFunctionMatrix, UniPolynomial};
 
 /// A rational Taylor germ with a polynomial-coefficient differential annihilator.
 /// The operator variable is the displacement from the stored center.
@@ -167,104 +164,7 @@ impl HolonomicFunction {
             limits,
         })
     }
-}
 
-impl PRecursiveSequence {
-    /// Builds a sequence from polynomials ordered by increasing shift.
-    pub fn new(
-        coefficients: Vec<UniPolynomial>,
-        initial: Vec<BigRational>,
-        limits: HolonomicLimits,
-    ) -> Result<Self, HolonomicError> {
-        let equations = CoefficientEquations::from_shift(coefficients, limits)?;
-        let required = equations.required_seed(limits)?;
-        require_initial(required, &initial)?;
-        equations.validate(&initial, limits)?;
-        let seed = initial.into_iter().take(required).collect();
-        Ok(Self {
-            equations,
-            seed,
-            limits,
-        })
-    }
-
-    /// Iterates the coefficient of each shift, in increasing order.
-    pub fn shift_coefficients(&self) -> impl ExactSizeIterator<Item = UniPolynomial> + '_ {
-        let order = i64::try_from(self.equations.first).expect("bounded order");
-        self.equations
-            .polynomials
-            .iter()
-            .rev()
-            .map(move |p| p.shift(order))
-    }
-
-    pub fn terms(&self, count: usize) -> Result<Vec<BigRational>, HolonomicError> {
-        self.equations.extend(&self.seed, count, self.limits)
-    }
-
-    /// Multiplies the generating series and extracts its recurrence.
-    pub fn cauchy_product(&self, rhs: &Self) -> Result<Self, HolonomicError> {
-        self.to_holonomic()?
-            .mul(&rhs.to_holonomic()?)?
-            .to_recurrence()
-    }
-
-    /// Returns the germ of the ordinary generating function at the origin.
-    pub fn to_holonomic(&self) -> Result<HolonomicFunction, HolonomicError> {
-        let len = self.equations.polynomials.len();
-        let r = len - 1;
-        let mut terms = Vec::new();
-        for (j, p) in self.equations.polynomials.iter().rev().enumerate() {
-            // x^(r-j) p_j(theta-j), initially allowing an inhomogeneity of degree < r.
-            let p = p.shift(i64::try_from(r - j).expect("bounded order"));
-            let mut residual = p;
-            while let Some(d) = residual.degree() {
-                let c = residual
-                    .leading_coefficient()
-                    .expect("nonzero polynomial")
-                    .clone();
-                residual = residual.sub(&falling_polynomial(d).scale(&c));
-                terms.push((r - j + d, d, c));
-            }
-        }
-        let operator = DifferentialOreOperator::from_terms(terms)?;
-        let derivative = DifferentialOreOperator::from_terms([(0, r, BigRational::one())])?;
-        HolonomicFunction::from_taylor(
-            derivative.multiply(&operator)?,
-            BigRational::zero(),
-            self.limits,
-            |required| self.terms(required),
-        )
-    }
-
-    pub(super) fn limits(&self) -> HolonomicLimits {
-        self.limits
-    }
-
-    pub(super) fn exceptional_prefix(&self) -> usize {
-        self.seed.len() - self.equations.first
-    }
-
-    pub(super) fn from_recurrence(
-        coefficients: Vec<UniPolynomial>,
-        limits: HolonomicLimits,
-        supply: impl FnOnce(usize) -> Result<Vec<BigRational>, HolonomicError>,
-    ) -> Result<Self, HolonomicError> {
-        let equations = CoefficientEquations::from_shift(coefficients, limits)?;
-        let required = equations.required_seed(limits)?;
-        let mut seed = supply(required)?;
-        require_initial(required, &seed)?;
-        equations.validate(&seed, limits)?;
-        seed.truncate(required);
-        Ok(Self {
-            equations,
-            seed,
-            limits,
-        })
-    }
-}
-
-impl HolonomicFunction {
     /// Addition by the cyclic vector in the direct sum of companion systems.
     pub fn add(&self, rhs: &Self) -> Result<Self, HolonomicError> {
         self.binary_closure(rhs, false)
@@ -416,6 +316,248 @@ impl HolonomicFunction {
             } else {
                 a.into_iter().zip(b).map(|(a, b)| a + b).collect()
             })
+        })
+    }
+
+    /// Substitutes the branch of `z^m + sum_i coefficients[i](x) z^i = 0`
+    /// with `z(0) = self.center()` and nonzero derivative with respect to z at the origin.
+    /// Coefficients must be regular at zero. Quotient operations are over `Q(x)`;
+    /// the implicit derivative and substituted denominators must be units in that quotient.
+    pub fn compose_implicit(
+        &self,
+        coefficients: &[Rat],
+        variable: &Symbol,
+    ) -> Result<Self, HolonomicError> {
+        let limits = self.limits();
+        let extension = Extension::new(coefficients, variable, limits)?;
+        let derivative_at_zero = extension.validate_branch(self.center())?;
+        if order(self.annihilator())? == 0 {
+            return Self::new(self.annihilator().clone(), Vec::new(), limits);
+        }
+        let system = extension.lift_system(
+            &differential_system(self.annihilator(), variable)?,
+            self.center(),
+        )?;
+        let mut start = vec![Rat::zero(); system.len()];
+        start[0] = Rat::one();
+        let operator = differential_annihilator(&system, start, variable, limits)?;
+        Self::from_taylor(operator, BigRational::zero(), limits, |count| {
+            if count == 0 {
+                return Ok(Vec::new());
+            }
+            let mut inner = extension.branch_series(self.center(), &derivative_at_zero, count)?;
+            inner[0].set_zero();
+            Ok(compose_series(self.coefficients(count)?, &inner))
+        })
+    }
+
+    pub fn exp(limits: HolonomicLimits) -> Result<Self, HolonomicError> {
+        Self::elementary([(0, 1, 1), (0, 0, -1)], [1], limits)
+    }
+
+    pub fn sin(limits: HolonomicLimits) -> Result<Self, HolonomicError> {
+        Self::elementary([(0, 2, 1), (0, 0, 1)], [0, 1], limits)
+    }
+
+    pub fn cos(limits: HolonomicLimits) -> Result<Self, HolonomicError> {
+        Self::elementary([(0, 2, 1), (0, 0, 1)], [1, 0], limits)
+    }
+
+    pub fn log_one_plus(limits: HolonomicLimits) -> Result<Self, HolonomicError> {
+        Self::elementary([(0, 2, 1), (1, 2, 1), (0, 1, 1)], [0, 1], limits)
+    }
+
+    pub fn power_one_plus(
+        alpha: BigRational,
+        limits: HolonomicLimits,
+    ) -> Result<Self, HolonomicError> {
+        let one = BigRational::one();
+        let operator = DifferentialOreOperator::from_terms([
+            (0, 1, one.clone()),
+            (1, 1, one.clone()),
+            (0, 0, -alpha),
+        ])?;
+        Self::new(operator, vec![one], limits)
+    }
+
+    pub fn bessel_j(index: usize, limits: HolonomicLimits) -> Result<Self, HolonomicError> {
+        let count = index.saturating_add(1);
+        limits.check_terms(count)?;
+        let one = BigRational::one();
+        let operator = DifferentialOreOperator::from_terms([
+            (2, 2, one.clone()),
+            (1, 1, one.clone()),
+            (2, 0, one),
+            (0, 0, -integer(index).pow(2)),
+        ])?;
+        let denominator = (1..=index).fold(BigInt::one(), |a, b| a * (2 * b));
+        let mut initial = vec![BigRational::zero(); count];
+        initial[index] = BigRational::new(BigInt::one(), denominator);
+        Self::new(operator, initial, limits)
+    }
+
+    /// Returns the exact prefactor and rational germ whose product is `erf(x)`.
+    pub fn erf(limits: HolonomicLimits) -> Result<(Expr, Self), HolonomicError> {
+        let normalized = Self::elementary([(0, 2, 1), (1, 1, 2)], [0, 1], limits)?;
+        let pi = Expr::exact_constant(symrs_core::ExactConstant::Pi);
+        let inverse_root = Expr::pow_rational(pi, BigRational::new((-1).into(), 2.into()))
+            .expect("pi is positive");
+        let prefactor = Expr::mul([Expr::integer(2), inverse_root]);
+        Ok((prefactor, normalized))
+    }
+
+    pub fn catalan_ogf(limits: HolonomicLimits) -> Result<Self, HolonomicError> {
+        Self::elementary(
+            [(1, 2, 1), (2, 2, -4), (0, 1, 2), (1, 1, -10), (0, 0, -2)],
+            [1],
+            limits,
+        )
+    }
+
+    /// Ordinary generating function of `F_0 = 0, F_1 = 1`.
+    pub fn fibonacci_ogf(limits: HolonomicLimits) -> Result<Self, HolonomicError> {
+        let x = Symbol::new("x");
+        let value = Rat::variable(x.clone());
+        let denominator = Rat::one().sub(&value)?.sub(&value.pow(2)?)?;
+        Self::rational_ogf(&value.div(&denominator)?, &x, limits)
+    }
+
+    /// A reduced rational function which is regular at the origin.
+    pub fn rational_ogf(
+        value: &Rat,
+        variable: &Symbol,
+        limits: HolonomicLimits,
+    ) -> Result<Self, HolonomicError> {
+        let (p, q) = limits.univariate(value, variable)?;
+        if q.coefficient(0).is_zero() {
+            return Err(HolonomicError::NonOrdinaryPoint);
+        }
+        let operator = if p.is_zero() {
+            DifferentialOreOperator::one()
+        } else {
+            let derivative = p.derivative().mul(&q).sub(&p.mul(&q.derivative()));
+            let leading = p.mul(&q);
+            DifferentialOreOperator::from_terms(
+                (0..=derivative.degree().unwrap_or(0))
+                    .map(|i| (i, 0, -derivative.coefficient(i)))
+                    .chain(
+                        (0..=leading.degree().expect("nonzero product"))
+                            .map(|i| (i, 1, leading.coefficient(i))),
+                    ),
+            )?
+        };
+        Self::from_taylor(operator, BigRational::zero(), limits, |count| {
+            Ok(quotient_series(&p, &q, count))
+        })
+    }
+
+    fn elementary<const N: usize, const I: usize>(
+        terms: [(usize, usize, i64); N],
+        initial: [i64; I],
+        limits: HolonomicLimits,
+    ) -> Result<Self, HolonomicError> {
+        let rational = |n: i64| BigRational::from_integer(n.into());
+        let operator =
+            DifferentialOreOperator::from_terms(terms.map(|(i, j, c)| (i, j, rational(c))))?;
+        Self::new(
+            operator,
+            initial.into_iter().map(rational).collect(),
+            limits,
+        )
+    }
+}
+
+impl PRecursiveSequence {
+    /// Builds a sequence from polynomials ordered by increasing shift.
+    pub fn new(
+        coefficients: Vec<UniPolynomial>,
+        initial: Vec<BigRational>,
+        limits: HolonomicLimits,
+    ) -> Result<Self, HolonomicError> {
+        let equations = CoefficientEquations::from_shift(coefficients, limits)?;
+        let required = equations.required_seed(limits)?;
+        require_initial(required, &initial)?;
+        equations.validate(&initial, limits)?;
+        let seed = initial.into_iter().take(required).collect();
+        Ok(Self {
+            equations,
+            seed,
+            limits,
+        })
+    }
+
+    /// Iterates the coefficient of each shift, in increasing order.
+    pub fn shift_coefficients(&self) -> impl ExactSizeIterator<Item = UniPolynomial> + '_ {
+        let order = i64::try_from(self.equations.first).expect("bounded order");
+        self.equations
+            .polynomials
+            .iter()
+            .rev()
+            .map(move |p| p.shift(order))
+    }
+
+    pub fn terms(&self, count: usize) -> Result<Vec<BigRational>, HolonomicError> {
+        self.equations.extend(&self.seed, count, self.limits)
+    }
+
+    /// Multiplies the generating series and extracts its recurrence.
+    pub fn cauchy_product(&self, rhs: &Self) -> Result<Self, HolonomicError> {
+        self.to_holonomic()?
+            .mul(&rhs.to_holonomic()?)?
+            .to_recurrence()
+    }
+
+    /// Returns the germ of the ordinary generating function at the origin.
+    pub fn to_holonomic(&self) -> Result<HolonomicFunction, HolonomicError> {
+        let len = self.equations.polynomials.len();
+        let r = len - 1;
+        let mut terms = Vec::new();
+        for (j, p) in self.equations.polynomials.iter().rev().enumerate() {
+            // x^(r-j) p_j(theta-j), initially allowing an inhomogeneity of degree < r.
+            let p = p.shift(i64::try_from(r - j).expect("bounded order"));
+            let mut residual = p;
+            while let Some(d) = residual.degree() {
+                let c = residual
+                    .leading_coefficient()
+                    .expect("nonzero polynomial")
+                    .clone();
+                residual = residual.sub(&falling_polynomial(d).scale(&c));
+                terms.push((r - j + d, d, c));
+            }
+        }
+        let operator = DifferentialOreOperator::from_terms(terms)?;
+        let derivative = DifferentialOreOperator::from_terms([(0, r, BigRational::one())])?;
+        HolonomicFunction::from_taylor(
+            derivative.multiply(&operator)?,
+            BigRational::zero(),
+            self.limits,
+            |required| self.terms(required),
+        )
+    }
+
+    pub(super) fn limits(&self) -> HolonomicLimits {
+        self.limits
+    }
+
+    pub(super) fn exceptional_prefix(&self) -> usize {
+        self.seed.len() - self.equations.first
+    }
+
+    pub(super) fn from_recurrence(
+        coefficients: Vec<UniPolynomial>,
+        limits: HolonomicLimits,
+        supply: impl FnOnce(usize) -> Result<Vec<BigRational>, HolonomicError>,
+    ) -> Result<Self, HolonomicError> {
+        let equations = CoefficientEquations::from_shift(coefficients, limits)?;
+        let required = equations.required_seed(limits)?;
+        let mut seed = supply(required)?;
+        require_initial(required, &seed)?;
+        equations.validate(&seed, limits)?;
+        seed.truncate(required);
+        Ok(Self {
+            equations,
+            seed,
+            limits,
         })
     }
 }
@@ -631,4 +773,197 @@ fn evaluate_polynomial(p: &UniPolynomial, x: &UniPolynomial) -> UniPolynomial {
         .fold(UniPolynomial::zero(), |a, i| {
             a.mul(x).sub(&UniPolynomial::constant(-p.coefficient(i)))
         })
+}
+
+struct Extension<'a> {
+    modulus: &'a [Rat],
+    variable: &'a Symbol,
+    limits: HolonomicLimits,
+    analytic_modulus: Vec<(UniPolynomial, UniPolynomial)>,
+}
+
+impl<'a> Extension<'a> {
+    fn new(
+        modulus: &'a [Rat],
+        variable: &'a Symbol,
+        limits: HolonomicLimits,
+    ) -> Result<Self, HolonomicError> {
+        if modulus.is_empty() {
+            return Err(HolonomicError::InvalidAlgebraicBranch);
+        }
+        limits.check_degree(modulus.len())?;
+        limits.check_matrix(modulus.len(), modulus.len())?;
+        let analytic_modulus = modulus
+            .iter()
+            .map(|p| {
+                let pair = limits.univariate(p, variable)?;
+                if pair.1.coefficient(0).is_zero() {
+                    return Err(HolonomicError::InvalidAlgebraicBranch);
+                }
+                Ok(pair)
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(Self {
+            modulus,
+            variable,
+            limits,
+            analytic_modulus,
+        })
+    }
+
+    fn validate_branch(&self, value: &BigRational) -> Result<BigRational, HolonomicError> {
+        let coefficients = self
+            .analytic_modulus
+            .iter()
+            .map(|(p, q)| p.coefficient(0) / q.coefficient(0))
+            .chain(std::iter::once(BigRational::one()));
+        let fiber = UniPolynomial::from_coefficients(coefficients);
+        let derivative = fiber.derivative().evaluate(value);
+        if !fiber.evaluate(value).is_zero() || derivative.is_zero() {
+            return Err(HolonomicError::InvalidAlgebraicBranch);
+        }
+        Ok(derivative)
+    }
+
+    fn lift_system(
+        &self,
+        system: &[Vec<Rat>],
+        center: &BigRational,
+    ) -> Result<Vec<Vec<Rat>>, HolonomicError> {
+        let depth = self.modulus.len();
+        let dim = system.len() * depth;
+        self.limits.check_matrix(dim, dim + 1)?;
+        let z = if depth == 1 {
+            vec![self.modulus[0].neg()]
+        } else {
+            self.basis(1)
+        };
+        let mut displacement = z;
+        displacement[0] = displacement[0].sub(&Rat::from_rational(center.clone()))?;
+        let z_derivative = self.implicit_derivative()?;
+        let mut rows = Vec::with_capacity(dim);
+        for (i, row) in system.iter().enumerate() {
+            let specialized = row
+                .iter()
+                .map(|value| self.substitute(value, &displacement))
+                .collect::<Result<Vec<_>, _>>()?;
+            for j in 0..depth {
+                let power_times_derivative = self.product(&self.basis(j), &z_derivative)?;
+                let mut out = specialized
+                    .iter()
+                    .map(|value| self.product(&power_times_derivative, value))
+                    .collect::<Result<Vec<_>, _>>()?;
+                if j != 0 {
+                    let gradient = self.product(&self.basis(j - 1), &z_derivative)?;
+                    let scale = Rat::from_rational(integer(j));
+                    for (entry, addend) in out[i].iter_mut().zip(gradient) {
+                        *entry = entry.add(&addend.mul(&scale)?)?;
+                    }
+                }
+                rows.push(out.into_iter().flatten().collect());
+            }
+        }
+        Ok(rows)
+    }
+
+    fn branch_series(
+        &self,
+        constant: &BigRational,
+        derivative: &BigRational,
+        count: usize,
+    ) -> Result<Vec<BigRational>, HolonomicError> {
+        self.limits.check_matrix(count, count)?;
+        let polynomials: Vec<_> = self
+            .analytic_modulus
+            .iter()
+            .map(|(p, q)| quotient_series(p, q, count))
+            .collect();
+        let mut root = vec![constant.clone()];
+        for n in 1..count {
+            let mut residual = vec![BigRational::one()];
+            for p in polynomials.iter().rev() {
+                residual = convolution(&residual, &root, n + 1);
+                for (value, coefficient) in residual.iter_mut().zip(p) {
+                    *value += coefficient;
+                }
+            }
+            let value = -&residual[n] / derivative;
+            self.limits.check_rational(&value)?;
+            root.push(value);
+        }
+        Ok(root)
+    }
+
+    fn implicit_derivative(&self) -> Result<Vec<Rat>, HolonomicError> {
+        let dx = self
+            .modulus
+            .iter()
+            .map(|p| differentiate_field(p, self.variable, self.limits).map(|p| p.neg()))
+            .collect::<Result<Vec<_>, _>>()?;
+        let dz = self
+            .modulus
+            .iter()
+            .skip(1)
+            .chain(std::iter::once(&Rat::one()))
+            .enumerate()
+            .map(|(i, p)| Ok(p.mul(&Rat::from_rational(integer(i + 1)))?))
+            .collect::<Result<Vec<_>, HolonomicError>>()?;
+        self.divide(&dx, &dz)
+    }
+
+    fn substitute(&self, value: &Rat, displacement: &[Rat]) -> Result<Vec<Rat>, HolonomicError> {
+        let (p, q) = self.limits.univariate(value, self.variable)?;
+        let evaluate = |p: &UniPolynomial| {
+            let mut value = vec![Rat::zero(); self.modulus.len()];
+            for i in (0..=p.degree().unwrap_or(0)).rev() {
+                value = self.product(&value, displacement)?;
+                value[0] = value[0].add(&Rat::from_rational(p.coefficient(i)))?;
+            }
+            Ok::<_, HolonomicError>(value)
+        };
+        self.divide(&evaluate(&p)?, &evaluate(&q)?)
+    }
+
+    fn divide(&self, numerator: &[Rat], denominator: &[Rat]) -> Result<Vec<Rat>, HolonomicError> {
+        let n = self.modulus.len();
+        let columns = (0..n)
+            .map(|j| self.product(denominator, &self.basis(j)))
+            .collect::<Result<Vec<_>, _>>()?;
+        let matrix = RationalFunctionMatrix::from_rows(columns)?.transpose()?;
+        let rhs = RationalFunctionMatrix::new(n, 1, numerator.to_vec())?;
+        let solution = matrix.solve(&rhs)?;
+        for value in solution.entries() {
+            self.limits.univariate(value, self.variable)?;
+        }
+        Ok(solution.entries().to_vec())
+    }
+
+    fn product(&self, a: &[Rat], b: &[Rat]) -> Result<Vec<Rat>, HolonomicError> {
+        let n = self.modulus.len();
+        let mut result = vec![Rat::zero(); 2 * n - 1];
+        for (i, a) in a.iter().enumerate().filter(|(_, c)| !c.is_zero()) {
+            for (j, b) in b.iter().enumerate().filter(|(_, c)| !c.is_zero()) {
+                result[i + j] = result[i + j].add(&a.mul(b)?)?;
+            }
+        }
+        for degree in (n..result.len()).rev() {
+            let coefficient = result.pop().expect("nonempty product");
+            if !coefficient.is_zero() {
+                for (j, p) in self.modulus.iter().enumerate() {
+                    let degree = degree - n + j;
+                    result[degree] = result[degree].sub(&p.mul(&coefficient)?)?;
+                }
+            }
+        }
+        for value in &result {
+            self.limits.univariate(value, self.variable)?;
+        }
+        Ok(result)
+    }
+
+    fn basis(&self, j: usize) -> Vec<Rat> {
+        let mut value = vec![Rat::zero(); self.modulus.len()];
+        value[j] = Rat::one();
+        value
+    }
 }

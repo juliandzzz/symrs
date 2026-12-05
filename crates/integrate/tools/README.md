@@ -79,5 +79,5 @@ merges postings in compiled order, including for mixed-head inputs.
 To benchmark static RUBI dispatch in release mode:
 
 ```sh
-cargo bench -p symrs-integrate --bench rubi_dispatch
+cargo bench -p symrs-benches --bench rubi_dispatch
 ```

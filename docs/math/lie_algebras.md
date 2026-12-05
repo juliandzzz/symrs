@@ -161,8 +161,8 @@ $$
 
 ??? info "Tests, benchmarks, and demos"
 
-    - The [Rust Lie tests](../../crates/symrs/src/math/structures/algebras/lie/tests.rs) check adjoint root multiplicities, Weyl orbits, known decompositions and charges. The [Python Lie and Clifford tests](../../python/tests/test_lie_clifford.py) check exact character and branching fixtures as well as input rejection.
+    - The [Rust Lie tests](../../crates/symrs/src/math/structures/algebras/lie/mod.rs) check adjoint root multiplicities, Weyl orbits, known decompositions and charges. The [Python Lie and Clifford tests](../../python/tests/test_lie_clifford.py) check exact character and branching fixtures as well as input rejection.
     - Run `.venv/bin/python demos/algebra_geometry_crypto.py` for the [Lie examples](../../demos/algebra_geometry_crypto.py#L67-L77), including the $A_2$ adjoint square, $E_8$ root counts and $D_5$ spinor branching.
-    - The suites use mathematical identities and known exact cases. There is no separate external-oracle audit or dedicated Cargo benchmark for Lie algebras; [`eval_streaming`](../../crates/symrs/benches/eval_streaming.rs) measures expression evaluation instead.
+    - The suites use mathematical identities and known exact cases. There is no separate external-oracle audit or dedicated Cargo benchmark for Lie algebras; [`eval_streaming`](../../benches/eval_streaming.rs) measures expression evaluation instead.
 
 [Documentation Index](../index.md)

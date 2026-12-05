@@ -204,7 +204,7 @@ $$
 
     | Type | Constructors | Key Methods |
     | --- | --- | --- |
-    | [`GroebnerBasis`](../../crates/algebra/src/ideal/groebner.rs) | `GroebnerBasis::compute(generators)`, `::compute_grevlex(generators)`, `::compute_with_order(generators, order, limits)`; `::compute_with_stats(...)` selects lex Buchberger. | `.order()`, `.normal_form(&polynomial)`, `.contains(&polynomial)`, `.leading_monomials()`, `.is_zero_dimensional()`. |
+    | [`GroebnerBasis`](../../crates/algebra/src/ideal/groebner/mod.rs) | `GroebnerBasis::compute(generators)`, `::compute_grevlex(generators)`, `::compute_with_order(generators, order, limits)`; `::compute_with_stats(...)` selects lex Buchberger. | `.order()`, `.normal_form(&polynomial)`, `.contains(&polynomial)`, `.leading_monomials()`, `.is_zero_dimensional()`. |
     | `MonomialOrder` | `MonomialOrder::Lex`, `::Grevlex` | Select monomial order for a basis. |
     | `GroebnerLimits` | `GroebnerLimits::default()` or a struct literal. | Work bounds for standalone computations or `ideal.groebner_basis_with_limits`. |
     | [`PolynomialIdeal`](../../crates/algebra/src/ideal/ideals.rs) | `PolynomialIdeal::new(generators, variables)`, `::new_with_limits(generators, variables, limits)` | `.variables()`, `.basis()` (stored lex basis), `.generators()`, `.normal_form(&p)`, `.contains(&p)`, `.equals(&other)`, `.groebner_basis(order)`, `.groebner_basis_with_limits(order, limits)`, `.sum(&other)`, `.intersection(&other)`, `.quotient(&divisor)`, `.saturate(&factor)`, `.saturate_ideal(&divisor)`, `.eliminate(&variables)`, `.radical_contains(&p)`, `.radical()`, `.primary_decomposition()`, `.hilbert_series()`, `.hilbert_polynomial()`, `.affine_hilbert_polynomial()`, `.krull_dimension()`, `.syzygies()`, `.schreyer_resolution()`, `.betti_table()`. Most computations offer `_with_limits` variants. |
@@ -234,8 +234,8 @@ $$
 ??? info "Tests, benchmarks, and demos"
 
     - [F4/FGLM regressions](../../crates/algebra/tests/groebner_f4.rs) compare with exact Buchberger and check finite-quotient fixtures and unlucky primes.
-    - **Ideal semantics:** [Ideal and Hilbert tests](../../crates/algebra/src/ideal/commutative/tests.rs), [GTZ tests](../../crates/algebra/src/ideal/commutative/primary_tests.rs), [Schreyer and Betti tests](../../crates/algebra/src/ideal/commutative/syzygy/tests.rs), and [completion tests](../../crates/algebra/src/ideal/noncommutative/tests.rs) check exact identities and failure cases. [Python ideal tests](../../python/tests/test_commutative_nc.py) cover those APIs, including the Weyl and enveloping algebra normal forms.
-    - `cargo bench -p symrs-algebra --bench factor_groebner` runs [Cyclic-4 and Katsura-4](../../crates/algebra/benches/factor_groebner.rs). See [the Rust kernel benchmarks](../BENCHMARKS.md#21-polynomials-sparse-linear-algebra-factorization-grobner-cratesalgebra) for measured cases.
+    - **Ideal semantics:** [Ideal and Hilbert tests](../../crates/algebra/src/ideal/commutative/tests.rs), [GTZ tests](../../crates/algebra/src/ideal/commutative/primary.rs), [Schreyer and Betti tests](../../crates/algebra/src/ideal/commutative/syzygy/mod.rs), and [completion tests](../../crates/algebra/src/ideal/noncommutative/mod.rs) check exact identities and failure cases. [Python ideal tests](../../python/tests/test_commutative_nc.py) cover those APIs, including the Weyl and enveloping algebra normal forms.
+    - `cargo bench -p symrs-benches --bench factor_groebner` runs [Cyclic-4 and Katsura-4](../../benches/factor_groebner.rs). See [the Rust kernel benchmarks](../BENCHMARKS.md#21-polynomials-sparse-linear-algebra-factorization-grobner-cratesalgebra) for measured cases.
     - Run `.venv/bin/python demos/algebra_geometry_crypto.py` for [GTZ, Hilbert and Weyl normal forms](../../demos/algebra_geometry_crypto.py).
 
 [Documentation Index](../index.md)

@@ -280,11 +280,11 @@ The Python entry point is [symrs.verify](../../python/symrs/verify.py); see its 
     | Type | Constructors | Key Methods |
     | --- | --- | --- |
     | [`smt::Formula`](../../crates/cs/verify/src/smt.rs) (also `SmtFormula`) | `True`, `False`, `Prop(String)`; `Formula::atom(polynomial, relation)`; `Formula::{eq, ne, lt, le, gt, ge}(&lhs, &rhs)` for polynomials; `Formula::{expr_eq, expr_ne, expr_lt, expr_le, expr_gt, expr_ge}(&lhs, &rhs)` for expressions; `Formula::from_real_formula(&formula)`; `Formula::and_all(children)`, `Formula::or_all(children)` | `&`, `\|`, `!`; `.implies(other)`, `.solve()`, `.solve_with_limits(limits)`. Checked solving returns `Err(SmtUnknown)` if uncertified. |
-| [`logic_bridge`](../../crates/cs/verify/src/logic_bridge/mod.rs) | `decide_presburger_formula`, `eliminate_presburger_quantifiers`, `check_integer_transition_inductive` | Use `craig_interpolant_formula` for implications or `craig_interpolant_unsat_conjunction` for refutation partitions; `verify_interpolant_formula` independently checks a candidate. |
+| [`logic_bridge`](../../crates/cs/verify/src/logic_bridge.rs) | `decide_presburger_formula`, `eliminate_presburger_quantifiers`, `check_integer_transition_inductive` | Use `craig_interpolant_formula` for implications or `craig_interpolant_unsat_conjunction` for refutation partitions; `verify_interpolant_formula` independently checks a candidate. |
     | `smt::SmtLimits` | `SmtLimits::new(max_formula_nodes, max_theory_checks, cad)`, `SmtLimits::default()` | `.with_ideal_limits(ideal)`, `.with_nlsat_limits(nlsat)`. |
     | `SmtSolver` | `SmtSolver::new(limits).with_backend(SmtBackend::Nlsat)` | `.solve(&formula)`, `.solve_all(formulas)` return `Result<SmtResult, SmtUnknown>`; `SmtBackend::Cad` is the default. |
     | `NlsatSolver`, `NlsatLimits` | `NlsatSolver::new(smt_limits)`, `NlsatLimits::new(max_variables, max_cells, max_steps)` | `.solve(&formula)`, `.solve_all(formulas)` return `Result<NlsatResult, SmtUnknown>`; match `Sat(model)` or `Unsat(conflicts)`. Limits also expose `.with_elimination_limits(limits)` and `.with_real_algebraic_limits(limits)`. |
-    | [`sos::SosCertificate`, `sos::PutinarCertificate`, `sos::LyapunovCertificate`](../../crates/cs/verify/src/sos.rs) | Returned by the corresponding searches; configure with `sos::SosOptions::new(max_columns, max_iterations, max_denominator)` | `.verify(&polynomial)`, `.verify(&polynomial, inequalities, equalities)`, and `.verify(variables, dynamics, &epsilon)`, respectively. |
+    | [`sos::SosCertificate`, `sos::PutinarCertificate`, `sos::LyapunovCertificate`](../../crates/cs/verify/src/sos/mod.rs) | Returned by the corresponding searches; configure with `sos::SosOptions::new(max_columns, max_iterations, max_denominator)` | `.verify(&polynomial)`, `.verify(&polynomial, inequalities, equalities)`, and `.verify(variables, dynamics, &epsilon)`, respectively. |
     | `smt::SmtResult` | Returned by SMT solving | Match `Sat(model)`, `Unsat`, `Unknown(reason)`; `.is_sat()`, `.is_unsat()`, `.is_unknown()`, `.model()`. |
     | `smt::Model` | Borrowed from a satisfiable result or returned in a counterexample | `.real(&variable)`, `.proposition(name)`, `.satisfies(&formula, limits)`. |
     | [`symrs::RealAlgebraic`](../../crates/symrs/src/math/solving/real_algebraic/mod.rs) | Borrowed from `.real(...)`; `RealAlgebraic::from_rational(value)`, `RealAlgebraic::from_rational_with_limits(value, limits)` | `.defining_polynomial()`, `.isolating_interval()`, `.to_root_of()`, `.verify_certificate()`, `.verify_certificate_with_limits(limits)`. |
@@ -318,11 +318,11 @@ The Python entry point is [symrs.verify](../../python/symrs/verify.py); see its 
 
 ### Verification, benchmarks, and demos
 
-- **Unit tests:** `cargo test -p symrs-verify --lib` exercises [SMT](../../crates/cs/verify/src/smt_tests.rs),
+- **Unit tests:** `cargo test -p symrs-verify --lib` exercises [SMT](../../crates/cs/verify/src/smt.rs),
   [Hoare VCs](../../crates/cs/verify/src/hoare.rs), [invariants](../../crates/cs/verify/src/invariant.rs), and
   [ranking functions](../../crates/cs/verify/src/termination.rs).
-  See also [NLSAT algebraic models and conflicts](../../crates/cs/verify/src/nlsat/tests.rs) and
-  [SOS identities and nonlinear Lyapunov synthesis](../../crates/cs/verify/src/sos/tests.rs).
+  See also [NLSAT algebraic models and conflicts](../../crates/cs/verify/src/nlsat/mod.rs) and
+  [SOS identities and nonlinear Lyapunov synthesis](../../crates/cs/verify/src/sos/mod.rs).
 - **Exact integration corpus:** `cargo test -p symrs-verify --test smtlib_qfnra_corpus` runs
   [47 offline cases](../../crates/cs/verify/tests/smtlib_qfnra_corpus.rs): 25 SAT with exact witness checks and 22 UNSAT.
   Set `SYMRS_DUMP_QFNRA=1` and pass `-- --nocapture` to emit SMT-LIB inputs and separate reference-witness constraints.

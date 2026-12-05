@@ -4,7 +4,6 @@ version = "0.1.0"
 edition = "2024"
 description = "Symbolic program verification, polynomial loop invariant synthesis, termination ranking functions, Hoare VCs, and CDCL+CAD/QE SMT-NRA"
 license = "MIT"
-autobenches = false
 
 [dependencies]
 num-bigint = "0.4"

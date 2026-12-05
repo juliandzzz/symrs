@@ -263,18 +263,18 @@ See the [`symrs.crypto` module](../../python/symrs/crypto.py) and [domain stubs]
     | `cyclotomic::NegacyclicPolynomial` | Created by `.polynomial(...)`, or returned by multiplication or inverse NTT | `.coefficients()`, `.multiply_schoolbook(&other, product_limit)`. |
     | `cyclotomic::NttPlan` | Returned by `.ntt_plan(...)` or `.ntt_plan_with_root(...)` | `.primitive_root()`, `.forward(&polynomial)`, `.inverse(&spectrum)`, `.pointwise_product(&left, &right)`, `.multiply(&left, &right)`. |
     | `cyclotomic::NttSpectrum` | Returned by `.forward(...)` or `.pointwise_product(...)` | `.evaluations()`. |
-    | [`ecc::PrimeCurve`](../../crates/cs/crypto/src/ecc.rs) | `PrimeCurve::new(field, a, b)` | `.field()`, `.coefficients()`, `.identity()`, `.point(x, y)`, `.add(&p, &q)`, `.double(&p)`, `.negate(&p)`, `.scalar_mul(&p, &scalar)`, `.point_order(&p, bound)`, `.extend(field)`, `.weil_pairing(&p, &q, order)`, `.tate_pairing(&p, &q, order)`, `.velu_isogeny(kernel)`, `.division_polynomial(index)`. |
+    | [`ecc::PrimeCurve`](../../crates/cs/crypto/src/ecc/mod.rs) | `PrimeCurve::new(field, a, b)` | `.field()`, `.coefficients()`, `.identity()`, `.point(x, y)`, `.add(&p, &q)`, `.double(&p)`, `.negate(&p)`, `.scalar_mul(&p, &scalar)`, `.point_order(&p, bound)`, `.extend(field)`, `.weil_pairing(&p, &q, order)`, `.tate_pairing(&p, &q, order)`, `.velu_isogeny(kernel)`, `.division_polynomial(index)`. |
     | `ecc::PrimePoint` | Returned by `.point(...)`, `.identity()`, or a point operation | `.curve()`, `.coordinates()`, `.is_identity()`. |
     | `ecc::ExtensionCurve` | `ExtensionCurve::new(field, a, b)`; also returned by `.extend(field)` | `.field()`, `.coefficients()`, `.identity()`, `.point(x, y)`, `.embed_prime(&p)`, `.add(&p, &q)`, `.double(&p)`, `.negate(&p)`, `.scalar_mul(&p, &scalar)`, `.point_order(&p, bound)`, `.weil_pairing(&p, &q, order)`, `.tate_pairing(&p, &q, order)`. |
     | `ecc::ExtensionPoint` | Returned by `.point(...)`, `.identity()`, `.embed_prime(...)`, or a point operation | `.curve()`, `.coordinates()`, `.is_identity()`. |
     | `ecc::VeluIsogeny` | `VeluIsogeny::from_generator(&generator, order)`; also returned by `.velu_isogeny(kernel)` | `.source()`, `.target()`, `.kernel()`, `.degree()`, `.evaluate(&point)`. |
     | `ecc::DivisionPolynomial` | Returned by `.division_polynomial(index)` | `.x_polynomial()`, `.has_two_y_factor()`. |
-    | [`zk::R1csSystem`](../../crates/cs/crypto/src/zk.rs) | `R1csSystem::new(field, wire_count, constraints)` | `.field()`, `.wire_count()`, `.constraint_count()`, `.is_satisfied(witness)`, `.to_qap()`, `.find_underconstrained_witnesses(fixed, limits)`. |
+    | [`zk::R1csSystem`](../../crates/cs/crypto/src/zk/mod.rs) | `R1csSystem::new(field, wire_count, constraints)` | `.field()`, `.wire_count()`, `.constraint_count()`, `.is_satisfied(witness)`, `.to_qap()`, `.find_underconstrained_witnesses(fixed, limits)`. |
     | `zk::R1csConstraint` | `R1csConstraint::new(left, right, output)` | Each form is a `zk::LinearForm`, a list of `(wire, coefficient)` pairs. |
     | `zk::WitnessMultiplicity` | Returned by `.find_underconstrained_witnesses(...)` | Match `NoWitness`, `Unique { witness }`, or `Underconstrained { first, second }`. |
     | `zk::Qap` | `Qap::from_r1cs(&system)`; also returned by `.to_qap()` | `.vanishing()`, `.wire_polynomials(wire)`, `.witness_polynomials(witness)`, `.witness_quotient(witness)`. |
     | `zk::QapPolynomials` | Returned by `.wire_polynomials(...)` or `.witness_polynomials(...)` | `.left()`, `.right()`, `.output()`. |
-    | [`zk::PlonkishCircuit`](../../crates/cs/crypto/src/zk/table.rs) | `PlonkishCircuit::new(field, rows, advice_columns, fixed_columns, instance_columns)` | `.add_gate(rows, polynomial)`, `.add_copy(left, right)`, `.add_lookup(rows, query, table)`, `.is_satisfied(public, private)`, `.find_underconstrained_witnesses(public, limits)`. Uses `zk::ActiveRows`, `zk::TableCell`, and `zk::TablePolynomial`. |
+    | [`zk::PlonkishCircuit`](../../crates/cs/crypto/src/zk/table/mod.rs) | `PlonkishCircuit::new(field, rows, advice_columns, fixed_columns, instance_columns)` | `.add_gate(rows, polynomial)`, `.add_copy(left, right)`, `.add_lookup(rows, query, table)`, `.is_satisfied(public, private)`, `.find_underconstrained_witnesses(public, limits)`. Uses `zk::ActiveRows`, `zk::TableCell`, and `zk::TablePolynomial`. |
     | `zk::AirCircuit` | `AirCircuit::new(field, rows, trace_columns, public_inputs)` | `.add_transition(polynomial)`, `.add_boundary(row, polynomial)`, `.is_satisfied(public, private)`, `.find_underconstrained_witnesses(public, limits)`. Both table audits return `WitnessMultiplicity` on success. |
     | [`coding::LinearCode`](../../crates/cs/crypto/src/coding/linear.rs) | `LinearCode::from_generator(field, length, generator)` | `.field()`, `.length()`, `.dimension()`, `.generator_rref()`, `.pivot_columns()`, `.parity_check()`, `.dual()`, `.encode(message)`, `.syndrome(word)`, `.minimum_distance(budget)`. |
     | `coding::DistanceBudget` | `DistanceBudget::new(max_codewords)` | Exhaustive search budget for `.minimum_distance(...)`. |
@@ -301,10 +301,10 @@ See the [`symrs.crypto` module](../../python/symrs/crypto.py) and [domain stubs]
 ### Verification, benchmarks, and demos
 
 - Rust: `cargo test -p symrs-crypto`. See [LLL/BKZ certificates](../../crates/cs/crypto/src/lattice/tests.rs), [NTT vs. schoolbook](../../crates/cs/crypto/src/cyclotomic.rs),
-  [pairing and Vélu fixtures](../../crates/cs/crypto/src/ecc/tests.rs), [audit enumeration and QAP divisibility](../../crates/cs/crypto/src/zk/tests.rs),
-  and the [small-code nearest-codeword oracle](../../crates/cs/crypto/src/coding/reed_solomon_tests.rs).
+  [pairing and Vélu fixtures](../../crates/cs/crypto/src/ecc/mod.rs), [audit enumeration and QAP divisibility](../../crates/cs/crypto/src/zk/tests.rs),
+  and the [small-code nearest-codeword oracle](../../crates/cs/crypto/src/coding/reed_solomon.rs).
   See also [exact lattice optimality and replay](../../crates/cs/crypto/src/lattice/tests.rs#L421) and
-  [PlonKish/AIR table audits](../../crates/cs/crypto/src/zk/table/tests.rs).
+  [PlonKish/AIR table audits](../../crates/cs/crypto/src/zk/table/mod.rs).
 - Python: `python -m pytest python/tests/test_crypto.py` checks the [bound APIs](../../python/tests/test_crypto.py), including validation and budgets.
   [Exact lattice and table bindings](../../python/tests/test_dom_verify_crypto.py) have additional tests.
 - Demo: [Algebra, geometry, and crypto](../../demos/algebra_geometry_crypto.py#L110) covers lattices, fields, NTT, Vélu, R1CS, and Reed–Solomon.

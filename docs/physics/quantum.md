@@ -228,13 +228,13 @@ The indexed Wick representation and the separate [fixed-mode operator algebra](.
 
     Module paths below are relative to `symrs_quantum`. Fallible operations return typed errors; budget exhaustion does not return a partial result.
 
-    The Rust [fermion encodings](../../crates/physics/quantum/src/manybody/fermion_encoding.rs), [CCSD](../../crates/physics/quantum/src/manybody/coupled_cluster.rs), and [Schrieffer–Wolff](../../crates/physics/quantum/src/manybody/schrieffer_wolff.rs) take an explicit resource limit; their Python wrappers use defaults. See also the native [Lindblad](../../crates/physics/quantum/src/qinfo/lindblad.rs), [T-count](../../crates/physics/quantum/src/qinfo/zx/t_count.rs), [QEC](../../crates/physics/quantum/src/qinfo/qec.rs), and [SDP/NPA](../../crates/physics/quantum/src/qkd/sdp.rs) entry points. Rust supports constructing and editing ZX graphs and extracting supported circuit-form diagrams; the Python facade constructs diagrams from circuits but has no graph-building or extraction API.
+    The Rust [fermion encodings](../../crates/physics/quantum/src/manybody/fermion_encoding.rs), [CCSD](../../crates/physics/quantum/src/manybody/coupled_cluster.rs), and [Schrieffer–Wolff](../../crates/physics/quantum/src/manybody/schrieffer_wolff.rs) take an explicit resource limit; their Python wrappers use defaults. See also the native [Lindblad](../../crates/physics/quantum/src/qinfo/lindblad/mod.rs), [T-count](../../crates/physics/quantum/src/qinfo/zx/t_count.rs), [QEC](../../crates/physics/quantum/src/qinfo/qec.rs), and [SDP/NPA](../../crates/physics/quantum/src/qkd/sdp/mod.rs) entry points. Rust supports constructing and editing ZX graphs and extracting supported circuit-form diagrams; the Python facade constructs diagrams from circuits but has no graph-building or extraction API.
 
     **Types & Methods**
 
     | Type | Constructors | Key Methods |
     | --- | --- | --- |
-    | [`manybody::second_quant::Index`](../../crates/physics/quantum/src/manybody/second_quant.rs#L23) | `Index::concrete(space, orbital)`, `Index::free(space, label)`, `Index::dummy(space, label)` | `.space()`, `.is_dummy()`. Rust counterpart to Python `Orbital`. |
+    | [`manybody::second_quant::Index`](../../crates/physics/quantum/src/manybody/second_quant/mod.rs#L23) | `Index::concrete(space, orbital)`, `Index::free(space, label)`, `Index::dummy(space, label)` | `.space()`, `.is_dummy()`. Rust counterpart to Python `Orbital`. |
     | `manybody::second_quant::OrbitalSpace` | `General`, `Occupied`, `Virtual` | Select the allowed orbital space of an index. |
     | `manybody::second_quant::Statistics` | `Fermionic`, `Bosonic` | Select fermionic anticommutation or bosonic commutation. |
     | `manybody::second_quant::Vacuum` | `True`, `Fermi` | Select the reference for normal ordering and expectation values. |
@@ -258,12 +258,12 @@ The indexed Wick representation and the separate [fixed-mode operator algebra](.
     | `qinfo::stabilizer::Measurement` | `PlusOne`, `MinusOne`, `Random` | Returned by `.measurement(observable)` without collapse. |
     | [`qinfo::circuit::Circuit`](../../crates/physics/quantum/src/qinfo/circuit.rs#L35) | `Circuit::new(qubits)` | `.push(gate)`, `.qubit_count()`, `.gates()`, `.add_global_phase(angle)`, `.global_phase_expression()`, `.simplified()`, `.to_zx()`, `.statevector()`, `.unitary()`, `.expectation(observable)`, `.parameter_shift_gradient(observable, variable)`. |
     | `qinfo::circuit::Gate` | `H(qubit)`, `X(qubit)`, `Y(qubit)`, `Z(qubit)`, `Rx(qubit, angle)`, `Ry(qubit, angle)`, `Rz(qubit, angle)`, `Phase(qubit, angle)`, `Cnot(control, target)`, `Cz(control, target)`, `CRz(control, target, angle)` | Append a gate with `circuit.push(gate)`. |
-    | [`qinfo::zx::ZxDiagram`](../../crates/physics/quantum/src/qinfo/zx.rs) | `ZxDiagram::new(inputs, outputs)`, `ZxDiagram::from_circuit(&circuit)` or `circuit.to_zx()` | `.input(index)`, `.output(index)`, `.add_spider(color, angle)`, `.add_pi_spider(color, turns)`, `.connect(lhs, rhs, kind)`, `.color_change(vertex)`; `.apply_rule(rule)`, `.fuse_spiders()`, `.remove_identities()`, `.simplify()`, `.simplify_zx(max_steps)`; `.to_matrix()`, `.to_circuit()`. |
+    | [`qinfo::zx::ZxDiagram`](../../crates/physics/quantum/src/qinfo/zx/mod.rs) | `ZxDiagram::new(inputs, outputs)`, `ZxDiagram::from_circuit(&circuit)` or `circuit.to_zx()` | `.input(index)`, `.output(index)`, `.add_spider(color, angle)`, `.add_pi_spider(color, turns)`, `.connect(lhs, rhs, kind)`, `.color_change(vertex)`; `.apply_rule(rule)`, `.fuse_spiders()`, `.remove_identities()`, `.simplify()`, `.simplify_zx(max_steps)`; `.to_matrix()`, `.to_circuit()`. |
     | `qinfo::zx::VertexId` | Returned by `.input(index)`, `.output(index)`, and spider insertion. | Identifies a boundary or spider in its diagram. |
     | `qinfo::zx::SpiderColor` | `Z`, `X` | Select the spider basis. |
     | `qinfo::zx::EdgeKind` | `Plain`, `Hadamard` | Select the edge tensor. |
     | `qinfo::zx::ZxRule` | `SpiderFusion`, `IdentityRemoval`, `Copy`, `Hopf`, `Bialgebra`, `LocalComplementation`, `Pivot` | Select a rewrite for `.apply_rule(rule)`. |
-    | [`qkd::channels::Probability`](../../crates/physics/quantum/src/qkd/channels.rs#L78) | `Probability::new(value)` | Pass a checked or guarded parameter to state and channel factories. |
+    | [`qkd::channels::Probability`](../../crates/physics/quantum/src/qkd/channels/mod.rs#L78) | `Probability::new(value)` | Pass a checked or guarded parameter to state and channel factories. |
     | `qkd::channels::PureState` | `PureState::new(amplitudes)` from normalized `(real, imaginary)` pairs. | `.dimension()`. |
     | `qkd::channels::DensityMatrix` | `DensityMatrix::from_pure(&ket)`, `DensityMatrix::from_factor(real, imag)`, `DensityMatrix::werner(&p)` | `.dimension()`, `.entry(row, column)`, `.partial_trace(dimensions, traced)`, `.purity()`, `.fidelity_pure(&ket)`, `.apply_channel(&channel)`. |
     | `qkd::channels::KrausMap` | `KrausMap::new(operators)` from pairs of real and imaginary matrices; `KrausMap::depolarizing(&p)`, `KrausMap::dephasing(&p)`, `KrausMap::amplitude_damping(&p)`, `KrausMap::bit_flip(&p)`, `KrausMap::phase_flip(&p)` | `.trace_preservation()`, `.domain_conditions()`, `.apply(&state)`. |
@@ -293,7 +293,7 @@ The indexed Wick representation and the separate [fixed-mode operator algebra](.
     | `clebsch_gordan(spins, twice_m, limits)` | `manybody::angular_momentum`: evaluate the exact coupling coefficient. |
     | `wigner_6j(rows, limits)` | `manybody::angular_momentum`: evaluate the exact 6j symbol. |
     | `wigner_9j(rows, limits)` | `manybody::angular_momentum`: evaluate the exact 9j symbol. |
-    | `binary_entropy(probability)` | [`qkd::protocols`](../../crates/physics/quantum/src/qkd/protocols.rs): evaluate binary Shannon entropy. |
+    | `binary_entropy(probability)` | [`qkd::protocols`](../../crates/physics/quantum/src/qkd/protocols/mod.rs): evaluate binary Shannon entropy. |
     | `bb84_key_fraction(qber)` | `qkd::protocols`: evaluate the ideal asymptotic BB84 key fraction. |
     | `six_state_bell_spectrum(qber)` | `qkd::protocols`: construct the symmetric depolarizing Bell-state spectrum. |
     | `six_state_key_fraction(qber)` | `qkd::protocols`: evaluate the asymptotic Six-State key fraction. |
@@ -394,7 +394,7 @@ The indexed Wick representation and the separate [fixed-mode operator algebra](.
 
 - Rust: `cargo test -p symrs-quantum`. [Wick tests](../../crates/physics/quantum/src/manybody/wick.rs) compare with a two-mode Fock-space calculation; [BCH/Magnus tests](../../crates/physics/quantum/src/manybody/bch.rs) use a matrix logarithm and a Dyson-series logarithm; [spin tests](../../crates/physics/quantum/src/manybody/angular_momentum.rs) cover exact coupling orthogonality and the Biedenharn–Elliott identity.
 - Circuit checks: [Pauli/tableau basis-action tests](../../crates/physics/quantum/src/qinfo/stabilizer.rs), [parameter-shift and width-limit tests](../../crates/physics/quantum/src/qinfo/circuit.rs), and [ZX scalar-preserving rewrites and round trips](../../crates/physics/quantum/src/qinfo/zx/tests.rs).
-- Communication checks: [channel certification and guarded-state tests](../../crates/physics/quantum/src/qkd/channels_tests.rs), [protocol endpoints and threshold certificates](../../crates/physics/quantum/src/qkd/protocols/tests.rs), and [NPA moment identification and exact SOS](../../crates/physics/quantum/src/qkd/npa.rs).
+- Communication checks: [channel certification and guarded-state tests](../../crates/physics/quantum/src/qkd/channels/tests.rs), [protocol endpoints and threshold certificates](../../crates/physics/quantum/src/qkd/protocols/mod.rs), and [NPA moment identification and exact SOS](../../crates/physics/quantum/src/qkd/npa.rs).
 - Python: `.venv/bin/python -m pytest python/tests/test_quantum.py -q` runs the [binding regressions](../../python/tests/test_quantum.py). Run `.venv/bin/python demos/physics_gr_quantum.py` for the [physics and quantum demonstration](../../demos/physics_gr_quantum.py).
 - The [extended quantum binding regressions](../../python/tests/test_dom_quantum.py) check phased fermion encodings, perturbation gaps, CCSD projections, Lindblad guards and stationary statuses, atomic ZX optimization, CSS logical pairs and distance, and numerical SDP/NPA witnesses.
 - The [crate manifest](../../crates/physics/quantum/Cargo.toml) does not declare a quantum benchmark target. The oracle checks above are correctness tests, not timings.

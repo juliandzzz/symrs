@@ -5,10 +5,6 @@ edition = "2024"
 description = "Exact symbolic algebra, calculus, solvers, special functions, and numerics"
 license = "MIT"
 
-[[bench]]
-harness = false
-name = "eval_streaming"
-
 [dependencies]
 num-bigint = "0.4"
 num-rational = "0.4"

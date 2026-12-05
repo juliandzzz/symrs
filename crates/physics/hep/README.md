@@ -86,7 +86,7 @@ assert_eq!(critical.count().expect("finite critical algebra"), 1);
 
 ```sh
 cargo test -p symrs-hep
-cargo bench -p symrs-hep --bench ibp_reduction --bench graph_ibp
+cargo bench -p symrs-benches --bench ibp_reduction --bench graph_ibp
 ```
 
 See [AGENTS.md](../../../AGENTS.md) for workspace contributor checks.

@@ -5,8 +5,7 @@ use num_rational::BigRational;
 use num_traits::{One, Zero};
 use symrs_core::Expr;
 
-use super::coefficient::Coefficient;
-use super::{KerrMode, exact, q};
+use super::{Coefficient, KerrMode, exact, q};
 
 /// Static future-horizon solution, normalized after stripping the ingoing factor.
 ///

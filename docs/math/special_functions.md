@@ -257,7 +257,7 @@ True
 ### Verification & Further Reading
 
 - **Exact values, guards, and errors:** the Rust [`special` integration-test target](../../crates/symrs/tests/special/main.rs) includes [constructor and calculus checks](../../crates/symrs/tests/special/layer.rs), [orthogonal-polynomial identities](../../crates/symrs/tests/special/orthogonal.rs), and [RUBI-head and elliptic-convention regressions](../../crates/symrs/tests/special/rubi_heads.rs). Run with `cargo test -p symrs --test special`.
-- **Trig:** the [ergonomic API tests](../../crates/symrs/tests/ergonomic_api.rs) cover exact angles; the [trig unit tests](../../crates/symrs/src/math/simplify/trig_identity_tests.rs) check pole preservation and transactional limits.
+- **Trig:** the [ergonomic API tests](../../crates/symrs/tests/ergonomic_api.rs) cover exact angles; the [trig unit tests](../../crates/symrs/src/math/simplify/trig_identity.rs) check pole preservation and transactional limits.
 - **Independent references:** Rust [Gamma/zeta/elliptic](../../crates/symrs/tests/special/core.rs), [Bessel](../../crates/symrs/tests/special/bessel.rs), and [special-integral](../../crates/symrs/tests/special/integrals.rs) tests compare sampled binary64 results against stored mpmath values. Python [symbolic parity](../../python/tests/test_special.py), [derivative and branch parity](../../python/tests/test_special_rubi_heads.py), and [numerics and polynomial tests](../../python/tests/test_special_numerics_and_vegas.py) compare selected cases with SymPy.
 
 [Documentation Index](../index.md)

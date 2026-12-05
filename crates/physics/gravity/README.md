@@ -3,7 +3,7 @@
 `symrs-gravity` computes perturbation equations and observables from exact rational numbers and symbolic expressions. A separate high-precision continued-fraction solver checks the fundamental Schwarzschild quasinormal frequency.
 
 ```sh
-cargo run -p symrs-gravity --example schwarzschild
+cargo run -p symrs-examples --example schwarzschild
 cargo test -p symrs-gravity --all-targets
 ```
 

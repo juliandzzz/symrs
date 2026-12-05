@@ -4,8 +4,7 @@ use num_rational::BigRational;
 use num_traits::{One, Zero};
 use symrs_core::Expr;
 
-use super::coefficient::Coefficient;
-use super::{KerrMode, ResponseError, Spin, q};
+use super::{Coefficient, KerrMode, ResponseError, Spin, q};
 
 /// Ingoing Mano–Suzuki–Takasugi solution through `ε²`, where `ε = 2Mω`.
 ///

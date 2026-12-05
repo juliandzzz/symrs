@@ -196,7 +196,7 @@ $$
     | --- | --- | --- |
     | [`ExprExt`](../../crates/symrs/src/expr_ext.rs) | Implemented for `Expr`; import `symrs::prelude::ExprExt`. | `.diff(variable)`, `.limit(variable, target)`, `.series(variable, point, order)`, `.integrate(variable)`. The variable accepts a name such as `"x"`. `.integrate` is the guarded native route, not RUBI. |
     | [`TaylorSeries`](../../crates/symrs/src/math/analysis/series.rs) | Returned by `expr.series(...)` or `taylor_series(...)`. | `.center()`, `.order()`, `.coefficients()`, `.coefficient(degree)`, `.domain_conditions()`, `.to_expr()`. |
-    | [`LaurentSeries`](../../crates/symrs/src/math/analysis/laurent.rs) | Returned by `laurent_series(...)`. | `.order()`, `.lowest_exponent()`, `.remainder_order()`, `.coefficients()`, `.coefficient(exponent)`, `.domain()`, `.domain_conditions()`, `.to_expr()`. |
+    | [`LaurentSeries`](../../crates/symrs/src/math/analysis/laurent/mod.rs) | Returned by `laurent_series(...)`. | `.order()`, `.lowest_exponent()`, `.remainder_order()`, `.coefficients()`, `.coefficient(exponent)`, `.domain()`, `.domain_conditions()`, `.to_expr()`. |
     | [`AsymptoticSeries`](../../crates/symrs/src/math/analysis/multivariate_series.rs) | `AsymptoticSeries::new(...)`, `::from_expr(...)`, or use the `asymptotic_series` function. | `.variable()`, `.coefficient(exponent)`, `.remainder()`, `.add(...)`, `.sub(...)`, `.mul(...)`, `.div(...)`, `.pow(...)`, `.compose(...)`, `.differentiate()`, `.integrate()`, `.truncate(...)`, `.remove_o()`, `.to_expr()`. |
     | `BigO` | `BigO::new(order)` | `.order()`. |
     | `MultivariateTaylorSeries` | Returned by `multivariate_taylor(...)`. | `.point()`, `.remainder_order()`, `.to_expr()`. |
@@ -219,7 +219,7 @@ $$
     | `IntegrateStop` | Access via `result.stop()`. | Inspect why integration stopped, such as a work limit or a cycle. |
     | [`IntegrationTrace`](../../crates/integrate/src/trace.rs) | Available via `result.trace()` when enabled. | `.steps()`, `.len()`. |
     | `IntegrationStep` | Entries of `trace.steps()`. | `.rule_id()`, `.priority()`, `.depth()`, `.bindings()`, `.input()`, `.output()`. |
-    | [`VerificationMode`](../../crates/integrate/src/verification.rs) | `Off`, `Symbolic`, `Numeric`, `Both` | Select which post-hoc verification checks to request. |
+    | [`VerificationMode`](../../crates/integrate/src/verification/mod.rs) | `Off`, `Symbolic`, `Numeric`, `Both` | Select which post-hoc verification checks to request. |
     | `VerificationReport` | Available via `result.verification()` when requested. | `.symbolic_certified()`, `.numeric()`, `.is_verified()`. |
 
     ##### Free Functions
@@ -292,20 +292,20 @@ The [external oracle audits](../BENCHMARKS.md#part-iii-external-industrial-oracl
 
 | Evidence | What it checks |
 | --- | --- |
-| [Differentiation tests](../../crates/symrs/src/math/analysis/calculus/tests/mod.rs), [Taylor tests](../../crates/symrs/src/math/analysis/series_tests.rs), [Laurent tests](../../crates/symrs/src/math/analysis/laurent_tests.rs), [limit tests](../../crates/symrs/src/math/analysis/limits/tests/mod.rs), [definite tests](../../crates/symrs/src/math/integration/definite/tests.rs) | Domain propagation, exact coefficients, signed limits, finite interval certificates, and rejection cases. |
+| [Differentiation tests](../../crates/symrs/src/math/analysis/calculus/tests/mod.rs), [Taylor tests](../../crates/symrs/src/math/analysis/series.rs), [Laurent tests](../../crates/symrs/src/math/analysis/laurent/mod.rs), [limit tests](../../crates/symrs/src/math/analysis/limits/tests/mod.rs), [definite tests](../../crates/symrs/src/math/integration/definite/mod.rs) | Domain propagation, exact coefficients, signed limits, finite interval certificates, and rejection cases. |
 | [Rust transform and residue suite](../../crates/symrs/tests/integral_transforms_and_residues.rs), [Python transform and residue suite](../../python/tests/test_transforms_and_residues.py) | Transform pairs and normalization, contour selection, non-meromorphic rejection, multivariate total degree, and formal Big-O. |
 | [RUBI compiler](../../crates/integrate/tools/rubi_full_compile.py), [generated manifest](../../crates/integrate/src/rubi_ir/generated/sources.tsv), [MIT license](../../crates/integrate/tools/RUBI-LICENSE) | Offline rule lowering, per-source counts, and quarantined rules. |
 | [RUBI corpus audit](../../crates/integrate/tests/rubi_full_corpus.rs), [pinned witness data](../../crates/integrate/tests/rubi_full_corpus_cases.tsv) | Exercises all nine source chapters, compares one and four Rayon threads, checks that the original core does not solve the witnesses, and uses derivative evidence or independent quadrature where applicable. Sampling and quadrature are numerical checks. |
 | [Symbolic differentiation oracle](../../crates/symrs/src/math/analysis/calculus/tests/rational_oracle.rs), [Python integration and simplification suite](../../python/tests/test_integration_and_simplification.py) | Rational derivative checks and independent SymPy comparison of returned primitives; batch order, verification modes, and limit behavior. |
-| [Throughput bench](../../crates/integrate/benches/throughput.rs), [dispatch bench](../../crates/integrate/benches/rubi_dispatch.rs), [SymPy comparison](../../scripts/bench_sympy_vs_symrs.py) | Integration throughput and indexed dispatch; the Python benchmark compares Taylor and batch integration against SymPy. |
+| [Throughput bench](../../benches/throughput.rs), [dispatch bench](../../benches/rubi_dispatch.rs), [SymPy comparison](../../scripts/bench_sympy_vs_symrs.py) | Integration throughput and indexed dispatch; the Python benchmark compares Taylor and batch integration against SymPy. |
 
 From the repository root:
 
 ```sh
 cargo test -p symrs --test integral_transforms_and_residues
 cargo test -p symrs-integrate --test rubi_full_corpus
-cargo bench -p symrs-integrate --bench throughput
-cargo bench -p symrs-integrate --bench rubi_dispatch
+cargo bench -p symrs-benches --bench throughput
+cargo bench -p symrs-benches --bench rubi_dispatch
 .venv/bin/python -m pytest python/tests/test_transforms_and_residues.py python/tests/test_integration_and_simplification.py
 ```
 

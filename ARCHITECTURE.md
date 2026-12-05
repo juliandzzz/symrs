@@ -6,7 +6,7 @@ This document defines the pure virtual Cargo workspace topology (32 workspace cr
 
 ```text
 symrs/ (MIT)
-├── Cargo.toml                     # Pure virtual [workspace] (32 crates; excludes crates/python)
+├── Cargo.toml                     # Pure virtual [workspace] (32 library crates + benches/ + examples/; excludes crates/python)
 ├── pyproject.toml                 # Root maturin build config for Python package `symrs` (`symrs._symrs`)
 ├── crates/
 │   ├── core/                      # DP1 (`symrs-core`): Expr DAG, exact Q, DomainCondition, SymbolRegistry, AC/seq/alt/opt matching, AlgebraicRewrite, Rayon Transformer
@@ -48,6 +48,8 @@ symrs/ (MIT)
 │   │   ├── crnt/                  # `symrs-crnt`: Mass-action ODEs, conservation laws, Feinberg deficiency, complex balance, minimal siphons, multistationarity/Hopf
 │   │   └── bio/                   # `symrs-bio`: Phylogenetics/Hadamard/F4 invariants, Kimura/coalescent/LD popgen, King-Altman/EFMs/Telegraph CME/PK-PD, NGM R0/ecology, Zimm-Bragg/RNA/WLC/neural/cable
 │   └── python/                    # `symrs-python` (standalone): PyO3 abi3 bindings in src/math/, src/compute/, and src/domains/{physics,cs,engineering,bioscience}/
+├── benches/                       # `symrs-benches` (publish = false): all standalone Rust kernel benchmarks (harness = false)
+├── examples/                      # `symrs-examples` (publish = false): standalone Rust examples (incl. optional MPI smoke)
 ├── python/symrs/                  # Ergonomic Python package, .pyi type stubs, and py.typed marker
 ├── docs/                          # 1:1 mirrored domain guides (math/, compute/, physics/, cs/, engineering/, bioscience/), live SVG figures, MkDocs site
 └── skills/symrs/                  # Installable AI user skill for SymPy -> symrs migration

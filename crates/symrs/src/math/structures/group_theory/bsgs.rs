@@ -1,18 +1,10 @@
 //! Exact permutation groups represented by deterministic Schreier–Sims chains.
 
-use std::collections::TryReserveError;
-
+use crate::math::permutation_group::Permutation;
 use num_bigint::BigUint;
 use num_traits::ToPrimitive;
+use std::collections::TryReserveError;
 use thiserror::Error;
-
-use crate::math::permutation_group::Permutation;
-
-#[path = "bsgs_chain.rs"]
-mod chain;
-
-use self::chain::StabilizerChain;
-pub(super) use self::chain::compose_same_degree;
 
 /// A permutation group on `0..degree`, stored as a base and strong generating set.
 ///
@@ -319,6 +311,540 @@ impl PointClasses {
     }
 }
 
+#[derive(Clone, Debug)]
+struct StabilizerChain {
+    base: Vec<usize>,
+    levels: Vec<Transversal>,
+    strong_generators: Vec<Permutation>,
+}
+
+impl StabilizerChain {
+    fn new(degree: usize, generators: &[Permutation], first: Option<usize>) -> Self {
+        let mut chain = Self {
+            base: Vec::new(),
+            levels: Vec::new(),
+            strong_generators: Vec::new(),
+        };
+        let mut pending = Vec::new();
+        if let Some(point) = first {
+            chain.base.push(point);
+            chain.levels.push(Transversal::new(degree, point));
+            pending.push(Vec::new());
+        }
+        let mut images = vec![0; degree];
+        for generator in generators {
+            images.copy_from_slice(generator.images());
+            if let Some(depth) = chain.sift(0, &mut images) {
+                chain.insert_residue(depth, &images, &mut pending);
+            }
+        }
+        chain.complete(&mut pending, &mut images);
+        chain
+    }
+
+    fn base(&self) -> &[usize] {
+        &self.base
+    }
+
+    fn strong_generators(&self) -> &[Permutation] {
+        &self.strong_generators
+    }
+
+    fn contains(&self, permutation: &Permutation) -> bool {
+        self.sift(0, &mut permutation.images().to_vec()).is_none()
+    }
+
+    fn without_first(&self) -> Self {
+        let point = self.base[0];
+        Self {
+            base: self.base[1..].to_vec(),
+            levels: self.levels[1..].to_vec(),
+            strong_generators: self
+                .strong_generators
+                .iter()
+                .filter(|generator| generator.images()[point] == point)
+                .cloned()
+                .collect(),
+        }
+    }
+
+    fn orbit_sizes(&self) -> impl Iterator<Item = usize> + '_ {
+        self.levels.iter().map(|level| level.representatives.len())
+    }
+
+    fn enumerate_products(&self, degree: usize, elements: &mut Vec<Permutation>) {
+        enumerate(Permutation::identity(degree), &self.levels, elements);
+    }
+
+    fn random_product(&self, degree: usize, mut next_u64: impl FnMut() -> u64) -> Permutation {
+        self.levels
+            .iter()
+            .fold(Permutation::identity(degree), |prefix, level| {
+                let index = random_index(level.representatives.len(), &mut next_u64);
+                compose_same_degree(&prefix, &level.representatives[index].forward)
+            })
+    }
+
+    // A residue at depth i fixes the first i base points. Depth base.len()
+    // denotes a nonidentity residue that needs a new base point.
+    fn sift(&self, start: usize, images: &mut [usize]) -> Option<usize> {
+        for (depth, (&point, level)) in self.base.iter().zip(&self.levels).enumerate().skip(start) {
+            let image = images[point];
+            if image == point {
+                continue;
+            }
+            let Some(index) = level.by_point[image] else {
+                return Some(depth);
+            };
+            let inverse = level.representatives[index].inverse.images();
+            for image in &mut *images {
+                *image = inverse[*image];
+            }
+        }
+        images
+            .iter()
+            .copied()
+            .ne(0..images.len())
+            .then_some(self.base.len())
+    }
+
+    fn insert_residue(
+        &mut self,
+        depth: usize,
+        images: &[usize],
+        pending: &mut Vec<Vec<SchreierCursor>>,
+    ) {
+        if depth == self.base.len() {
+            let point = first_moved_point(images)
+                .expect("sifting through the full base found a nonidentity residue");
+            self.base.push(point);
+            self.levels.push(Transversal::new(images.len(), point));
+            pending.push(Vec::new());
+        }
+        let generator = self.strong_generators.len();
+        self.strong_generators
+            .push(Permutation::new(images.to_vec()).expect("sifting preserves bijectivity"));
+        for (level, cursors) in pending[..=depth].iter_mut().enumerate() {
+            cursors.push(SchreierCursor {
+                generator,
+                checked: 0,
+            });
+            self.levels[level].extend(self.base[level], &self.strong_generators, cursors);
+        }
+    }
+
+    // Schreier generators only need to be tested once: representatives do
+    // not change, and a failed strip becomes successful on inserting its residue.
+    fn complete(&mut self, pending: &mut Vec<Vec<SchreierCursor>>, images: &mut [usize]) {
+        let mut end = self.base.len();
+        while end != 0 {
+            let level = end - 1;
+            if let Some(depth) = self.schreier_deficit(level, &mut pending[level], images) {
+                self.insert_residue(depth, images, pending);
+                end = depth + 1;
+            } else {
+                end = level;
+            }
+        }
+    }
+
+    fn schreier_deficit(
+        &self,
+        depth: usize,
+        pending: &mut [SchreierCursor],
+        images: &mut [usize],
+    ) -> Option<usize> {
+        let point = self.base[depth];
+        let level = &self.levels[depth];
+        for cursor in pending {
+            let generator = self.strong_generators[cursor.generator].images();
+            while cursor.checked < level.representatives.len() {
+                let origin = cursor.checked;
+                cursor.checked += 1;
+                let from = level.representatives[origin].forward.images();
+                let image = generator[from[point]];
+                if origin == 0 && image == point {
+                    continue; // This generator already belongs to the next stabilizer.
+                }
+                let target = level.by_point[image].expect("orbit is closed under its generators");
+                let inverse = level.representatives[target].inverse.images();
+                for (out, &from_image) in images.iter_mut().zip(from) {
+                    *out = inverse[generator[from_image]];
+                }
+                if let Some(deficit) = self.sift(depth + 1, images) {
+                    return Some(deficit);
+                }
+            }
+        }
+        None
+    }
+}
+
+fn first_moved_point(images: &[usize]) -> Option<usize> {
+    images
+        .iter()
+        .enumerate()
+        .position(|(point, &image)| point != image)
+}
+
+struct SchreierCursor {
+    generator: usize,
+    checked: usize,
+}
+
+#[derive(Clone, Debug)]
+struct Transversal {
+    by_point: Vec<Option<usize>>,
+    representatives: Vec<Representative>,
+}
+
+impl Transversal {
+    fn new(degree: usize, point: usize) -> Self {
+        let mut by_point = vec![None; degree];
+        by_point[point] = Some(0);
+        Self {
+            by_point,
+            representatives: vec![Representative::new(Permutation::identity(degree))],
+        }
+    }
+
+    fn extend(&mut self, point: usize, generators: &[Permutation], cursors: &[SchreierCursor]) {
+        let previous_len = self.representatives.len();
+        let new_generator = generators
+            .last()
+            .expect("an orbit is extended after inserting a generator");
+        for origin in 0..previous_len {
+            self.discover(point, origin, new_generator);
+        }
+        let mut origin = previous_len;
+        while origin < self.representatives.len() {
+            for cursor in cursors {
+                self.discover(point, origin, &generators[cursor.generator]);
+            }
+            origin += 1;
+        }
+    }
+
+    fn discover(&mut self, point: usize, origin: usize, generator: &Permutation) {
+        let from = &self.representatives[origin].forward;
+        let image = generator.images()[from.images()[point]];
+        if self.by_point[image].is_none() {
+            self.by_point[image] = Some(self.representatives.len());
+            self.representatives
+                .push(Representative::new(compose_same_degree(generator, from)));
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct Representative {
+    forward: Permutation,
+    inverse: Permutation,
+}
+
+impl Representative {
+    fn new(forward: Permutation) -> Self {
+        Self {
+            inverse: forward.inverse(),
+            forward,
+        }
+    }
+}
+
+fn enumerate(prefix: Permutation, levels: &[Transversal], elements: &mut Vec<Permutation>) {
+    if let Some((level, rest)) = levels.split_first() {
+        for representative in &level.representatives {
+            enumerate(
+                compose_same_degree(&prefix, &representative.forward),
+                rest,
+                elements,
+            );
+        }
+    } else {
+        elements.push(prefix);
+    }
+}
+
+fn random_index(len: usize, next_u64: &mut impl FnMut() -> u64) -> usize {
+    let bound = len as u64;
+    // Discard the first 2^64 mod bound words so each residue has the same count.
+    let threshold = bound.wrapping_neg() % bound;
+    loop {
+        let word = next_u64();
+        if word >= threshold {
+            return (word % bound) as usize;
+        }
+    }
+}
+
+pub(super) fn compose_same_degree(left: &Permutation, right: &Permutation) -> Permutation {
+    left.compose(right)
+        .expect("operands belong to the same action domain")
+}
+
 #[cfg(test)]
-#[path = "bsgs_tests.rs"]
-mod tests;
+mod tests {
+    use std::collections::HashSet;
+
+    use super::*;
+    use crate::math::permutation_group::PermutationGroup;
+
+    #[test]
+    fn symmetric_groups_have_exact_orders_and_arbitrary_point_stabilizers() {
+        let generators = [cycle(10, &[3, 4]), cycle(10, &(0..10).collect::<Vec<_>>())];
+        let group = BsgsGroup::new(10, &generators).unwrap();
+        assert_eq!(group.order(), &BigUint::from(3_628_800u32));
+        assert_eq!(group.degree(), 10);
+        assert_eq!(group.generators(), &generators);
+        assert_eq!(group.transitivity_degree(), 10);
+        assert!(group.is_primitive());
+        assert_eq!(group.base().first(), Some(&3));
+        for point in [3, 0] {
+            let stabilizer = group.stabilizer(point).unwrap();
+            assert_eq!(stabilizer.order(), &BigUint::from(362_880u32));
+            assert!(
+                stabilizer
+                    .strong_generators()
+                    .iter()
+                    .all(|g| g.images()[point] == point && group.contains(g))
+            );
+        }
+        for depth in 0..=group.base().len() {
+            let fixing_prefix = group
+                .strong_generators()
+                .iter()
+                .filter(|g| {
+                    group.base()[..depth]
+                        .iter()
+                        .all(|&point| g.images()[point] == point)
+                })
+                .cloned()
+                .collect::<Vec<_>>();
+            let expected = (1..=10 - depth).product::<usize>();
+            assert_eq!(
+                BsgsGroup::new(10, &fixing_prefix).unwrap().order(),
+                &BigUint::from(expected)
+            );
+        }
+        let large = BsgsGroup::new(
+            21,
+            &[cycle(21, &[0, 1]), cycle(21, &(0..21).collect::<Vec<_>>())],
+        )
+        .unwrap();
+        assert_eq!(
+            large.order(),
+            &(1u32..=21).map(BigUint::from).product::<BigUint>()
+        );
+        assert!(matches!(
+            large.elements(usize::MAX),
+            Err(BsgsError::OrderLimitExceeded { .. })
+        ));
+    }
+
+    #[cfg(target_pointer_width = "64")]
+    #[test]
+    fn enumeration_rejects_vector_capacity_overflow() {
+        let generators = [cycle(20, &[0, 1]), cycle(20, &(0..20).collect::<Vec<_>>())];
+        let group = BsgsGroup::new(20, &generators).unwrap();
+        let order = (1..=20).product::<usize>();
+        assert_eq!(group.order(), &BigUint::from(order));
+        assert!(
+            matches!(group.elements(order), Err(BsgsError::EnumerationCapacity { order: failed, .. }) if failed == order)
+        );
+    }
+
+    #[test]
+    fn alternating_and_mathieu_actions_have_expected_transitivity() {
+        let generators = (2..8).map(|p| cycle(8, &[0, 1, p])).collect::<Vec<_>>();
+        let alternating = BsgsGroup::new(8, &generators).unwrap();
+        assert_eq!(alternating.order(), &BigUint::from(20_160u32));
+        assert_eq!(alternating.transitivity_degree(), 6);
+        assert!(alternating.contains(&cycle(8, &[3, 4, 5])));
+        assert!(!alternating.contains(&cycle(8, &[3, 4])));
+
+        let mathieu = BsgsGroup::new(
+            11,
+            &[
+                cycle(11, &(0..11).collect::<Vec<_>>()),
+                compose_same_degree(&cycle(11, &[2, 6, 10, 7]), &cycle(11, &[3, 9, 4, 5])),
+            ],
+        )
+        .unwrap();
+        assert_eq!(mathieu.order(), &BigUint::from(7_920u32));
+        assert_eq!(mathieu.transitivity_degree(), 4);
+        assert_eq!(
+            mathieu.stabilizer(10).unwrap().order(),
+            &BigUint::from(720u32)
+        );
+        assert!(mathieu.is_primitive());
+    }
+
+    #[test]
+    fn wreath_product_and_intransitive_blocks() {
+        let swap = Permutation::new(vec![3, 4, 5, 0, 1, 2]).unwrap();
+        let wreath = BsgsGroup::new(6, &[cycle(6, &[0, 1]), cycle(6, &[0, 1, 2]), swap]).unwrap();
+        assert_eq!(wreath.order(), &BigUint::from(72u32));
+        assert_eq!(wreath.transitivity_degree(), 1);
+        assert!(!wreath.is_primitive());
+        assert_eq!(wreath.minimal_block(&[1, 2, 1]).unwrap(), vec![0, 1, 2]);
+        assert_eq!(
+            wreath.minimal_block(&[1, 4]).unwrap(),
+            (0..6).collect::<Vec<_>>()
+        );
+
+        let intransitive = BsgsGroup::new(5, &[cycle(5, &[0, 1]), cycle(5, &[2, 3])]).unwrap();
+        assert_eq!(intransitive.orbits(), vec![vec![0, 1], vec![2, 3], vec![4]]);
+        assert_eq!(intransitive.orbit(3).unwrap(), vec![2, 3]);
+        assert_eq!(
+            intransitive.minimal_block(&[0, 2]).unwrap(),
+            vec![0, 1, 2, 3]
+        );
+        assert_eq!(intransitive.minimal_block(&[4]).unwrap(), vec![4]);
+        assert!(!intransitive.is_transitive());
+        assert!(!intransitive.is_primitive());
+    }
+
+    #[test]
+    fn small_groups_match_explicit_closure_and_stabilizers() {
+        let all_permutations = PermutationGroup::symmetric_group(4).unwrap();
+        let permutations = all_permutations.elements();
+        let generator_pairs = permutations.iter().flat_map(|left| {
+            permutations
+                .iter()
+                .map(move |right| [left.clone(), right.clone()])
+        });
+        for generators in generator_pairs {
+            let explicit = PermutationGroup::generated(4, &generators).unwrap();
+            let group = BsgsGroup::new(4, &generators).unwrap();
+            let elements = group.elements(explicit.order()).unwrap();
+            assert_eq!(elements[0], Permutation::identity(4));
+            assert_eq!(
+                elements,
+                BsgsGroup::new(4, &generators)
+                    .unwrap()
+                    .elements(explicit.order())
+                    .unwrap()
+            );
+            assert_eq!(elements.len(), explicit.order());
+            assert_eq!(
+                elements.iter().collect::<HashSet<_>>(),
+                explicit.elements().iter().collect()
+            );
+            assert!(matches!(
+                group.elements(explicit.order() - 1),
+                Err(BsgsError::OrderLimitExceeded { .. })
+            ));
+            for permutation in all_permutations.elements() {
+                assert_eq!(group.contains(permutation), explicit.contains(permutation));
+            }
+            for point in 0..4 {
+                let expected = explicit.stabilizer(point).unwrap();
+                let actual = group.stabilizer(point).unwrap();
+                assert_eq!(
+                    actual
+                        .elements(expected.order())
+                        .unwrap()
+                        .iter()
+                        .collect::<HashSet<_>>(),
+                    expected.elements().iter().collect()
+                );
+            }
+            for seed in 1u8..16 {
+                let intersection = (1u8..16)
+                    .filter(|block| block & seed == seed)
+                    .filter(|&block| {
+                        explicit.elements().iter().all(|p| {
+                            let image = (0..4)
+                                .filter(|point| block & (1 << point) != 0)
+                                .fold(0u8, |mask, point| mask | (1 << p.images()[point]));
+                            block == image || block & image == 0
+                        })
+                    })
+                    .fold(0b1111, |intersection, block| intersection & block);
+                let points = (0..4)
+                    .filter(|point| seed & (1 << point) != 0)
+                    .collect::<Vec<_>>();
+                let expected = (0..4)
+                    .filter(|point| intersection & (1 << point) != 0)
+                    .collect::<Vec<_>>();
+                assert_eq!(group.minimal_block(&points).unwrap(), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn random_digits_give_each_element_once_and_reject_biased_words() {
+        let group = BsgsGroup::new(3, &[cycle(3, &[0, 1]), cycle(3, &[0, 1, 2])]).unwrap();
+        let mut sampled = HashSet::new();
+        for first in 3..6 {
+            for second in 0..2 {
+                let mut words = [first, second].into_iter();
+                assert!(sampled.insert(group.random_element(|| words.next().unwrap())));
+                assert_eq!(words.next(), None);
+            }
+        }
+        assert_eq!(sampled, group.elements(6).unwrap().into_iter().collect());
+        let mut words = [0, 3, 0].into_iter();
+        assert_eq!(
+            group.random_element(|| words.next().unwrap()),
+            Permutation::identity(3)
+        );
+        assert_eq!(words.next(), None);
+    }
+
+    #[test]
+    fn validates_degrees_points_and_empty_seeds() {
+        let empty = BsgsGroup::new(0, &[]).unwrap();
+        assert_eq!(empty.elements(1).unwrap(), vec![Permutation::identity(0)]);
+        assert_eq!(
+            empty.random_element(|| panic!("the trivial group draws no random words")),
+            Permutation::identity(0)
+        );
+        assert!(empty.base().is_empty());
+        assert!(empty.orbits().is_empty());
+        assert!(!empty.is_transitive());
+        assert!(!empty.is_primitive());
+        let singleton = BsgsGroup::new(1, &[Permutation::identity(1)]).unwrap();
+        assert!(singleton.is_primitive());
+        assert_eq!(singleton.transitivity_degree(), 1);
+        assert!(!empty.contains(&Permutation::identity(1)));
+        assert!(matches!(
+            BsgsGroup::new(0, &[Permutation::identity(1)]),
+            Err(BsgsError::GeneratorDegreeMismatch {
+                index: 0,
+                actual: 1,
+                expected: 0
+            })
+        ));
+        assert!(matches!(
+            empty.stabilizer(0),
+            Err(BsgsError::PointOutOfRange {
+                point: 0,
+                degree: 0
+            })
+        ));
+        assert!(matches!(
+            empty.orbit(0),
+            Err(BsgsError::PointOutOfRange { .. })
+        ));
+        assert!(matches!(
+            empty.minimal_block(&[]),
+            Err(BsgsError::EmptyBlockSeed)
+        ));
+        assert!(matches!(
+            singleton.minimal_block(&[0, 1]),
+            Err(BsgsError::PointOutOfRange {
+                point: 1,
+                degree: 1
+            })
+        ));
+    }
+
+    fn cycle(degree: usize, points: &[usize]) -> Permutation {
+        let mut images = (0..degree).collect::<Vec<_>>();
+        for (&point, &next) in points.iter().zip(points.iter().cycle().skip(1)) {
+            images[point] = next;
+        }
+        Permutation::new(images).unwrap()
+    }
+}

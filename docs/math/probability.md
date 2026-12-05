@@ -139,7 +139,7 @@ Start with `MultivariateNormal(mean, covariance)`. Use `marginal(indices)` to ke
 
 ??? info "Rust entry points and limits"
 
-    [`symrs-stats`](../../crates/math/stats/Cargo.toml) owns the implementation; see the [Python module](../../python/symrs/stats.py), [type signatures](../../python/symrs/_domain_stubs.pyi#L9572), and [native bindings](../../crates/python/src/math/stats.rs). Exact scalar inputs can use rational strings such as `"1/3"`.
+    [`symrs-stats`](../../crates/math/stats/Cargo.toml) owns the implementation; see the [Python module](../../python/symrs/stats.py), [type signatures](../../python/symrs/_domain_stubs.pyi#L9572), and [native bindings](../../crates/python/src/math/stats/mod.rs). Exact scalar inputs can use rational strings such as `"1/3"`.
 
     | Rust entry point | Key operations |
     | --- | --- |
@@ -156,9 +156,9 @@ Start with `MultivariateNormal(mean, covariance)`. Use `marginal(indices)` to ke
 
 ??? info "Tests, demo, and benchmarks"
 
-    - `cargo test -p symrs-stats` includes the [probability unit suite](../../crates/math/stats/src/tests.rs).
+    - `cargo test -p symrs-stats` includes the [probability unit suite](../../crates/math/stats/src/lib.rs).
     - `.venv/bin/python -B -m pytest -p no:cacheprovider python/tests/test_stats.py -q` runs the [Python regressions](../../python/tests/test_stats.py). The [engineering demo](../../demos/engineering_bio_verify.py#L58) shows a conjugate update and Fisher information.
-    - The [multivariate](../../crates/math/stats/src/multivariate/tests.rs), [factor graph](../../crates/math/stats/src/graphical/tests.rs), and [Python domain](../../python/tests/test_dom_geom_stats.py) regressions cover coordinate order, conjugate updates, and exact normalization.
+    - The [multivariate](../../crates/math/stats/src/multivariate.rs), [factor graph](../../crates/math/stats/src/graphical.rs), and [Python domain](../../python/tests/test_dom_geom_stats.py) regressions cover coordinate order, conjugate updates, and exact normalization.
     - See the [benchmark and audit notes](../BENCHMARKS.md). This crate has no dedicated Cargo benchmark; the [workspace SymPy comparison](../../scripts/bench_sympy_vs_symrs.py) times generic symbolic-matrix operations, not this API.
 
 [Documentation Index](../index.md)

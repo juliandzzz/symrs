@@ -4,7 +4,6 @@ version = "0.1.0"
 edition = "2024"
 description = "Condensed matter and topological phases: space/magnetic groups, k.p Hamiltonians, Berry/Chern/Z2/Wilson topology, Kubo/nonlinear optics, BdG, strong-coupling lattice expansions, and symbolic MPS-MPO"
 license = "MIT"
-autobenches = false
 
 [dependencies]
 num-bigint = "0.4"

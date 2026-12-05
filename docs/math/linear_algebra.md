@@ -135,7 +135,7 @@ $$
 
     - [Rust matrix tests](../../crates/symrs/tests/symbolic_matrix.rs) check generic pivot conditions and bounds. [Python decomposition tests](../../python/tests/test_matrix_vector_simplify.py) check factorization identities and unsupported inputs; [Python matrix tests](../../python/tests/test_matrix.py) include SymPy comparisons.
     - The [SymPy benchmark](../../scripts/bench_sympy_vs_symrs.py) checks inverse and RREF results, including exact entries and pivot columns, before timing. The speedups in the figure are measurements on four cases per operation, not general bounds; see the [benchmark methodology and results](../BENCHMARKS.md#11-symbolic-algebra-linear-algebra).
-    - The [sparse solve integration test](../../crates/algebra/tests/modular_solve.rs) compares with direct exact elimination. The [small-prime audit](../../crates/algebra/tests/small_prime_adversarial.rs) exercises rank drops, bad denominators, and rejection of modular-only solutions. `cargo bench -p symrs-algebra --bench sparse_modular` runs [modular versus direct IBP-style solves](../../crates/algebra/benches/sparse_modular.rs).
+    - The [sparse solve integration test](../../crates/algebra/tests/modular_solve.rs) compares with direct exact elimination. The [small-prime audit](../../crates/algebra/tests/small_prime_adversarial.rs) exercises rank drops, bad denominators, and rejection of modular-only solutions. `cargo bench -p symrs-benches --bench sparse_modular` runs [modular versus direct IBP-style solves](../../benches/sparse_modular.rs).
     - The [SymRS notebook](../../demos/symrs_demo.ipynb) includes symbolic matrix examples.
 
 [Documentation Index](../index.md)

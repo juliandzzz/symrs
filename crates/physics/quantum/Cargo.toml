@@ -4,7 +4,6 @@ version = "0.1.0"
 edition = "2024"
 description = "Symbolic second quantization, Wick/BCH/angular momentum, Clifford/ZX quantum circuits, and QKD/NPA algebra"
 license = "MIT"
-autobenches = false
 
 [dependencies]
 num-bigint = "0.4"

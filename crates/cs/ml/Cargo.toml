@@ -4,7 +4,6 @@ version = "0.1.0"
 edition = "2024"
 description = "Exact symbolic machine learning, LLM theory, RL, causal inference, free probability/RMT, optimization certificates, generative models, information geometry, and equivariance"
 license = "MIT"
-autobenches = false
 
 [dependencies]
 num-bigint = "0.4"

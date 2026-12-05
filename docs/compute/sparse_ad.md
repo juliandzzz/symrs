@@ -146,7 +146,7 @@ See [Interoperability & External Solvers](interoperability.md#verification-and-o
 
     | Type | Constructors | Key Methods |
     | --- | --- | --- |
-    | [`coloring`](../../crates/compute/sparse-ad/src/coloring/mod.rs) · `SparsityPattern` | `SparsityPattern::from_csr(rows, cols, row_offsets, column_indices)` or from `jacobian_pattern` | `.rows()`, `.cols()`, `.row_offsets()`, `.column_indices()`, `.transpose()`, `.color_columns()`, `.star_color()`. |
+    | [`coloring`](../../crates/compute/sparse-ad/src/coloring.rs) · `SparsityPattern` | `SparsityPattern::from_csr(rows, cols, row_offsets, column_indices)` or from `jacobian_pattern` | `.rows()`, `.cols()`, `.row_offsets()`, `.column_indices()`, `.transpose()`, `.color_columns()`, `.star_color()`. |
     | `coloring::Coloring` | Returned by the coloring operations | `.colors()`, `.color_count()`. |
     | [`ad`](../../crates/compute/sparse-ad/src/ad/mod.rs) · `SparseMatrix` | From the sparse derivative functions or `KktSystem` derivative methods | `.pattern()`, `.values()`, `.emit_kernel(variables, name, language, storage)` → `SparseKernel`. |
     | [`kkt`](../../crates/compute/sparse-ad/src/kkt/mod.rs) · `NlpProblem` | `NlpProblem::new(variables, objective, equalities, inequalities)` or from `MultipleShooting::build` | `.variables()`, `.objective()`, `.equalities()`, `.inequalities()`, `.kkt(equality_multipliers, inequality_multipliers)`. |
@@ -192,7 +192,7 @@ See [Interoperability & External Solvers](interoperability.md#verification-and-o
     ```
 
     - The [native audit](../../crates/compute/sparse-ad/tests/sparse_ad_precision_audit.rs) compiles both targets and compares outputs at binary64 sample points with dense symbolic derivatives, using exact rationals when possible and a 256-bit `HighPrecisionReal` oracle otherwise. The [benchmark notes](../BENCHMARKS.md#part-iii-external-industrial-oracle-audits-soundness-verification) report 68 outputs per target and at most 5 ULP for the sampled robotics Jacobian and Hessian. This is not a uniform error bound: the audit separately measures cancellation in `cos(a)-1` (including loss to zero) and near-pole division.
-    - A [codegen regression](../../crates/symrs/src/math/numeric/codegen_tests.rs) checks reciprocal-first lowering of negative integer powers against the subnormal result for $(-2^{348})^{-3}$.
+    - A [codegen regression](../../crates/symrs/src/math/numeric/codegen.rs) checks reciprocal-first lowering of negative integer powers against the subnormal result for $(-2^{348})^{-3}$.
     - The [Python tests](../../python/tests/test_sparse_ad.py) cover coloring, sparse entries, KKT, and both generators. The [engineering demo](../../demos/engineering_bio_verify.py) reports Hessian colors and emitted C99 source bytes. The crate has no dedicated Cargo benchmark target; the audit figures measure correctness and precision, not throughput.
     - The [NLP](../../crates/compute/sparse-ad/tests/nlp.rs), [Hamiltonian](../../crates/compute/sparse-ad/tests/integrator.rs), [stiff ODE](../../crates/compute/sparse-ad/tests/integrator_stiff.rs), and [Python control/NLP](../../python/tests/test_dom_control_nlp.py) regressions cover constrained solves and both integration APIs.
 

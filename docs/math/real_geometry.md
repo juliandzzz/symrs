@@ -308,7 +308,7 @@ The [`symrs` real geometry module](../../crates/symrs/src/math/solving/real_geom
 
 - [Geometry unit tests](../../crates/symrs/src/math/solving/real_geometry/tests.rs) cover Lazard projection and valuations, alternating QE, budgets,
   Sturm–Habicht, SOS and Wu. [Brown ordering tests](../../crates/symrs/src/math/solving/real_geometry/qe/ordering.rs#L74) check ranking and block
-  boundaries. [Real-algebraic unit tests](../../crates/symrs/src/math/solving/real_algebraic/tests.rs) check root isolation, arithmetic and limits.
+  boundaries. [Real-algebraic unit tests](../../crates/symrs/src/math/solving/real_algebraic/mod.rs) check root isolation, arithmetic and limits.
 - [Adversarial CAD/QE tests](../../crates/symrs/tests/real_geometry_adversarial.rs) cover close
   Mignotte roots, degree-20 Wilkinson roots, cusps, tangencies and nullified 3D fibers.
   [Python regressions](../../python/tests/test_real_geometry.py) cover the corresponding public types

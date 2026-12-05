@@ -57,7 +57,7 @@ cargo test --workspace --all-targets
 cargo bench --workspace --no-run
 
 # Optional OpenMPI / MPICH backend (zero libmpi dependency in default builds)
-cargo build --release -p symrs-distributed --features mpi
+cargo build --release -p symrs-examples --features mpi --example mpi_smoke
 mpirun -np 4 ./target/release/examples/mpi_smoke
 ```
 

@@ -146,8 +146,8 @@ $$
 
 ??? info "Tests, benchmarks, and demos"
 
-    - The [Rust Clifford tests](../../crates/symrs/src/math/structures/algebras/clifford/tests.rs) check blade associativity, exact incidence, motor action, domain preservation, and resource rejection. The [Python Lie and Clifford tests](../../python/tests/test_lie_clifford.py) check exact products, rotor expressions, incidence, and input rejection.
+    - The [Rust Clifford tests](../../crates/symrs/src/math/structures/algebras/clifford/mod.rs) check blade associativity, exact incidence, motor action, domain preservation, and resource rejection. The [Python Lie and Clifford tests](../../python/tests/test_lie_clifford.py) check exact products, rotor expressions, incidence, and input rejection.
     - Run `.venv/bin/python demos/algebra_geometry_crypto.py` for the [PGA translation](../../demos/algebra_geometry_crypto.py#L79-L83).
-    - The suites use mathematical identities and known exact cases. There is no separate external-oracle audit or dedicated Cargo benchmark for Clifford algebras; [`eval_streaming`](../../crates/symrs/benches/eval_streaming.rs) measures expression evaluation instead.
+    - The suites use mathematical identities and known exact cases. There is no separate external-oracle audit or dedicated Cargo benchmark for Clifford algebras; [`eval_streaming`](../../benches/eval_streaming.rs) measures expression evaluation instead.
 
 [Documentation Index](../index.md)

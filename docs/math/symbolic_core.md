@@ -238,7 +238,7 @@ The [`symrs-core` crate](../../crates/core/) owns exact expressions, rewriting, 
     | [`SymbolRegistry`](../../crates/core/src/attributes/registry.rs) | `SymbolRegistry::new()` | `.register(name, attributes)`, `.alias(alias, canonical)`, `.add_tag(name, tag)`, `.canonical_name(name)`, `.attributes(name)`, `.has_tag(name, tag)`, `.set_default_namespace(namespace)`, `.add_default_namespace(namespace)`. |
     | `SymbolAttribute` | Enum variants such as `Flat`, `Symmetric`, and `Antisymmetric`. | `.as_str()`. |
     | `SymbolAttributes` | `SymbolAttributes::NONE`, `SymbolAttributes::ALL`, `SymbolAttributes::empty()` | `.contains(attribute)`, `.insert(attribute)`, `.remove(attribute)`, `.union(other)`, `.intersection(other)`, `.iter()`. |
-    | [`Pattern`](../../crates/core/src/pattern.rs) | Variants including `Literal`, `Node`, `Alt`, `SeqOne`, and `SeqZero`; `Pattern::opt_wildcard(...)`, `::opt_add_term(...)`, `::opt_mul_factor(...)`, `::opt_pow_exp(...)`. | `.has_extended_matching()`. |
+    | [`Pattern`](../../crates/core/src/pattern/mod.rs) | Variants including `Literal`, `Node`, `Alt`, `SeqOne`, and `SeqZero`; `Pattern::opt_wildcard(...)`, `::opt_add_term(...)`, `::opt_mul_factor(...)`, `::opt_pow_exp(...)`. | `.has_extended_matching()`. |
     | `ExprHead` | Enum variants, e.g. `ExprHead::Function(name)`. | Use in a `Pattern::Node`. |
     | `MatchLimits` | `MatchLimits::default()` or a struct literal. | Fields `.max_states`, `.max_depth`. |
     | `MatchOptions` | `MatchOptions::default()` or a struct literal. | Bounds search by level and limits. |

@@ -3,7 +3,7 @@
 All measurements below are reproducible from this MIT repository with zero proprietary dependencies. Benchmarks are organized into three parts:
 
 1. **Part I — Python End-to-End Benchmarks (`symrs` vs SymPy & NumPy)**: `scripts/bench_sympy_vs_symrs.py` (4 categories) and `scripts/bench_native_evaluator.py`.
-2. **Part II — Core Rust Kernel Benchmarks (`cargo bench`)**: standalone `[[bench]]` targets (`crates/*/benches/`), completely separated from `cargo test`, grouped by crate.
+2. **Part II — Core Rust Kernel Benchmarks (`cargo bench`)**: standalone `[[bench]]` targets centralized in top-level `benches/` (`symrs-benches`), completely separated from `cargo test`, grouped by subsystem.
 3. **Part III — External Industrial Oracle Audits & Soundness Verification**: differential testing against Z3 and FLINT, cross-domain semantic audits, and mutation testing.
 
 Input construction and exact correctness verification run outside timed regions. SymPy's global cache is cleared before every timed SymPy call.
@@ -78,9 +78,9 @@ Multi-output shared-CSE vector evaluation (`python scripts/bench_native_evaluato
 ### 2.1 Polynomials, Sparse Linear Algebra, Factorization & Gröbner (`crates/algebra`)
 
 ```sh
-cargo bench -p symrs-algebra --bench compact_poly
-cargo bench -p symrs-algebra --bench sparse_modular
-cargo bench -p symrs-algebra --bench factor_groebner
+cargo bench -p symrs-benches --bench compact_poly
+cargo bench -p symrs-benches --bench sparse_modular
+cargo bench -p symrs-benches --bench factor_groebner
 ```
 
 | Workload | Kernel | Median Time | Notes |
@@ -103,7 +103,7 @@ cargo bench -p symrs-algebra --bench factor_groebner
 ### 2.2 Exact Lattice Reduction (`crates/crypto`)
 
 ```sh
-cargo bench -p symrs-crypto --bench lattice_lll
+cargo bench -p symrs-benches --bench lattice_lll
 ```
 
 Exact certified integer LLL using an `f64` L² pre-reduction pass (`fp_lll`) followed by exact fraction-free Gram–Schmidt verification/polish (median of 5 batches of 25 random integer bases per rank, setup and `verify_lll` excluded from timing):
@@ -119,7 +119,7 @@ Exact certified integer LLL using an `f64` L² pre-reduction pass (`fp_lll`) fol
 ### 2.3 Cache-Blocked Streaming & Single-Point Parallel VM (`crates/symrs`)
 
 ```sh
-cargo bench -p symrs --bench eval_streaming
+cargo bench -p symrs-benches --bench eval_streaming
 ```
 
 - **L1/L2 point-blocked VM vs scalar VM (1 Rayon worker, 16,387 rows, median of 9, bit-exact)**:
@@ -133,8 +133,8 @@ cargo bench -p symrs --bench eval_streaming
 ### 2.4 High-Energy Physics Laporta IBP, Cache & Multi-Loop Flows (`crates/hep`)
 
 ```sh
-cargo bench -p symrs-hep --bench ibp_reduction
-cargo bench -p symrs-hep --bench graph_ibp
+cargo bench -p symrs-benches --bench ibp_reduction
+cargo bench -p symrs-benches --bench graph_ibp
 ```
 
 | Topology | Parameters | Direct `RationalFunction` | Rayon Modular `Zp64` | Speedup vs Direct |
@@ -152,8 +152,8 @@ cargo bench -p symrs-hep --bench graph_ibp
 ### 2.5 Rule-Based Integration Throughput & Static RUBI Dispatch (`crates/integrate`)
 
 ```sh
-cargo bench -p symrs-integrate --bench throughput
-cargo bench -p symrs-integrate --bench rubi_dispatch
+cargo bench -p symrs-benches --bench throughput
+cargo bench -p symrs-benches --bench rubi_dispatch
 ```
 
 - **100-integral textbook corpus (339-rule indexed fast core + 7,426-rule static MIT RUBI IR fallback across all 198 active files, median of 3 × 80 batches, verification & trace off; 1,188+ distinct integrals independently certified across all 9 chapters)**:

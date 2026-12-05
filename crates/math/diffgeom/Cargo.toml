@@ -4,7 +4,6 @@ version = "0.1.0"
 edition = "2024"
 description = "Symbolic differential geometry, general relativity curvature tensors, and exterior calculus"
 license = "MIT"
-autobenches = false
 
 [dependencies]
 num-rational = "0.4"

@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+  "benches",
   "crates/algebra",
   "crates/bioscience/bio",
   "crates/bioscience/crnt",
@@ -33,6 +34,7 @@ members = [
   "crates/physics/statmech",
   "crates/physics/string",
   "crates/symrs",
+  "examples",
 ]
 exclude = ["crates/python"]
 

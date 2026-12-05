@@ -4,7 +4,6 @@ version = "0.1.0"
 edition = "2024"
 description = "Computational algebraic topology, simplicial/CW/persistent homology, discrete Morse theory, and homological algebra"
 license = "MIT"
-autobenches = false
 
 [dependencies]
 num-bigint = "0.4"

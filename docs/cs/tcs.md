@@ -87,11 +87,11 @@ assert model.verify_optimality(proof)
 
 | Python namespace | Rust source | Highlights |
 | :--- | :--- | :--- |
-| `symrs.tcs.boolean` | [`boolean`](../../crates/cs/tcs/src/boolean.rs) | Walsh spectra, influences and noise stability; sensitivity, block sensitivity and minimum certificates; Hamming-layer symmetrization and minimax approximants with dual witnesses. |
-| `symrs.tcs.algebraic_complexity` | [`algebraic_complexity`](../../crates/cs/tcs/src/algebraic_complexity.rs) | Partial-derivative and shifted-partial matrices; Jacobian rank over the characteristic-zero function field; binary catalecticants and Waring rank over the algebraic closure of $\mathbb{Q}$; Brent identities for Strassen’s seven-term algorithm and its tensor square. |
-| `symrs.tcs.proof_complexity` | [`proof_complexity`](../../crates/cs/tcs/src/proof_complexity.rs) | Bounded-degree Nullstellensatz search; replay of polynomial calculus, resolution and cutting planes; sum-of-squares pseudo-expectations, moment matrices and positivity certificates. |
-| `symrs.tcs.algorithms` | [`algorithms`](../../crates/cs/tcs/src/algorithms.rs) | Master and Akra–Bazzi recurrence analysis, factor-revealing LPs for competitive and approximation ratios, symbolic Chernoff bounds, local-lemma witnesses and exact Shearer tests. |
-| `symrs.tcs.spectral_graph` | [`spectral_graph`](../../crates/cs/tcs/src/spectral_graph.rs) | Weighted multigraph Laplacians, Kirchhoff spanning-tree cofactors, resistance and commute times, Ihara zeta, Ramanujan tests, Tutte and derived counting polynomials. |
+| `symrs.tcs.boolean` | [`boolean`](../../crates/cs/tcs/src/boolean/mod.rs) | Walsh spectra, influences and noise stability; sensitivity, block sensitivity and minimum certificates; Hamming-layer symmetrization and minimax approximants with dual witnesses. |
+| `symrs.tcs.algebraic_complexity` | [`algebraic_complexity`](../../crates/cs/tcs/src/algebraic_complexity/mod.rs) | Partial-derivative and shifted-partial matrices; Jacobian rank over the characteristic-zero function field; binary catalecticants and Waring rank over the algebraic closure of $\mathbb{Q}$; Brent identities for Strassen’s seven-term algorithm and its tensor square. |
+| `symrs.tcs.proof_complexity` | [`proof_complexity`](../../crates/cs/tcs/src/proof_complexity/mod.rs) | Bounded-degree Nullstellensatz search; replay of polynomial calculus, resolution and cutting planes; sum-of-squares pseudo-expectations, moment matrices and positivity certificates. |
+| `symrs.tcs.algorithms` | [`algorithms`](../../crates/cs/tcs/src/algorithms/mod.rs) | Master and Akra–Bazzi recurrence analysis, factor-revealing LPs for competitive and approximation ratios, symbolic Chernoff bounds, local-lemma witnesses and exact Shearer tests. |
+| `symrs.tcs.spectral_graph` | [`spectral_graph`](../../crates/cs/tcs/src/spectral_graph/mod.rs) | Weighted multigraph Laplacians, Kirchhoff spanning-tree cofactors, resistance and commute times, Ihara zeta, Ramanujan tests, Tutte and derived counting polynomials. |
 
 ### Exact values, conventions, and limits
 

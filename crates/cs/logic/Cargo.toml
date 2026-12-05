@@ -4,7 +4,6 @@ version = "0.1.0"
 edition = "2024"
 description = "Exact symbolic mathematical logic and formal languages: Presburger/ACF0 quantifier elimination & Craig interpolation, Gentzen sequent/modal/intuitionistic provers, unification & Knuth-Bendix rewriting, lambda calculus/Hindley-Milner, and Brzozowski/weighted automata"
 license = "MIT"
-autobenches = false
 
 [dependencies]
 num-bigint = "0.4"

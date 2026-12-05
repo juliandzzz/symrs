@@ -130,7 +130,7 @@ $$
 
 ??? info "Rust and Python entry points"
 
-    Use [`symrs.tensor`](../../python/symrs/tensor.py) in Python. The [abstract-index binding](../../crates/python/src/math/tensor.rs) connects to [`symrs_tensor`](../../crates/math/tensor/src/lib.rs) in the [Rust crate](../../crates/math/tensor/Cargo.toml). The shared symbolic types are in [`symrs`](../../crates/symrs/src/lib.rs).
+    Use [`symrs.tensor`](../../python/symrs/tensor.py) in Python. The [abstract-index binding](../../crates/python/src/math/tensor/mod.rs) connects to [`symrs_tensor`](../../crates/math/tensor/src/lib.rs) in the [Rust crate](../../crates/math/tensor/Cargo.toml). The shared symbolic types are in [`symrs`](../../crates/symrs/src/lib.rs).
 
     | Rust type | Constructor | Key methods |
     | --- | --- | --- |

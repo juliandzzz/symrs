@@ -5,7 +5,7 @@ use crate::math::solving::linear_program::{
     LinearProgramLimits, LinearProgramOutcome, StandardFormLinearProgram,
 };
 
-use super::model::{MilpError, Relaxation, check_dimensions, checked, denominator_lcm, dot};
+use super::{MilpError, Relaxation, check_dimensions, checked, denominator_lcm, dot};
 
 pub(super) fn cutting_row(
     relaxation: &Relaxation,

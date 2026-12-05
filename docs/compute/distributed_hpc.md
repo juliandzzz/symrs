@@ -219,7 +219,7 @@ Use the [Rust `symrs-distributed` crate](../../crates/compute/distributed/) for 
     | `LocalCommunicator` | Borrowed in `LocalCluster::run(...)` | Implements `Communicator` on a scoped local rank. |
     | [`TcpClusterConfig`](../../crates/compute/distributed/src/transport/tcp.rs) | `TcpClusterConfig::new(rank, addresses)`, `TcpClusterConfig::from_env()` | The environment constructor reads `SYMRS_DIST_ADDRS` (comma-separated), `SYMRS_DIST_RANK`, and `SYMRS_DIST_SIZE`. Only missing rank or size variables fall back to `SLURM_PROCID` or `SLURM_NTASKS`, respectively. |
     | `TcpCommunicator` | `TcpCommunicator::connect(config)`, `TcpCommunicator::connect_with_listener(config, listener)` | Implements `Communicator` over a TCP mesh. The second constructor takes a listener already bound to this rank’s configured address. |
-    | [`MpiCommunicator<'mpi>`](../../crates/compute/distributed/src/transport/mpi/mod.rs) | `MpiCommunicator::world(universe)` borrows the MPI `Universe`. | Implements `Communicator` on a duplicate of `MPI_COMM_WORLD`; requires the `mpi` feature. |
+    | [`MpiCommunicator<'mpi>`](../../crates/compute/distributed/src/transport/mpi.rs) | `MpiCommunicator::world(universe)` borrows the MPI `Universe`. | Implements `Communicator` on a duplicate of `MPI_COMM_WORLD`; requires the `mpi` feature. |
     | [`CheckpointStore`](../../crates/compute/distributed/src/checkpoint.rs) | `CheckpointStore::new(path)` | `.save(bytes)` publishes a record; `.load()` validates and returns it; `.exists()` checks for a published path; `.remove()` succeeds if the file is already absent. |
     | [`WireWriter`](../../crates/compute/distributed/src/wire/mod.rs) | `WireWriter::new(kind)` | `.put_u8(value)`, `.put_u32(value)`, `.put_u64(value)`, `.put_f64(value)`, `.put_bytes(bytes)`; `.finish()` consumes the writer and returns the frame. |
     | `WireReader<'a>` | `WireReader::new(kind, frame)` validates and borrows the frame. | `.get_u8()`, `.get_u32()`, `.get_u64()`, `.get_f64()`, `.get_bytes()`; `.finish()` consumes the reader and checks that no fields remain. |
@@ -336,10 +336,10 @@ PYTHONPATH=python .venv/bin/python -m pytest -q python/tests/test_distributed.py
 | [tcp_workloads.rs](../../crates/compute/distributed/tests/tcp_workloads.rs) | Equal-mass bubble and massless sunrise flow against analytic references and bitwise local/TCP agreement; exact equality of integration outcomes and stop reasons against the local batch. |
 | [test_distributed.py](../../python/tests/test_distributed.py) | Wire layout and bounds, typed and native snapshot round trips, ordering and failure propagation using an in-process mpi4py-compatible test communicator. It does not launch MPI. |
 
-These analytic and exact comparisons are the distributed regression oracles. There is no separate distributed oracle runner, Cargo benchmark target, or Python MPI demo in the repository. The native [MPI smoke example](../../crates/compute/distributed/examples/mpi_smoke.rs) checks logical tags, collectives, and ordered Rayon scheduling on at least two ranks:
+These analytic and exact comparisons are the distributed regression oracles. There is no separate distributed oracle runner, Cargo benchmark target, or Python MPI demo in the repository. The native [MPI smoke example](../../examples/mpi_smoke.rs) checks logical tags, collectives, and ordered Rayon scheduling on at least two ranks:
 
 ```sh
-cargo build -p symrs-distributed --features mpi --example mpi_smoke
+cargo build -p symrs-examples --features mpi --example mpi_smoke
 mpiexec -n 4 target/debug/examples/mpi_smoke
 ```
 
