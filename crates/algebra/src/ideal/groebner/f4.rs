@@ -1,15 +1,16 @@
 //! Modular F4 with an exact replay certificate and bounded multiprime lifting.
 
-mod field;
 mod macaulay;
-mod pairs;
 mod trace;
 
-use num_rational::BigRational;
+use std::collections::BTreeMap;
 
-use self::field::Field;
+use crate::Zp64;
+use crate::groebner::{monomial_lcm, relatively_prime};
+use num_rational::BigRational;
+use num_traits::Zero;
+
 use self::macaulay::SymbolicPreprocessing;
-use self::pairs::Pair;
 use super::{GroebnerBasisError, GroebnerLimits, GroebnerResource, MonomialOrder, resource_error};
 use crate::{Monomial, PackedMonomial, Polynomial, PolynomialError, Symbol};
 
@@ -314,5 +315,169 @@ impl Budget {
             return Err(resource_error(resource, limit).into());
         }
         Ok(())
+    }
+}
+
+trait Field: Copy + Sync {
+    type Coefficient: Clone + Send + Sync;
+
+    fn image(self, value: &BigRational) -> Option<Self::Coefficient>;
+    fn is_zero(self, value: &Self::Coefficient) -> bool;
+    fn multiply(self, a: &Self::Coefficient, b: &Self::Coefficient) -> Self::Coefficient;
+    fn subtract_product(
+        self,
+        a: Option<Self::Coefficient>,
+        b: &Self::Coefficient,
+        c: &Self::Coefficient,
+    ) -> Self::Coefficient;
+    fn inverse(self, value: &Self::Coefficient) -> Self::Coefficient;
+    fn bits(self, value: &Self::Coefficient) -> u64;
+}
+
+impl Field for Zp64 {
+    type Coefficient = u64;
+
+    fn image(self, value: &BigRational) -> Option<u64> {
+        self.div(
+            self.reduce_bigint(value.numer()),
+            self.reduce_bigint(value.denom()),
+        )
+    }
+
+    fn is_zero(self, value: &u64) -> bool {
+        *value == 0
+    }
+
+    fn multiply(self, a: &u64, b: &u64) -> u64 {
+        self.mul(*a, *b)
+    }
+
+    fn subtract_product(self, a: Option<u64>, b: &u64, c: &u64) -> u64 {
+        self.sub(a.unwrap_or(0), self.mul(*b, *c))
+    }
+
+    fn inverse(self, value: &u64) -> u64 {
+        self.inv(*value).expect("nonzero field pivot")
+    }
+
+    fn bits(self, _: &u64) -> u64 {
+        0
+    }
+}
+
+#[derive(Clone, Copy)]
+struct RationalField;
+
+impl Field for RationalField {
+    type Coefficient = BigRational;
+
+    fn image(self, value: &BigRational) -> Option<BigRational> {
+        Some(value.clone())
+    }
+
+    fn is_zero(self, value: &BigRational) -> bool {
+        value.is_zero()
+    }
+
+    fn multiply(self, a: &BigRational, b: &BigRational) -> BigRational {
+        a * b
+    }
+
+    fn subtract_product(
+        self,
+        a: Option<BigRational>,
+        b: &BigRational,
+        c: &BigRational,
+    ) -> BigRational {
+        let product = b * c;
+        a.map_or_else(|| -&product, |a| a - &product)
+    }
+
+    fn inverse(self, value: &BigRational) -> BigRational {
+        value.recip()
+    }
+
+    fn bits(self, value: &BigRational) -> u64 {
+        value.numer().bits().max(value.denom().bits())
+    }
+}
+
+#[derive(Clone)]
+struct Pair {
+    left: usize,
+    right: usize,
+    lcm: PackedMonomial,
+}
+
+impl Pair {
+    fn multiples<C>(&self, basis: &[Row<C>]) -> [(usize, PackedMonomial); 2] {
+        [self.left, self.right].map(|index| {
+            let shift = self
+                .lcm
+                .div_exact(basis[index].leading())
+                .expect("LCM is a multiple");
+            (index, shift)
+        })
+    }
+}
+
+#[derive(Default)]
+struct Pairs(BTreeMap<u64, Vec<Pair>>);
+
+impl Pairs {
+    fn install<C>(
+        &mut self,
+        basis: &[Row<C>],
+        right: usize,
+        budget: &mut Budget,
+    ) -> Result<(), Error> {
+        budget.pairs(right)?;
+        let leading = basis[right].leading();
+        // An existing pair can be replaced only by two *strictly* smaller LCMs.
+        self.0.retain(|_, batch| {
+            batch.retain(|pair| {
+                pair.lcm.div_exact(leading).is_none()
+                    || monomial_lcm(basis[pair.left].leading(), leading) == pair.lcm
+                    || monomial_lcm(basis[pair.right].leading(), leading) == pair.lcm
+            });
+            !batch.is_empty()
+        });
+
+        let mut candidates: Vec<_> = (0..right)
+            .map(|left| {
+                let left_leading = basis[left].leading();
+                let lcm = monomial_lcm(left_leading, leading);
+                (
+                    lcm.total_degree(),
+                    !relatively_prime(left_leading, leading),
+                    left,
+                    lcm,
+                )
+            })
+            .collect();
+        candidates.sort_unstable();
+        let mut minimal = Vec::<PackedMonomial>::new();
+        for (_, non_product, left, lcm) in candidates {
+            // A product pair can witness the chain criterion even when it is
+            // itself discarded; prefer it when two new pairs have the same LCM.
+            if minimal.iter().any(|m| lcm.div_exact(m).is_some()) {
+                continue;
+            }
+            minimal.push(lcm.clone());
+            if non_product {
+                let sugar = basis[left]
+                    .shifted_sugar(&lcm)
+                    .max(basis[right].shifted_sugar(&lcm));
+                self.0
+                    .entry(sugar)
+                    .or_default()
+                    .push(Pair { left, right, lcm });
+            }
+        }
+        Ok(())
+    }
+
+    fn next_batch(&mut self) -> Option<(u64, Vec<Pair>)> {
+        self.0.pop_first()
     }
 }

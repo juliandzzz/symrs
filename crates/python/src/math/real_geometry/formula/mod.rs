@@ -1,6 +1,7 @@
 //! Exact first-order formula construction and native CAD entry points.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 
 use num_rational::BigRational;
 use pyo3::{
@@ -9,7 +10,7 @@ use pyo3::{
     types::{PyDict, PyTuple},
 };
 use symrs::{
-    Expr, RealAlgebraic,
+    Expr, Polynomial, RealAlgebraic, Symbol,
     real_geometry::{
         CadLimits, GeometryError,
         formula::{RealFormula, RelationOp},
@@ -23,18 +24,15 @@ use super::{
 };
 use crate::{
     coerce as exact,
-    core::{PyExpr, latex::inline_math},
+    core::{
+        PyExpr,
+        assumptions::symbol_declarations,
+        latex::{inline_math, latex, symbol_latex},
+    },
     support::symrs_error,
 };
 
-mod domains;
-mod latex;
 mod lower;
-mod size;
-
-use domains::Domains;
-use latex::real_formula_latex;
-use size::FormulaSize;
 
 /// An immutable first-order formula over rational polynomials and real variables.
 #[pyclass(frozen, name = "RealFormula", module = "symrs.real_geometry")]
@@ -444,4 +442,200 @@ impl PyRealFormula {
 enum Coordinate {
     Algebraic(RealAlgebraic),
     Rational(BigRational),
+}
+
+#[derive(Clone, Default)]
+struct Domains(BTreeMap<Symbol, Signs>);
+
+impl Domains {
+    fn read<'a>(expressions: impl IntoIterator<Item = &'a Expr>) -> PyResult<Self> {
+        let declarations =
+            symbol_declarations(expressions.into_iter().map(Expr::domain_conditions))?;
+        let mut domains = Self::default();
+        for (name, flags) in declarations {
+            let mut signs = Signs::ALL;
+            for (flag, truth) in flags {
+                let allowed = Signs::from_flag(&flag).ok_or_else(|| {
+                    PyValueError::new_err(format!(
+                        "CAD does not support the symbol assumption {flag:?}"
+                    ))
+                })?;
+                signs &= if truth { allowed } else { Signs::ALL ^ allowed };
+            }
+            if signs != Signs::ALL {
+                domains.0.insert(Symbol::new(name), Signs(signs));
+            }
+        }
+        Ok(domains)
+    }
+
+    fn merge(&mut self, other: &Self) {
+        for (variable, &signs) in &other.0 {
+            self.0
+                .entry(variable.clone())
+                .and_modify(|current| current.0 &= signs.0)
+                .or_insert(signs);
+        }
+    }
+
+    fn take_guard(&mut self, variable: &Symbol) -> Option<RealFormula> {
+        self.0.remove(variable).map(|signs| signs.guard(variable))
+    }
+
+    fn guards(&self) -> impl Iterator<Item = RealFormula> + '_ {
+        self.0.iter().map(|(variable, signs)| signs.guard(variable))
+    }
+
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Signs(u8);
+
+impl Signs {
+    const NEGATIVE: u8 = 0b001;
+    const ZERO: u8 = 0b010;
+    const POSITIVE: u8 = 0b100;
+    const NONPOSITIVE: u8 = Self::NEGATIVE | Self::ZERO;
+    const NONNEGATIVE: u8 = Self::POSITIVE | Self::ZERO;
+    const NONZERO: u8 = Self::NEGATIVE | Self::POSITIVE;
+    const ALL: u8 = Self::NONZERO | Self::ZERO;
+
+    fn from_flag(flag: &str) -> Option<u8> {
+        Some(match flag {
+            "positive" => Self::POSITIVE,
+            "negative" => Self::NEGATIVE,
+            "nonnegative" => Self::NONNEGATIVE,
+            "nonpositive" => Self::NONPOSITIVE,
+            "nonzero" => Self::NONZERO,
+            "real" => Self::ALL,
+            _ => return None,
+        })
+    }
+
+    fn guard(self, variable: &Symbol) -> RealFormula {
+        let relation = match self.0 {
+            Self::NEGATIVE => RelationOp::Lt,
+            Self::ZERO => RelationOp::Eq,
+            Self::POSITIVE => RelationOp::Gt,
+            Self::NONPOSITIVE => RelationOp::Le,
+            Self::NONNEGATIVE => RelationOp::Ge,
+            Self::NONZERO => RelationOp::Ne,
+            Self::ALL => return RealFormula::True,
+            0 => return RealFormula::False,
+            _ => unreachable!("sign mask has only three bits"),
+        };
+        let polynomial = Polynomial::from_expr(&Expr::symbol(variable.name()))
+            .expect("a bare symbol is a polynomial");
+        RealFormula::atom(polynomial, relation)
+    }
+}
+
+const MAX_CONSTRUCTION_DEPTH: usize = 256;
+const MAX_CONSTRUCTION_NODES: usize = 1_000_000;
+
+#[derive(Clone, Copy)]
+struct FormulaSize {
+    depth: usize,
+    nodes: usize,
+}
+
+impl FormulaSize {
+    const LEAF: Self = Self { depth: 0, nodes: 1 };
+
+    fn branch(children: impl IntoIterator<Item = Self>) -> Self {
+        children.into_iter().fold(Self::LEAF, |size, child| Self {
+            depth: size.depth.max(child.depth + 1),
+            nodes: size.nodes.saturating_add(child.nodes),
+        })
+    }
+
+    fn check_with_domains(self, conditions: usize) -> PyResult<()> {
+        if conditions == 0 {
+            self.check()
+        } else {
+            Self::branch([
+                Self {
+                    depth: 0,
+                    nodes: conditions,
+                },
+                self,
+            ])
+            .check()
+        }
+    }
+
+    fn check(self) -> PyResult<()> {
+        if self.depth > MAX_CONSTRUCTION_DEPTH {
+            return Err(PyValueError::new_err(format!(
+                "formula depth exceeds {MAX_CONSTRUCTION_DEPTH}"
+            )));
+        }
+        if self.nodes > MAX_CONSTRUCTION_NODES {
+            return Err(PyValueError::new_err(format!(
+                "formula size exceeds {MAX_CONSTRUCTION_NODES} nodes"
+            )));
+        }
+        Ok(())
+    }
+
+    fn of(formula: &RealFormula) -> Self {
+        match formula {
+            RealFormula::True | RealFormula::False | RealFormula::Atom(_) => Self::LEAF,
+            RealFormula::Not(body)
+            | RealFormula::Exists(_, body)
+            | RealFormula::ForAll(_, body) => Self::branch([Self::of(body)]),
+            RealFormula::And(children) | RealFormula::Or(children) => {
+                Self::branch(children.iter().map(Self::of))
+            }
+            RealFormula::Implies(left, right) => Self::branch([Self::of(left), Self::of(right)]),
+        }
+    }
+}
+
+fn real_formula_latex(formula: &RealFormula) -> String {
+    match formula {
+        RealFormula::True => r"\top".to_owned(),
+        RealFormula::False => r"\bot".to_owned(),
+        RealFormula::Atom(constraint) => {
+            let (polynomial, relation) = constraint.clone().into_parts();
+            let relation = match relation {
+                RelationOp::Eq => "=",
+                RelationOp::Ne => r"\ne",
+                RelationOp::Lt => "<",
+                RelationOp::Le => r"\le",
+                RelationOp::Gt => ">",
+                RelationOp::Ge => r"\ge",
+            };
+            format!("{} {relation} 0", latex(&polynomial.to_expr()))
+        }
+        RealFormula::Not(inner) => format!(r"\neg\left({}\right)", real_formula_latex(inner)),
+        RealFormula::And(parts) => connective_latex(parts, r" \land "),
+        RealFormula::Or(parts) => connective_latex(parts, r" \lor "),
+        RealFormula::Implies(left, right) => format!(
+            r"\left({}\right) \Rightarrow \left({}\right)",
+            real_formula_latex(left),
+            real_formula_latex(right)
+        ),
+        RealFormula::Exists(symbol, inner) => format!(
+            r"\exists {}\colon \left({}\right)",
+            symbol_latex(symbol.name()),
+            real_formula_latex(inner)
+        ),
+        RealFormula::ForAll(symbol, inner) => format!(
+            r"\forall {}\colon \left({}\right)",
+            symbol_latex(symbol.name()),
+            real_formula_latex(inner)
+        ),
+    }
+}
+
+fn connective_latex(parts: &[RealFormula], operator: &str) -> String {
+    parts
+        .iter()
+        .map(|part| format!(r"\left({}\right)", real_formula_latex(part)))
+        .collect::<Vec<_>>()
+        .join(operator)
 }

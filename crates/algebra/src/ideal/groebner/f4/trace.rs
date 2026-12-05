@@ -5,10 +5,10 @@ use std::collections::BTreeMap;
 use num_bigint::BigInt;
 use num_rational::BigRational;
 
-use super::field::{Field, RationalField};
 use super::macaulay::{Echelon, SymbolicPreprocessing};
-use super::pairs::{Pair, Pairs};
-use super::{Budget, Error, RationalInput, Row, Terms, pair_rows, reduced};
+use super::{
+    Budget, Error, Field, Pair, Pairs, RationalField, RationalInput, Row, Terms, pair_rows, reduced,
+};
 use crate::groebner::{GroebnerBasisError, GroebnerLimits, MonomialOrder};
 use crate::{PackedMonomial, Zp64, crt_bigint, large_primes, reconstruct_rational};
 

@@ -20,22 +20,22 @@ use crate::math::{
 };
 use crate::{Polynomial, Symbol};
 
-use certificate::{verify_matrix_certificate, verify_original_generator_substitution};
+use certificate::{
+    fresh_parameter, select_coordinate_root, univariate_polynomial, verify_matrix_certificate,
+    verify_original_generator_substitution,
+};
 use linear_algebra::{
     ExactWork, build_trace_form, characteristic_polynomial, columns_to_matrix, is_square_free,
     matrix_rank, matrix_trace, solve_square,
 };
-use monomial_basis::{leading_monomials, standard_monomials};
-use quotient::{build_basis_multiplication_matrices, build_variable_matrices};
-use roots::{fresh_parameter, select_coordinate_root, univariate_polynomial};
-use separator::find_separator;
+use quotient::{
+    build_basis_multiplication_matrices, build_variable_matrices, find_separator,
+    leading_monomials, standard_monomials,
+};
 
 mod certificate;
 mod linear_algebra;
-mod monomial_basis;
 mod quotient;
-mod roots;
-mod separator;
 
 #[cfg(test)]
 mod tests;

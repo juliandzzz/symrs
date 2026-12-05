@@ -4,8 +4,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use rayon::prelude::*;
 
-use super::field::Field;
-use super::{Budget, Error, Row, Terms};
+use super::{Budget, Error, Field, Row, Terms};
 use crate::PackedMonomial;
 use crate::groebner::MonomialOrder;
 
