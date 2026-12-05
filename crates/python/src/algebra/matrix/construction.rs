@@ -40,7 +40,7 @@ impl PyMatrix {
                     limits.max_input_entries,
                     SymbolicMatrixResource::InputEntries,
                 )?;
-                entries.push(PyExpr::coerce_expr(&entry)?);
+                entries.push(coerce_matrix_entry(&entry)?);
             }
             values.push(entries);
         }
@@ -57,6 +57,21 @@ impl PyMatrix {
             dimension(rows)?,
             dimension(cols)?,
         ))
+    }
+
+    /// Creates an all-ones matrix; omitting cols creates a square matrix.
+    #[staticmethod]
+    #[pyo3(signature = (rows, cols=None))]
+    fn ones(rows: isize, cols: Option<isize>) -> PyResult<Self> {
+        let rows = dimension(rows)?;
+        let cols = dimension(cols.unwrap_or(rows as isize))?;
+        check_shape(rows, cols)?;
+        if rows == 0 || cols == 0 {
+            return Self::from_result(SymbolicExprMatrix::zeros(rows, cols));
+        }
+        let one = symrs::Expr::integer(1);
+        let data = vec![vec![one; cols]; rows];
+        Self::from_result(SymbolicExprMatrix::from_rows(data))
     }
 
     /// Creates the identity matrix of the given order.
@@ -160,4 +175,24 @@ fn row_iter<'py>(object: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyIterator>>
 fn dimension(value: isize) -> PyResult<usize> {
     usize::try_from(value)
         .map_err(|_| PyValueError::new_err("matrix dimensions must be nonnegative"))
+}
+
+fn coerce_matrix_entry(entry: &Bound<'_, PyAny>) -> PyResult<symrs::Expr> {
+    if let Some(expr) = PyExpr::try_coerce_expr(entry)? {
+        return Ok(expr);
+    }
+    // Accept exact integer-valued NumPy floats (e.g. `np.eye(2)`, `np.zeros((2, 2))`).
+    if let Ok(module) = entry.get_type().getattr("__module__")
+        && let Ok(module_name) = module.extract::<String>()
+        && (module_name == "numpy" || module_name.starts_with("numpy."))
+        && let Ok(val) = entry.extract::<f64>()
+    {
+        if val.is_finite() && val.fract() == 0.0 && val.abs() <= 9_007_199_254_740_992.0 {
+            return Ok(symrs::Expr::integer(val as i64));
+        }
+        return Err(pyo3::exceptions::PyTypeError::new_err(
+            "non-integer NumPy floating-point array entries are not exact symbolic operands; pass integer/rational arrays or wrap entries with Q(num, den)",
+        ));
+    }
+    Err(type_error(entry, "symrs.Expr, int, or fractions.Fraction"))
 }

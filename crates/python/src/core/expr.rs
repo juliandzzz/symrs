@@ -88,9 +88,14 @@ impl PyExpr {
                 "Python float is not an exact symbolic operand; use Q(num, den) or fractions.Fraction(num, den), for example Q(1, 2) for 0.5",
             ));
         }
-        rational_value(value)?
-            .map(|rational| Expr::from_rational(rational).map_err(symrs_error))
-            .transpose()
+        if let Some(rational) = rational_value(value)? {
+            return Expr::from_rational(rational).map(Some).map_err(symrs_error);
+        }
+        if is_numpy_integer(value)? {
+            let integer: BigInt = value.call_method0("__index__")?.extract()?;
+            return Ok(Some(Expr::integer(integer)));
+        }
+        Ok(None)
     }
 
     /// Extracts a symbol from an expression-symbol node or a string.
@@ -162,23 +167,62 @@ impl PyExpr {
         Ok(replacements)
     }
 
+    pub(crate) fn substitution_map_args(
+        mapping_or_old: Option<&Bound<'_, PyAny>>,
+        new: Option<&Bound<'_, PyAny>>,
+        kwargs: Option<&Bound<'_, PyDict>>,
+    ) -> PyResult<HashMap<Symbol, Expr>> {
+        let mut replacements = HashMap::new();
+        match (mapping_or_old, new) {
+            (Some(old), Some(replacement)) => {
+                let symbol = Self::coerce_symbol(old)?;
+                let value = Self::coerce_expr(replacement)?;
+                insert_replacement(&mut replacements, symbol, value)?;
+            }
+            (Some(mapping), None) => {
+                for (symbol, value) in Self::substitution_map(mapping)? {
+                    insert_replacement(&mut replacements, symbol, value)?;
+                }
+            }
+            (None, Some(_)) => {
+                return Err(PyTypeError::new_err(
+                    "subs requires a symbol when passing a replacement value",
+                ));
+            }
+            (None, None) => {}
+        }
+        if let Some(kwargs) = kwargs {
+            for (key, val) in kwargs.iter() {
+                let symbol = Self::coerce_symbol(&key)?;
+                let value = Self::coerce_expr(&val)?;
+                insert_replacement(&mut replacements, symbol, value)?;
+            }
+        }
+        Ok(replacements)
+    }
+
+    pub(crate) fn substitute_replacements(
+        &self,
+        replacements: &HashMap<Symbol, Expr>,
+    ) -> PyResult<Self> {
+        if replacements.is_empty() {
+            return Ok(self.clone());
+        }
+        Ok(Self::from_expr(
+            substitute_symbols(
+                &self.inner,
+                replacements,
+                Self::rebuild_substituted_function,
+            )
+            .map_err(symrs_error)?,
+        ))
+    }
+
     pub(crate) fn free_symbol_values(&self) -> Vec<PyExpr> {
         free_symbols(&self.inner)
             .into_iter()
             .map(|symbol| Self::from_expr(Expr::symbol(symbol.name())))
             .collect()
-    }
-
-    pub(crate) fn substitute_mapping(&self, mapping: &Bound<'_, PyAny>) -> PyResult<Self> {
-        let replacements = Self::substitution_map(mapping)?;
-        Ok(Self::from_expr(
-            substitute_symbols(
-                &self.inner,
-                &replacements,
-                Self::rebuild_substituted_function,
-            )
-            .map_err(symrs_error)?,
-        ))
     }
 
     pub(crate) fn rebuild_substituted_function(
@@ -437,5 +481,41 @@ impl PyFunctionDefinition {
                 .join(", "),
             self.inlining()
         )
+    }
+}
+
+fn is_numpy_integer(value: &Bound<'_, PyAny>) -> PyResult<bool> {
+    if value.is_instance_of::<pyo3::types::PyBool>() {
+        return Ok(false);
+    }
+    let Ok(module) = value.get_type().getattr("__module__") else {
+        return Ok(false);
+    };
+    let Ok(name) = module.extract::<String>() else {
+        return Ok(false);
+    };
+    if name != "numpy" && !name.starts_with("numpy.") {
+        return Ok(false);
+    }
+    value.hasattr("__index__")
+}
+
+fn insert_replacement(
+    replacements: &mut HashMap<Symbol, Expr>,
+    symbol: Symbol,
+    value: Expr,
+) -> PyResult<()> {
+    match replacements.entry(symbol) {
+        std::collections::hash_map::Entry::Vacant(entry) => {
+            entry.insert(value);
+            Ok(())
+        }
+        std::collections::hash_map::Entry::Occupied(entry) if entry.get() != &value => {
+            Err(PyValueError::new_err(format!(
+                "conflicting substitutions for symbol {}",
+                entry.key().name()
+            )))
+        }
+        std::collections::hash_map::Entry::Occupied(_) => Ok(()),
     }
 }

@@ -54,5 +54,7 @@ symrs-tensor = { path = "../math/tensor" }
 symrs-topology = { path = "../math/topology" }
 symrs-verify = { path = "../cs/verify" }
 thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 
 [workspace]

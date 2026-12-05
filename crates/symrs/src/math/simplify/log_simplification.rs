@@ -1,10 +1,13 @@
+use std::collections::BTreeMap;
+
 use num_rational::BigRational;
-use num_traits::One;
+use num_traits::{One, Signed};
 
 use super::rewrite_bottom_up;
 use crate::{Assumptions, Expr, ExprView, Predicate, PredicateDecision};
 
-/// Combines real logarithms of positive arguments using exact rational weights.
+/// Combines real logarithms of positive arguments using exact rational weights,
+/// grouping terms that share a common symbolic multiplier.
 ///
 /// With `Some(assumptions)`, each argument must be proved positive. `None`
 /// explicitly requests formal algebraic combination without sign checks; it
@@ -12,42 +15,14 @@ use crate::{Assumptions, Expr, ExprView, Predicate, PredicateDecision};
 /// are retained in either mode.
 #[must_use]
 pub fn logcombine(expr: &Expr, assumptions: Option<&Assumptions>) -> Expr {
-    let sums = rewrite_bottom_up(expr, |node| {
-        let ExprView::Add(terms) = node.view() else {
-            return None;
-        };
-        let mut factors = Vec::new();
-        let mut rest = Vec::new();
-        for term in terms {
-            if let Some((head, argument, weight)) = weighted_log(term)
-                && let Some(factor) = combine_argument(argument, &weight, assumptions)
-            {
-                factors.push((head, factor, weight.is_one()));
-            } else {
-                rest.push(term.clone());
-            }
-        }
-        match factors.as_slice() {
-            [] | [(_, _, true)] => return None,
-            _ => {}
-        }
-        let head = if factors.iter().all(|(head, ..)| *head == "Log") {
-            "Log"
-        } else {
-            "log"
-        };
-        let argument = Expr::mul(factors.into_iter().map(|(_, factor, _)| factor));
-        let logarithm = log_value(head, argument);
-        if rest.is_empty() {
-            return Some(logarithm);
-        }
-        rest.push(logarithm);
-        Some(Expr::add(rest))
-    });
+    let sums = rewrite_bottom_up(expr, |node| combine_log_sum(node, assumptions));
 
     // Fold isolated weights after additive groups have consumed their original arguments.
     rewrite_bottom_up(&sums, |node| {
-        let (head, argument, weight) = weighted_log(node)?;
+        let (head, argument, weight, coeff) = weighted_log_with_coeff(node)?;
+        if coeff.is_some() {
+            return None;
+        }
         let powered = if weight.is_one() {
             if !argument.as_rational().is_some_and(One::is_one) {
                 return None;
@@ -60,6 +35,160 @@ pub fn logcombine(expr: &Expr, assumptions: Option<&Assumptions>) -> Expr {
     })
 }
 
+/// Expands logarithms of positive products and exact rational powers.
+///
+/// With `Some(assumptions)`, every split factor or power base must be proved positive.
+/// With `None`, expands formally without sign checks.
+#[must_use]
+pub fn expand_log(expr: &Expr, assumptions: Option<&Assumptions>) -> Expr {
+    rewrite_bottom_up(expr, |node| {
+        let ExprView::Function {
+            function,
+            args: [argument],
+        } = node.view()
+        else {
+            return None;
+        };
+        let head = function.name();
+        if !matches!(head, "log" | "Log") {
+            return None;
+        }
+        if argument.as_rational().is_some_and(One::is_one) {
+            return Some(Expr::integer(0));
+        }
+        match argument.view() {
+            ExprView::Pow { base, exponent } => {
+                if !is_allowed_positive(base, assumptions) {
+                    return None;
+                }
+                Some(Expr::mul([
+                    Expr::integer(exponent.clone()),
+                    Expr::apply(head, [base.clone()]),
+                ]))
+            }
+            ExprView::RationalPow { base, exponent } => {
+                if !is_allowed_positive(base, assumptions) {
+                    return None;
+                }
+                Some(Expr::mul([
+                    Expr::from_normalized_rational(exponent.clone()),
+                    Expr::apply(head, [base.clone()]),
+                ]))
+            }
+            ExprView::Mul(factors) => {
+                if !factors.iter().all(|f| is_allowed_positive(f, assumptions)) {
+                    return None;
+                }
+                let terms: Vec<Expr> = factors
+                    .iter()
+                    .map(|f| {
+                        let single = Expr::apply(head, [f.clone()]);
+                        expand_log(&single, assumptions)
+                    })
+                    .collect();
+                Some(Expr::add(terms))
+            }
+            _ => None,
+        }
+    })
+}
+
+/// Rewrites `log(b^(-k))` to `-k * log(b)` when `b` is proved positive under `assumptions`.
+pub fn simplify_reciprocal_logs(expr: &Expr, assumptions: &Assumptions) -> Expr {
+    rewrite_bottom_up(expr, |node| {
+        let ExprView::Function {
+            function,
+            args: [argument],
+        } = node.view()
+        else {
+            return None;
+        };
+        let head = function.name();
+        if !matches!(head, "log" | "Log") {
+            return None;
+        }
+        match argument.view() {
+            ExprView::Pow { base, exponent } if exponent.is_negative() => {
+                if !is_allowed_positive(base, Some(assumptions)) {
+                    return None;
+                }
+                Some(Expr::mul([
+                    Expr::integer(exponent.clone()),
+                    Expr::apply(head, [base.clone()]),
+                ]))
+            }
+            ExprView::RationalPow { base, exponent } if exponent.is_negative() => {
+                if !is_allowed_positive(base, Some(assumptions)) {
+                    return None;
+                }
+                Some(Expr::mul([
+                    Expr::from_normalized_rational(exponent.clone()),
+                    Expr::apply(head, [base.clone()]),
+                ]))
+            }
+            _ => None,
+        }
+    })
+}
+
+type LogTermGroup<'a> = Vec<(&'a str, Expr, bool, &'a Expr)>;
+
+#[allow(clippy::mutable_key_type)]
+fn combine_log_sum(node: &Expr, assumptions: Option<&Assumptions>) -> Option<Expr> {
+    let ExprView::Add(terms) = node.view() else {
+        return None;
+    };
+    let mut groups: BTreeMap<Option<Expr>, LogTermGroup<'_>> = BTreeMap::new();
+    let mut rest = Vec::new();
+    for term in terms {
+        if let Some((head, argument, weight, coeff)) = weighted_log_with_coeff(term)
+            && let Some(factor) = combine_argument(argument, &weight, assumptions)
+        {
+            let key = coeff.map(|c| c.without_conditions());
+            groups
+                .entry(key)
+                .or_default()
+                .push((head, factor, weight.is_one(), term));
+        } else {
+            rest.push(term.clone());
+        }
+    }
+    let mut changed = false;
+    for (coeff_key, entries) in groups {
+        let can_combine = match entries.as_slice() {
+            [] => false,
+            [(_, _, true, _)] => false,
+            [(_, _, false, _)] => coeff_key.is_none(),
+            _ => true,
+        };
+        if !can_combine {
+            rest.extend(entries.into_iter().map(|(_, _, _, orig)| orig.clone()));
+            continue;
+        }
+        changed = true;
+        let head = if entries.iter().all(|(head, ..)| *head == "Log") {
+            "Log"
+        } else {
+            "log"
+        };
+        let argument = Expr::mul(entries.into_iter().map(|(_, factor, _, _)| factor));
+        let logarithm = log_value(head, argument);
+        let combined = match coeff_key {
+            Some(coeff) => Expr::mul([coeff, logarithm]),
+            None => logarithm,
+        };
+        rest.push(combined);
+    }
+    if !changed {
+        return None;
+    }
+    if rest.len() == 1 {
+        Some(rest.pop().unwrap())
+    } else {
+        Some(Expr::add(rest))
+    }
+}
+
 fn log_value(head: &str, argument: Expr) -> Expr {
     if argument.as_rational().is_some_and(One::is_one) {
         Expr::integer(0).with_conditions(argument.domain_conditions().iter().cloned())
@@ -68,17 +197,53 @@ fn log_value(head: &str, argument: Expr) -> Expr {
     }
 }
 
-fn weighted_log(term: &Expr) -> Option<(&str, &Expr, BigRational)> {
-    let (value, weight) = match term.view() {
-        ExprView::Mul([coefficient, value]) => (value, coefficient.as_rational()?.clone()),
-        _ => (term, BigRational::one()),
+fn weighted_log_with_coeff(term: &Expr) -> Option<(&str, &Expr, BigRational, Option<Expr>)> {
+    if let Some((head, arg)) = bare_log(term) {
+        return Some((head, arg, BigRational::one(), None));
+    }
+    let ExprView::Mul(factors) = term.view() else {
+        return None;
     };
+    let mut log_part: Option<(&str, &Expr)> = None;
+    let mut weight = BigRational::one();
+    let mut symbolic = Vec::new();
+    for factor in factors {
+        if log_part.is_none()
+            && let Some((head, arg)) = bare_log(factor)
+        {
+            log_part = Some((head, arg));
+        } else if let Some(rat) = factor.as_rational() {
+            weight *= rat;
+        } else {
+            symbolic.push(factor.clone());
+        }
+    }
+    let (head, arg) = log_part?;
+    let coeff = if symbolic.is_empty() {
+        None
+    } else {
+        Some(Expr::mul(symbolic))
+    };
+    Some((head, arg, weight, coeff))
+}
+
+fn bare_log(value: &Expr) -> Option<(&str, &Expr)> {
     match value.view() {
         ExprView::Function {
             function,
             args: [argument],
-        } if matches!(function.name(), "log" | "Log") => Some((function.name(), argument, weight)),
+        } if matches!(function.name(), "log" | "Log") => Some((function.name(), argument)),
         _ => None,
+    }
+}
+
+fn is_allowed_positive(argument: &Expr, assumptions: Option<&Assumptions>) -> bool {
+    match assumptions {
+        Some(facts) => {
+            facts.decide(&Predicate::positive(argument.without_conditions()))
+                == PredicateDecision::True
+        }
+        None => true,
     }
 }
 
@@ -178,6 +343,34 @@ mod tests {
         assert_eq!(
             logcombine(&log(Expr::integer(1)), Some(&facts)),
             Expr::integer(0)
+        );
+    }
+
+    #[test]
+    fn expands_reciprocal_log_and_combines_symbolic_coefficients() {
+        let u = Expr::symbol("u");
+        let v = Expr::symbol("v");
+        let mut facts = Assumptions::new();
+        facts.assume(Predicate::positive(u.clone()), true).unwrap();
+        facts.assume(Predicate::positive(v.clone()), true).unwrap();
+        let inv_u = Expr::pow(u.clone(), -1).unwrap();
+        let expanded = expand_log(&log(inv_u.clone()), Some(&facts));
+        assert_eq!(
+            expanded.without_conditions(),
+            Expr::mul([Expr::integer(-1), log(u.clone())])
+        );
+        let weighted = Expr::add([
+            Expr::mul([u.clone(), log(inv_u)]),
+            Expr::mul([u.clone(), log(u.clone())]),
+        ]);
+        assert_eq!(
+            logcombine(&weighted, Some(&facts)).without_conditions(),
+            Expr::integer(0)
+        );
+        let prod_expanded = expand_log(&log(Expr::mul([u.clone(), v.clone()])), Some(&facts));
+        assert_eq!(
+            prod_expanded.without_conditions(),
+            Expr::add([log(u), log(v)])
         );
     }
 }

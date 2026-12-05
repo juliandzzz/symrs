@@ -412,7 +412,7 @@ pub use simplify::complex_simplification::{
     complex_conjugate, complex_expand, complex_im, complex_re,
 };
 pub use simplify::full_simplification::simplify_full;
-pub use simplify::log_simplification::logcombine;
+pub use simplify::log_simplification::{expand_log, logcombine, simplify_reciprocal_logs};
 pub use simplify::radical_simplification::{combine_fractional_powers, radsimp, sqrtdenest};
 pub use simplify::sympy_simplify;
 pub use simplify::trig_identity::trigsimp;

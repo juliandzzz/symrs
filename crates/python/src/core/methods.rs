@@ -2,11 +2,11 @@
 
 use num_bigint::BigInt;
 use num_rational::BigRational;
-use num_traits::Zero;
+use num_traits::{Signed, Zero};
 use pyo3::basic::CompareOp;
-use pyo3::exceptions::{PyTypeError, PyValueError};
+use pyo3::exceptions::{PyAttributeError, PyIndexError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyAnyMethods, PyBool, PyDict, PyFloat, PyList, PyString};
+use pyo3::types::{PyAnyMethods, PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
 use symrs::{Expr, ExprView, PolynomialUtilityOutcome, coefficient_in_variable};
 
 use crate::algebra::expand::expand_expression;
@@ -23,8 +23,6 @@ use crate::core::{programming, symbols};
 use crate::support::{
     default_precision, integer_power, rational_power, rational_value, symrs_error,
 };
-use pyo3::exceptions::PyIndexError;
-use pyo3::types::PyTuple;
 use symrs::AtomKind;
 
 impl PyExpr {
@@ -90,9 +88,25 @@ impl PyExpr {
             CompareOp::Gt => ">",
             CompareOp::Ge => ">=",
         };
+        let coerced_other = Self::try_coerce_expr(other)?;
+        if slf.inner.domain_conditions().is_empty()
+            && let Some(left) = slf.inner.as_rational()
+            && let Some(right_expr) = coerced_other.as_ref()
+            && right_expr.domain_conditions().is_empty()
+            && let Some(right) = right_expr.as_rational()
+        {
+            let holds = match op {
+                CompareOp::Lt => left < right,
+                CompareOp::Le => left <= right,
+                CompareOp::Gt => left > right,
+                CompareOp::Ge => left >= right,
+                CompareOp::Eq | CompareOp::Ne => unreachable!("handled above"),
+            };
+            return Ok(PyBool::new(py, holds).to_owned().into_any());
+        }
         let other = if other.is_instance_of::<Self>() || other.is_instance_of::<PyString>() {
             other.clone()
-        } else if let Some(other) = Self::try_coerce_expr(other)? {
+        } else if let Some(other) = coerced_other {
             Bound::new(py, Self::from_expr(other))?.into_any()
         } else {
             return Ok(py.NotImplemented().into_bound(py));
@@ -100,6 +114,48 @@ impl PyExpr {
         py.import("symrs.formula")?
             .getattr("Relational")?
             .call1((slf, other, relation))
+    }
+
+    fn __abs__(&self) -> PyResult<Self> {
+        let bare = self.inner.without_conditions();
+        let result = if let Some(value) = bare.as_rational() {
+            Expr::from_rational(value.abs()).map_err(symrs_error)?
+        } else if matches!(
+            bare.view(),
+            ExprView::Function { function, args } if function.name() == "I" && args.is_empty()
+        ) {
+            Expr::integer(1)
+        } else {
+            Expr::apply("Abs", [self.inner.clone()])
+        };
+        Ok(Self::from_expr(result.with_conditions(
+            self.inner.domain_conditions().iter().cloned(),
+        )))
+    }
+
+    fn __float__(&self, py: Python<'_>) -> PyResult<f64> {
+        use crate::numerics::eval_engine::{
+            numeric::{FloatOutcome, Num},
+            python_values,
+        };
+        match python_values::to_float(py, &self.inner, 16)? {
+            FloatOutcome::Value(value) => {
+                if let Some(real) = value.to_f64() {
+                    Ok(real)
+                } else if matches!(value, Num::Complex(..) | Num::DecimalComplex(..)) {
+                    Err(PyTypeError::new_err(
+                        "cannot convert complex expression to float",
+                    ))
+                } else {
+                    Err(PyTypeError::new_err(
+                        "expression value is out of float range",
+                    ))
+                }
+            }
+            FloatOutcome::Expression(_) => Err(PyTypeError::new_err(
+                "cannot convert symbolic expression to float",
+            )),
+        }
     }
 
     fn __neg__(&self) -> Self {
@@ -222,6 +278,34 @@ impl PyExpr {
             .map(|value| (value.numer().clone(), value.denom().clone()))
     }
 
+    /// Exact numerator of a rational Expr (raises AttributeError for non-rational Expr).
+    #[getter]
+    fn numerator(&self) -> PyResult<BigInt> {
+        self.inner
+            .without_conditions()
+            .as_rational()
+            .map(|value| value.numer().clone())
+            .ok_or_else(|| {
+                PyAttributeError::new_err(
+                    "numerator is only defined on exact rational expressions; use as_numer_denom() for symbolic expressions",
+                )
+            })
+    }
+
+    /// Exact denominator of a rational Expr (raises AttributeError for non-rational Expr).
+    #[getter]
+    fn denominator(&self) -> PyResult<BigInt> {
+        self.inner
+            .without_conditions()
+            .as_rational()
+            .map(|value| value.denom().clone())
+            .ok_or_else(|| {
+                PyAttributeError::new_err(
+                    "denominator is only defined on exact rational expressions; use as_numer_denom() for symbolic expressions",
+                )
+            })
+    }
+
     /// Returns the symbol name for a symbol node.
     fn symbol_name(&self) -> Option<String> {
         self.inner
@@ -308,17 +392,61 @@ impl PyExpr {
         self.free_symbol_values()
     }
 
-    /// Simultaneously substitutes symbols, preserving transformed domain conditions.
-    fn subs(&self, mapping: &Bound<'_, PyAny>) -> PyResult<Self> {
-        Ok(Self::from_expr(simplify_conditions(
-            self.substitute_mapping(mapping)?.inner,
-        )))
+    /// Simultaneously substitutes symbols: `subs({x: 2})`, `subs(x, 2)`, or `subs(x=2)`.
+    #[pyo3(signature = (mapping_or_old = None, new = None, **kwargs))]
+    fn subs(
+        &self,
+        mapping_or_old: Option<&Bound<'_, PyAny>>,
+        new: Option<&Bound<'_, PyAny>>,
+        kwargs: Option<&Bound<'_, PyDict>>,
+    ) -> PyResult<Self> {
+        let replacements = Self::substitution_map_args(mapping_or_old, new, kwargs)?;
+        let substituted = self.substitute_replacements(&replacements)?;
+        Ok(Self::from_expr(simplify_conditions(substituted.inner)))
     }
 
-    /// Differentiates `order` times with respect to `variable`, including registered partial derivatives.
-    #[pyo3(signature = (variable, order = 1))]
-    fn diff(&self, variable: &Bound<'_, PyAny>, order: usize) -> PyResult<Self> {
-        self.derivative(variable, order)
+    /// Differentiates with respect to one or more variables: `diff(x)`, `diff(x, 2)`, `diff(x, y)`, `diff(x, 2, y, 1)`.
+    #[pyo3(signature = (*args, order = None))]
+    fn diff(&self, args: &Bound<'_, PyTuple>, order: Option<usize>) -> PyResult<Self> {
+        if args.is_empty() {
+            return Err(PyTypeError::new_err("diff requires at least one variable"));
+        }
+        if let Some(order) = order {
+            if args.len() != 1 {
+                return Err(PyTypeError::new_err(
+                    "order keyword cannot be combined with multiple positional arguments",
+                ));
+            }
+            let var = args.get_item(0)?;
+            return self.derivative(&var, order);
+        }
+        let mut current = self.clone();
+        let mut index = 0usize;
+        while index < args.len() {
+            let var = args.get_item(index)?;
+            index += 1;
+            let count = if index < args.len() {
+                let next = args.get_item(index)?;
+                if next.is_instance_of::<PyInt>() && !next.is_instance_of::<PyBool>() {
+                    let parsed: isize = next.extract()?;
+                    if parsed < 0 {
+                        return Err(PyValueError::new_err(
+                            "derivative order must be nonnegative",
+                        ));
+                    }
+                    index += 1;
+                    parsed as usize
+                } else {
+                    1
+                }
+            } else {
+                1
+            };
+            if count > 0 {
+                current = current.derivative(&var, count)?;
+            }
+        }
+        Ok(current)
     }
 
     /// Extracts the exact polynomial coefficient of `variable**power`.
@@ -405,6 +533,69 @@ impl PyExpr {
         )?))
     }
 
+    /// Runs bounded cost-guided rational, radical, log, trig, and complex simplification.
+    #[pyo3(signature = (assumptions = None))]
+    fn simplify_full(&self, assumptions: Option<&PyAssumptions>) -> PyResult<Self> {
+        let facts = crate::core::assumptions::kernel_assumptions(assumptions, [&self.inner])?;
+        let normalized = crate::core::assumptions::canonical_complex_heads(&self.inner)?;
+        let result = symrs::simplify_full(&normalized, Some(&facts));
+        let result = crate::core::assumptions::bridge_complex_heads(&result)?;
+        Ok(Self::from_expr(
+            crate::core::assumptions::simplify_conditions_with_assumptions(
+                crate::special::preserve_source_conditions(&self.inner, result),
+                Some(&facts),
+            ),
+        ))
+    }
+
+    /// Tests symbolic mathematical equivalence against `other` via exact simplification.
+    #[pyo3(signature = (other, assumptions = None))]
+    fn equals(
+        &self,
+        py: Python<'_>,
+        other: &Bound<'_, PyAny>,
+        assumptions: Option<&PyAssumptions>,
+    ) -> PyResult<bool> {
+        let other = self.coerce(other)?;
+        if self.inner.without_conditions() == other.without_conditions() {
+            return Ok(true);
+        }
+        let facts =
+            crate::core::assumptions::kernel_assumptions(assumptions, [&self.inner, &other])?;
+        let diff = Expr::add([self.inner.clone(), -other]);
+        py.detach(move || {
+            if symrs::simplify_full(&diff, Some(&facts))
+                .without_conditions()
+                .as_rational()
+                .is_some_and(Zero::is_zero)
+            {
+                return Ok(true);
+            }
+            if crate::support::simplify_expression(&diff, &facts)
+                .without_conditions()
+                .as_rational()
+                .is_some_and(Zero::is_zero)
+            {
+                return Ok(true);
+            }
+            if let Ok(combined) = crate::algebra::rational_ops::together(&diff)
+                && combined
+                    .without_conditions()
+                    .as_rational()
+                    .is_some_and(Zero::is_zero)
+            {
+                return Ok(true);
+            }
+            Ok(false)
+        })
+    }
+
+    /// Splits the expression into `(numerator, denominator)` over a common denominator.
+    fn as_numer_denom(&self) -> PyResult<(Self, Self)> {
+        let (num, den) = crate::algebra::rational_ops::as_numer_denom(&self.inner)?;
+        Ok((Self::from_expr(num), Self::from_expr(den)))
+    }
+
     /// Symbol declarations retained in the expression, for interoperability.
     fn _symbol_assumptions(&self) -> PyResult<crate::core::assumptions::SymbolDeclarations> {
         symbol_declarations([self.inner.domain_conditions()])
@@ -453,15 +644,28 @@ impl PyExpr {
                 let (order, expr) = result.extract::<(usize, Bound<'_, PyAny>)>()?;
                 Ok((order, Self::coerce_expr(&expr)?))
             })?;
-        if third.is_some() {
+        let facts = crate::core::assumptions::kernel_assumptions(None, [&self.inner])?;
+        let result = if third.is_some() {
             let point = Self::coerce_rational(second)?;
-            Ok(Self::from_expr(crate::calculus::series_at_point(
-                &source, &variable, &point, order,
-            )?))
+            crate::calculus::series_at_point(&source, &variable, &point, order)?
         } else {
             let series = symrs::taylor_series(&source, &variable, order).map_err(symrs_error)?;
-            Ok(Self::from_expr(series.to_expr()))
-        }
+            series.to_expr()
+        };
+        let normalized = match result.view() {
+            ExprView::Add(terms) => Expr::add(
+                terms
+                    .iter()
+                    .map(|term| symrs::combine_fractional_powers(term, Some(&facts))),
+            )
+            .with_conditions(result.domain_conditions().iter().cloned()),
+            _ => symrs::combine_fractional_powers(&result, Some(&facts)),
+        };
+        let cleaned = crate::core::assumptions::simplify_conditions_with_assumptions(
+            normalized,
+            Some(&facts),
+        );
+        Ok(Self::from_expr(cleaned))
     }
 
     /// Computes a two-sided real limit at a finite point or infinity.
@@ -493,6 +697,20 @@ impl PyExpr {
                 )
             })
             .map_err(symrs_error)?;
+        let outcome = match outcome {
+            symrs::GeneralLimitOutcome::Certified(mut certified) => {
+                if let symrs::LimitValue::Finite(expression) = certified.value {
+                    certified.value = symrs::LimitValue::Finite(
+                        crate::core::assumptions::simplify_conditions_with_assumptions(
+                            expression,
+                            Some(&assumptions),
+                        ),
+                    );
+                }
+                symrs::GeneralLimitOutcome::Certified(certified)
+            }
+            other => other,
+        };
         Self::limit_value(py, outcome)
     }
 
@@ -661,15 +879,16 @@ impl PyExpr {
     }
     /// Solves linear or polynomial equations for the declared variables.
     #[staticmethod]
-    #[pyo3(signature = (equations, vars = None, domain = None, *, variables = None))]
+    #[pyo3(signature = (equations, vars = None, domain = None, *, variables = None, dict = true))]
     fn solve(
         py: Python<'_>,
         equations: &Bound<'_, PyAny>,
         vars: Option<&Bound<'_, PyAny>>,
         domain: Option<&Bound<'_, PyAny>>,
         variables: Option<&Bound<'_, PyAny>>,
+        dict: bool,
     ) -> PyResult<Py<PyAny>> {
-        crate::solvers::solve::solve_python(py, equations, vars, domain, variables)
+        crate::solvers::solve::solve_python(py, equations, vars, domain, variables, dict)
     }
 
     /// Returns the coarse structural kind of the expression.

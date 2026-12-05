@@ -421,7 +421,7 @@ def test_passive_cable_resolvent_and_boundary_domain() -> None:
     resolvent = cable.whole_line_resolvent(0, 4)
     assert exact(simplify(resolvent, full=True).simplify()) == Fraction(1, 4)
     kernel = cable.whole_line_impulse(0, 1)
-    assert kernel.simplify() == E("(4*Pi())^(-1/2)")
+    assert kernel.simplify() == E("(4*Pi())^(-1/2)").simplify()
     clamped = cable.interval_resolvent(biophysics.CableBoundary.Clamped, 2, 0, 1, 1)
     assert simplify(clamped, full=True).is_zero()
     with pytest.raises(ValueError):

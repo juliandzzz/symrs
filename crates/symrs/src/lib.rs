@@ -84,7 +84,7 @@ pub use rewrite::{RewriteRule, SimplifyResult, rewrite_bottom_up, simplify};
 pub use simplification::{
     SimplificationError, SimplificationResult, SimplifyGoal, SimplifyLimits, SimplifyResource,
     SimplifyUnsupported, combine_fractional_powers, complex_conjugate, complex_expand, complex_im,
-    complex_re, logcombine, radsimp, simplify_full, sqrtdenest, trigsimp,
+    complex_re, expand_log, logcombine, radsimp, simplify_full, sqrtdenest, trigsimp,
 };
 pub use transform::{
     CheckedEvidence, CheckedTransformation, InvalidCandidateReason, RationalPolynomialEvidence,

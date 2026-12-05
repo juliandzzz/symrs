@@ -1729,11 +1729,17 @@ class Expr:
     def __new__(cls: type[_ExprT], value: ExprLike | str) -> _ExprT:
         """Create an expression from an exact value or parse expression source."""
 
+    def __abs__(self, /) -> Expr:
+        """Return the symbolic magnitude ``Abs(self)`` (evaluated on exact rationals)."""
+
     def __add__(self, value: ExprLike, /) -> Expr:
         """Return the sum of this expression and another value."""
 
     def __bool__(self, /) -> bool:
         """Return true for every expression, including exact zero."""
+
+    def __float__(self, /) -> float:
+        """Convert a real constant expression to a binary64 Python float."""
 
     def __ge__(self, value: ExprLike | str, /) -> Relational:
         """Build the symbolic relation ``self >= value``."""
@@ -1812,6 +1818,9 @@ class Expr:
         >>> parts == x**-1 - (x + 1)**-1 - (x + 1)**-2
         True
         """
+
+    def as_numer_denom(self, /) -> tuple[Expr, Expr]:
+        """Return ``(numerator, denominator)`` of this expression over a common denominator."""
 
     def as_rational(self, /) -> tuple[int, int] | None:
         """Return the exact numerator and denominator of a rational atom, or ``None`` for other nodes."""
@@ -1923,7 +1932,7 @@ class Expr:
     def coeff(self, /, variable: SymbolLike, power: int = 1) -> Expr:
         """Extract the exact polynomial coefficient of ``variable**power``."""
 
-    def diff(self, /, variable: SymbolLike, order: int = 1) -> Expr:
+    def diff(self, /, *args: SymbolLike | int, order: int | None = None) -> Expr:
         """Differentiate once with respect to a symbol, honoring registered derivative hooks.
 
         Parameters
@@ -1954,6 +1963,9 @@ class Expr:
         -------
         PatternRestriction
         """
+
+    def equals(self, /, other: ExprLike, assumptions: _Assumptions | None = None) -> bool:
+        """Return whether ``simplify_full(self - other, assumptions)`` reduces to zero."""
 
     def eval_f64(self, /, environment: dict[_SymbolT, _FloatT]) -> float:
         """Evaluate a real expression and return a binary64 float.
@@ -2820,6 +2832,18 @@ class Expr:
         True
         """
 
+    def simplify_full(self, /, assumptions: _Assumptions | None = None) -> Expr:
+        """Apply full cost-guided simplification under optional assumptions."""
+
+    @property
+    def numerator(self) -> int:
+        """Exact integer numerator of a rational atom; raises AttributeError otherwise."""
+
+    @property
+    def denominator(self) -> int:
+        """Exact positive integer denominator of a rational atom; raises AttributeError otherwise."""
+
+    @overload
     @staticmethod
     def solve(
         equations: _SolveEquations,
@@ -2827,7 +2851,29 @@ class Expr:
         domain: SolveDomain = None,
         *,
         variables: _SolveVariables | None = None,
-    ) -> SolveResult:
+        dict: Literal[True] = True,
+    ) -> SolveResult: ...
+
+    @overload
+    @staticmethod
+    def solve(
+        equations: _SolveEquations,
+        vars: _SolveVariables | None = None,
+        domain: SolveDomain = None,
+        *,
+        variables: _SolveVariables | None = None,
+        dict: Literal[False],
+    ) -> list[Expr | RealRoot] | list[tuple[Expr | RealRoot, ...]]: ...
+
+    @staticmethod
+    def solve(
+        equations: _SolveEquations,
+        vars: _SolveVariables | None = None,
+        domain: SolveDomain = None,
+        *,
+        variables: _SolveVariables | None = None,
+        dict: bool = True,
+    ) -> SolveResult | list[Expr | RealRoot] | list[tuple[Expr | RealRoot, ...]]:
         """Solve supported linear or polynomial equations for the given variables.
 
         Parameters
@@ -2870,7 +2916,19 @@ class Expr:
         True
         """
 
-    def subs(self, /, mapping: Mapping[_SymbolT, ExprLike]) -> Expr:
+    @overload
+    def subs(self, /, mapping_or_old: Mapping[_SymbolT, ExprLike], **kwargs: ExprLike) -> Expr: ...
+    @overload
+    def subs(self, /, mapping_or_old: SymbolLike, new: ExprLike, **kwargs: ExprLike) -> Expr: ...
+    @overload
+    def subs(self, /, **kwargs: ExprLike) -> Expr: ...
+    def subs(
+        self,
+        /,
+        mapping_or_old: Mapping[_SymbolT, ExprLike] | SymbolLike | None = None,
+        new: ExprLike | None = None,
+        **kwargs: ExprLike,
+    ) -> Expr:
         """Substitute symbols or symbol names with expressions or exact values.
 
         Parameters
@@ -3607,11 +3665,24 @@ class Matrix:
     def T(self) -> Matrix:
         """Alias for `transpose` that returns the transposed matrix."""
 
-    def __add__(self, value: Matrix, /) -> Matrix:
-        """Add the corresponding entries of two matrices of the same shape."""
+    def __add__(self, value: Matrix | int, /) -> Matrix:
+        """Add two matrices of the same shape, or add the identity integer ``0``."""
 
-    def __getitem__(self, key: int | tuple[int, int], /) -> Expr:
-        """Return an entry by a flat row-major index or a pair of row and column indices, allowing negative indices."""
+    def __radd__(self, value: int, /) -> Matrix:
+        """Support ``0 + M`` (for Python ``sum([M1, M2, ...])``)."""
+
+    @overload
+    def __getitem__(self, key: int | tuple[int, int], /) -> Expr: ...
+    @overload
+    def __getitem__(self, key: slice, /) -> list[Expr]: ...
+    @overload
+    def __getitem__(self, key: tuple[int | slice, slice] | tuple[slice, int | slice], /) -> Matrix: ...
+    def __getitem__(
+        self,
+        key: int | slice | tuple[int | slice, int | slice],
+        /,
+    ) -> Expr | list[Expr] | Matrix:
+        """Return an entry by integer index or a submatrix/list by slice indexing."""
 
     def __matmul__(self, other: Matrix, /) -> Matrix:
         """Compute the matrix product of two conformable matrices."""
@@ -3631,6 +3702,9 @@ class Matrix:
     def __sub__(self, value: Matrix, /) -> Matrix:
         """Subtract corresponding entries of two matrices of the same shape."""
 
+    def __truediv__(self, value: ExprLike, /) -> Matrix:
+        """Divide every matrix entry by a nonzero symbolic scalar."""
+
     def adjugate(self, /) -> Matrix:
         """Compute the adjugate of a square matrix.
 
@@ -3646,6 +3720,12 @@ class Matrix:
         >>> a.adjugate().to_list() == [[4, -2], [-3, 1]]
         True
         """
+
+    def applyfunc(self, /, func: Callable[[Expr], ExprLike]) -> Matrix:
+        """Apply a callable to every matrix entry and return a new matrix."""
+
+    def cancel(self, /) -> Matrix:
+        """Cancel common polynomial factors in every matrix entry."""
 
     def charpoly(self, /, variable: SymbolLike) -> Expr:
         """Compute the characteristic polynomial as det(variable * I - self).
@@ -3725,6 +3805,28 @@ class Matrix:
         >>> a.det() == -2
         True
         """
+
+    def dot(self, /, other: Matrix) -> Expr:
+        """Return the inner product of two row or column vectors of equal length."""
+
+    def expand(self, /) -> Matrix:
+        """Expand products and integer powers in every matrix entry."""
+
+    def factor(self, /) -> Matrix:
+        """Factor polynomial entries over the rationals."""
+
+    def norm(self, /) -> Expr:
+        """Return the Frobenius norm of the matrix."""
+
+    @staticmethod
+    def ones(rows: int, cols: int | None = None) -> Matrix:
+        """Construct an all-one matrix."""
+
+    def simplify_full(self, /, assumptions: _Assumptions | None = None) -> Matrix:
+        """Run full cost-guided simplification on every matrix entry."""
+
+    def together(self, /) -> Matrix:
+        """Combine additive terms over a common denominator in every entry."""
 
     def determinant(self, /) -> Expr:
         """Alias for `det` that computes the determinant."""
@@ -4014,36 +4116,19 @@ class Matrix:
         """
 
     @overload
-    def subs(self, /, mapping_or_old: Mapping[_SymbolT, ExprLike]) -> Matrix:
-        """Substitute a mapping of symbols simultaneously, including in the source guards.
-
-        Parameters
-        ----------
-        mapping_or_old : Mapping[SymbolLike, ExprLike]
-            Symbols or symbol names and their exact replacements.
-
-        Returns
-        -------
-        Matrix
-            Matrix with the substitutions applied to every entry.
-        """
-
+    def subs(self, /, mapping_or_old: Mapping[_SymbolT, ExprLike], **kwargs: ExprLike) -> Matrix: ...
     @overload
-    def subs(self, /, mapping_or_old: SymbolLike, new: ExprLike) -> Matrix:
-        """Substitute one symbol, including in the source guards.
-
-        Parameters
-        ----------
-        mapping_or_old : SymbolLike
-            Symbol or symbol name to replace.
-        new : ExprLike
-            Exact replacement value.
-
-        Returns
-        -------
-        Matrix
-            Matrix with the substitution applied to every entry.
-        """
+    def subs(self, /, mapping_or_old: SymbolLike, new: ExprLike, **kwargs: ExprLike) -> Matrix: ...
+    @overload
+    def subs(self, /, **kwargs: ExprLike) -> Matrix: ...
+    def subs(
+        self,
+        /,
+        mapping_or_old: Mapping[_SymbolT, ExprLike] | SymbolLike | None = None,
+        new: ExprLike | None = None,
+        **kwargs: ExprLike,
+    ) -> Matrix:
+        """Substitute symbols in every matrix entry (mapping, pair, or keyword arguments)."""
 
     def smith_normal_form(self, /) -> tuple[Matrix, Matrix, Matrix]:
         """Compute the Smith normal form of an integer matrix.
@@ -5986,6 +6071,18 @@ def _register_symbol(
 def _req_matches(callback: Callable[[dict[Expr, Expr]], bool | None]) -> PatternRestriction: ...
 def _solve_rational_set(expr: ExprLike, var: SymbolLike, op: _Comparison) -> SymbolicSet: ...
 def _symbol_name(name: str) -> str: ...
+def Max(*args: ExprLike) -> Expr:
+    """Return the symbolic maximum of one or more real expressions."""
+
+def Min(*args: ExprLike) -> Expr:
+    """Return the symbolic minimum of one or more real expressions."""
+
+def enable_tracing(filter: str = "symrs=debug,symrs_python=debug") -> None:
+    """Enable structured Rust debug tracing to stderr using an EnvFilter directive."""
+
+def disable_tracing() -> None:
+    """Silence structured Rust debug tracing."""
+
 def abs(argument: ExprLike) -> Expr:
     """Return the symbolic magnitude of an expression.
 
@@ -8613,6 +8710,9 @@ def log_integral(z: ExprLike) -> Expr:
     >>> log_integral(2).function_name()
     'LogIntegral'
     """
+
+def expand_log(expr: ExprLike, assumptions: _Assumptions | None = None) -> Expr:
+    """Expand logarithms of products, quotients, and powers justified by positivity assumptions."""
 
 def logcombine(expr: ExprLike, assumptions: _Assumptions | None = None) -> Expr:
     """Combine real logarithms when their arguments can be proved positive.

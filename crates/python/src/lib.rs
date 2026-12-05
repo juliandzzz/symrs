@@ -9,6 +9,7 @@ mod calculus;
 mod coerce;
 mod compute;
 mod core;
+mod diagnostics;
 mod display;
 mod domains;
 #[path = "core/methods.rs"]
@@ -22,6 +23,7 @@ mod transform;
 
 #[pymodule(name = "_symrs")]
 fn symrs(module: &Bound<'_, PyModule>) -> PyResult<()> {
+    diagnostics::init_from_env();
     core::register(module)?;
     expression_api::register(module)?;
     algebra::register(module)?;
@@ -33,5 +35,6 @@ fn symrs(module: &Bound<'_, PyModule>) -> PyResult<()> {
     math::register(module)?;
     compute::register(module)?;
     domains::register(module)?;
+    diagnostics::register(module)?;
     module.add("__version__", env!("CARGO_PKG_VERSION"))
 }

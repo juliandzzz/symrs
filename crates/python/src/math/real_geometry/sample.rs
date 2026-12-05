@@ -1,6 +1,10 @@
 //! Exact real algebraic coordinates and decision evidence.
 
+use num_bigint::BigInt;
+use num_rational::BigRational;
+use num_traits::{Signed, ToPrimitive, Zero};
 use pyo3::prelude::*;
+use pyo3::types::PyDict;
 use symrs::{RealAlgebraic, Symbol, real_geometry::qe::RealDecision};
 
 use crate::{
@@ -55,6 +59,23 @@ impl PyRealAlgebraic {
             exact::fraction(py, interval.lower())?,
             exact::fraction(py, interval.upper())?,
         ))
+    }
+
+    fn __str__(&self) -> String {
+        self.0.to_string()
+    }
+
+    fn __repr__(&self) -> String {
+        self.0.to_string()
+    }
+
+    /// Refines the exact isolating interval to IEEE-754 double precision.
+    fn to_float(&self, py: Python<'_>) -> PyResult<f64> {
+        py.detach(|| real_algebraic_to_f64(&self.0))
+    }
+
+    fn __float__(&self, py: Python<'_>) -> PyResult<f64> {
+        self.to_float(py)
     }
 }
 
@@ -128,6 +149,30 @@ impl PyRealDecision {
         self.0.evidence().map(wrap_sample)
     }
 
+    /// Witness dictionary for a true outer-existential sentence, or `None`.
+    #[getter]
+    fn witness(&self, py: Python<'_>) -> PyResult<Option<Py<PyDict>>> {
+        if !self.0.is_true() {
+            return Ok(None);
+        }
+        self.0
+            .evidence()
+            .map(|sample| sample_dict(py, sample))
+            .transpose()
+    }
+
+    /// Counterexample dictionary for a false outer-universal sentence, or `None`.
+    #[getter]
+    fn counterexample(&self, py: Python<'_>) -> PyResult<Option<Py<PyDict>>> {
+        if !self.0.is_false() {
+            return Ok(None);
+        }
+        self.0
+            .evidence()
+            .map(|sample| sample_dict(py, sample))
+            .transpose()
+    }
+
     fn __bool__(&self) -> bool {
         self.is_true()
     }
@@ -156,4 +201,70 @@ pub(super) fn wrap_sample(sample: &[(Symbol, RealAlgebraic)]) -> Sample {
         .iter()
         .map(|(name, value)| (name.name().to_owned(), PyRealAlgebraic(value.clone())))
         .collect()
+}
+
+fn sample_dict(py: Python<'_>, sample: &[(Symbol, RealAlgebraic)]) -> PyResult<Py<PyDict>> {
+    let dict = PyDict::new(py);
+    for (name, value) in sample {
+        dict.set_item(name.name(), Py::new(py, PyRealAlgebraic(value.clone()))?)?;
+    }
+    Ok(dict.unbind())
+}
+
+fn real_algebraic_to_f64(value: &RealAlgebraic) -> PyResult<f64> {
+    if value.is_zero() {
+        return Ok(0.0);
+    }
+    let poly = value.defining_polynomial();
+    if poly.variables().len() == 1 {
+        let mut constant = BigRational::zero();
+        let mut linear = BigRational::zero();
+        let mut degree = 0u32;
+        for (exps, coeff) in poly.terms() {
+            degree = degree.max(exps[0]);
+            match exps[0] {
+                0 => constant = coeff.clone(),
+                1 => linear = coeff.clone(),
+                _ => {}
+            }
+        }
+        if degree == 1 && !linear.is_zero() {
+            let exact = -constant / linear;
+            return exact.to_f64().ok_or_else(|| {
+                pyo3::exceptions::PyOverflowError::new_err(
+                    "real algebraic value out of float64 range",
+                )
+            });
+        }
+    }
+    let mut refined = value.clone();
+    let two = BigInt::from(2);
+    let eps = BigRational::new(BigInt::from(1), BigInt::from(1u64 << 56));
+    for _ in 0..80 {
+        let interval = refined.isolating_interval();
+        let lo = interval.lower();
+        let hi = interval.upper();
+        if let (Some(lo_f), Some(hi_f)) = (lo.to_f64(), hi.to_f64())
+            && lo_f == hi_f
+            && lo_f.is_finite()
+        {
+            return Ok(lo_f);
+        }
+        let width = hi - lo;
+        let scale = lo
+            .abs()
+            .max(hi.abs())
+            .max(BigRational::from_integer(BigInt::from(1)));
+        if width <= &eps * &scale {
+            break;
+        }
+        if refined.refine().is_err() {
+            break;
+        }
+    }
+    let interval = refined.isolating_interval();
+    let midpoint = (interval.lower() + interval.upper()) / two;
+    midpoint.to_f64().ok_or_else(|| {
+        pyo3::exceptions::PyOverflowError::new_err("real algebraic value out of float64 range")
+    })
 }

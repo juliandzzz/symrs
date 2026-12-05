@@ -138,34 +138,56 @@ __all__ = [
 ]
 
 
-def diff(expr: ExprLike, var: SymbolLike, order: SupportsIndex = 1) -> Expr:
-    """Differentiate a symbolic expression with respect to a symbol.
+def diff(
+    expr: ExprLike,
+    var: SymbolLike,
+    *rest: SymbolLike | SupportsIndex,
+    order: SupportsIndex | None = None,
+) -> Expr:
+    """Differentiate a symbolic expression with respect to one or more symbols.
 
     Parameters
     ----------
     expr : ExprLike
         Expression to differentiate.
     var : SymbolLike
-        Differentiation variable, given as a symbol or its name.
-    order : SupportsIndex, default=1
-        Number of derivatives to take; must be at least one.
+        First differentiation variable, given as a symbol or its name.
+    *rest : SymbolLike or SupportsIndex
+        Additional variables and optional derivative orders, following
+        ``diff(f, x, 2)``, ``diff(f, x, y)``, or ``diff(f, x, 2, y, 1)``.
+    order : SupportsIndex, optional
+        Derivative order when differentiating with respect to a single variable.
 
     Returns
     -------
     Expr
-        The derivative of the specified order.
+        The requested partial or higher-order derivative.
 
     Examples
     --------
     >>> from symrs import diff, symbols
-    >>> x = symbols("x")
+    >>> x, y = symbols("x y")
     >>> diff("x^3 + x", x, order=2) == 6 * x
     True
+    >>> diff(x**2 * y**3, x, y) == 6 * x * y**2
+    True
     """
-    order = index(order)
-    if order < 1:
-        raise ValueError("derivative order must be at least one")
-    return E(expr).derivative(var, order)
+    if order is not None:
+        if rest:
+            raise TypeError("order keyword cannot be combined with multiple positional arguments")
+        count = index(order)
+        if count < 1:
+            raise ValueError("derivative order must be at least one")
+        return E(expr).derivative(var, count)
+    if not rest:
+        return E(expr).derivative(var, 1)
+    normalized: list[SymbolLike | int] = [var]
+    for item in rest:
+        if isinstance(item, SupportsIndex) and not isinstance(item, bool):
+            normalized.append(index(item))
+        else:
+            normalized.append(item)
+    return E(expr).diff(*normalized)
 
 
 @overload

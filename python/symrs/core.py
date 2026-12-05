@@ -7,7 +7,8 @@ distinct from symbolic comparisons in `symrs.formula`.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Generator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from decimal import Decimal
 from fractions import Fraction
@@ -20,6 +21,8 @@ from ._symrs import (
     Float,
     FormatOptions,
     I,
+    Max,
+    Min,
     ParseMode,
     PrintMode,
     SymbolAttribute,
@@ -34,6 +37,8 @@ from ._symrs import (
     abs,
     complex_expand,
     conjugate,
+    disable_tracing,
+    enable_tracing,
     func,
     im,
     integer,
@@ -60,9 +65,26 @@ from ._symrs import (
 from ._symrs import (
     symbol as _symbol,
 )
-from .formula import Eq, Formula, Ge, Gt, Le, Lt, Ne, Relational, exists, forall
+from .formula import (
+    And,
+    Eq,
+    Formula,
+    Ge,
+    Gt,
+    Le,
+    Lt,
+    Ne,
+    Not,
+    Or,
+    Relational,
+    between,
+    exists,
+    forall,
+    iff,
+)
 
 __all__ = [
+    "And",
     "Assumptions",
     "AtomType",
     "ComplexFloat",
@@ -79,8 +101,12 @@ __all__ = [
     "Integer",
     "Le",
     "Lt",
+    "Max",
+    "Min",
     "N",
     "Ne",
+    "Not",
+    "Or",
     "ParseMode",
     "PrintMode",
     "Q",
@@ -92,11 +118,15 @@ __all__ = [
     "SymbolAttributes",
     "SymbolRegistry",
     "abs",
+    "between",
     "complex_expand",
     "conjugate",
+    "disable_tracing",
+    "enable_tracing",
     "exists",
     "forall",
     "func",
+    "iff",
     "im",
     "integer",
     "oo",
@@ -113,6 +143,7 @@ __all__ = [
     "symbols",
     "to_mathematica",
     "to_mathml",
+    "trace_debug",
 ]
 
 
@@ -590,16 +621,26 @@ def N(value: ExprLike | float) -> Expr:
     return E(value)
 
 
-def subs(expr: ExprLike, mapping: Mapping[_SymbolKey, ExprLike]) -> Expr:
+def subs(
+    expr: ExprLike,
+    mapping: Mapping[_SymbolKey, ExprLike] | Expr | str | None = None,
+    new: ExprLike | None = None,
+    **kwargs: ExprLike,
+) -> Expr:
     """Substitute symbols simultaneously in an exact expression.
+
+    Accepts ``subs(expr, {x: 2})``, ``subs(expr, x, 2)``, or ``subs(expr, x=2)``.
 
     Parameters
     ----------
     expr : ExprLike
         Expression in which to replace symbols.
-    mapping : mapping
-        Symbol expressions or names mapped to expression-like values.
-        Replacements are not reapplied within one another.
+    mapping : mapping or symbol, optional
+        Mapping of replacements, or a single symbol when ``new`` is provided.
+    new : ExprLike, optional
+        Replacement value for a single-symbol substitution.
+    **kwargs : ExprLike
+        Keyword symbol replacements.
 
     Returns
     -------
@@ -612,6 +653,31 @@ def subs(expr: ExprLike, mapping: Mapping[_SymbolKey, ExprLike]) -> Expr:
     >>> x, y = symbols("x y")
     >>> str(subs(x + 2*y, {x: y, y: x}))
     'y + 2*x'
+    >>> subs(x**2 + 1, x, 3) == 10
+    True
     """
-    replacements: dict[Expr | str, Expr] = {symbol: E(value) for symbol, value in mapping.items()}
-    return E(expr).subs(replacements)
+    coerced_kwargs: dict[str, Expr] = {name: E(val) for name, val in kwargs.items()}
+    if isinstance(mapping, Mapping):
+        if new is not None:
+            raise TypeError("subs cannot combine a mapping with a positional replacement value")
+        replacements: dict[Expr | str, Expr] = {
+            symbol: E(value) for symbol, value in mapping.items()
+        }
+        return E(expr).subs(replacements, **coerced_kwargs)
+    if mapping is not None:
+        if new is None:
+            raise TypeError("subs expects a mapping or (symbol, value) pair")
+        return E(expr).subs(mapping, E(new), **coerced_kwargs)
+    if new is not None:
+        raise TypeError("subs received replacement value without a symbol")
+    return E(expr).subs(**coerced_kwargs)
+
+
+@contextmanager
+def trace_debug(filter: str = "symrs=debug,symrs_python=debug") -> Generator[None, None, None]:
+    """Temporarily enable Rust debug tracing to stderr for a block."""
+    enable_tracing(filter)
+    try:
+        yield
+    finally:
+        disable_tracing()

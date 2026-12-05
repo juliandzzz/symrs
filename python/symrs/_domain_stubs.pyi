@@ -10679,6 +10679,18 @@ class RealAlgebraic:
     def isolating_interval(self) -> tuple[Fraction, Fraction]:
         """Exact rational lower and upper endpoints isolating this root."""
 
+    def to_float(self, /) -> float:
+        """Refine the isolating interval to IEEE-754 double precision."""
+
+    def __float__(self, /) -> float:
+        """Convert this real algebraic number to a Python float."""
+
+    def __str__(self, /) -> str:
+        """Return a readable string representation such as ``RootOf(...)``."""
+
+    def __repr__(self, /) -> str:
+        """Return a readable representation such as ``RootOf(...)``."""
+
 class CadTree:
     """Store the cells of a cylindrical algebraic decomposition.
 
@@ -10774,6 +10786,14 @@ class RealDecision:
     @property
     def evidence(self) -> list[tuple[str, RealAlgebraic]] | None:
         """Exact witness or counterexample path, or None if absent."""
+
+    @property
+    def witness(self) -> dict[str, RealAlgebraic] | None:
+        """Exact witness assignment for a true outer-existential sentence, or None."""
+
+    @property
+    def counterexample(self) -> dict[str, RealAlgebraic] | None:
+        """Exact counterexample assignment for a false outer-universal sentence, or None."""
 
     def __bool__(self, /) -> bool:
         """Return whether the sentence holds over the real numbers."""

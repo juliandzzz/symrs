@@ -3,7 +3,7 @@
 use num_bigint::BigInt;
 use pyo3::exceptions::{PyIndexError, PyTypeError};
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyTuple};
+use pyo3::types::{PyBool, PyDict, PyInt, PySlice, PyTuple};
 use symrs::{Expr, Symbol, SymbolicExprMatrix, SymbolicMatrixError, SymbolicMatrixLimits};
 
 use crate::core::{PyExpr, latex};
@@ -48,20 +48,48 @@ impl PyMatrix {
         self.inner.columns()
     }
 
-    /// Returns one entry by (row, column) or by a flat row-major index.
-    fn __getitem__(&self, key: &Bound<'_, PyAny>) -> PyResult<PyExpr> {
+    /// Returns one entry by `(row, col)` or flat index, or a submatrix by slice indexing.
+    fn __getitem__(&self, py: Python<'_>, key: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
         let (rows, cols) = self.shape();
-        let (row, col) = if key.is_instance_of::<PyTuple>() {
-            let (row, col): (isize, isize) = key.extract()?;
-            (normalize_index(row, rows)?, normalize_index(col, cols)?)
-        } else {
-            let index = normalize_index(key.extract()?, rows * cols)?;
-            (index / cols, index % cols)
-        };
-        self.inner
-            .entry(row, col)
-            .map(PyExpr::from_expr)
-            .map_err(symrs_error)
+        if let Ok(tuple) = key.cast::<PyTuple>() {
+            if tuple.len() != 2 {
+                return Err(PyIndexError::new_err(
+                    "matrix tuple index must have length 2",
+                ));
+            }
+            let row_key = tuple.get_item(0)?;
+            let col_key = tuple.get_item(1)?;
+            let row_is_slice = row_key.is_instance_of::<PySlice>();
+            let col_is_slice = col_key.is_instance_of::<PySlice>();
+            if !row_is_slice && !col_is_slice {
+                let row = normalize_index(row_key.extract()?, rows)?;
+                let col = normalize_index(col_key.extract()?, cols)?;
+                let entry = self.inner.entry(row, col).map_err(symrs_error)?;
+                return Ok(Py::new(py, PyExpr::from_expr(entry))?.into_any());
+            }
+            let row_indices = extract_axis_indices(&row_key, rows)?;
+            let col_indices = extract_axis_indices(&col_key, cols)?;
+            let sub = slice_matrix(&self.inner, &row_indices, &col_indices)?;
+            return Ok(Py::new(py, Self { inner: sub })?.into_any());
+        }
+        if let Ok(slice) = key.cast::<PySlice>() {
+            let indices = slice_indices(slice, rows * cols)?;
+            let mut items = Vec::with_capacity(indices.len());
+            for idx in indices {
+                let entry = self
+                    .inner
+                    .entry(idx / cols, idx % cols)
+                    .map_err(symrs_error)?;
+                items.push(PyExpr::from_expr(entry));
+            }
+            return Ok(items.into_pyobject(py)?.into_any().unbind());
+        }
+        let index = normalize_index(key.extract()?, rows * cols)?;
+        let entry = self
+            .inner
+            .entry(index / cols, index % cols)
+            .map_err(symrs_error)?;
+        Ok(Py::new(py, PyExpr::from_expr(entry))?.into_any())
     }
 
     /// Returns the selected row as a one-row matrix.
@@ -136,8 +164,35 @@ impl PyMatrix {
         })
     }
 
-    fn __add__(&self, py: Python<'_>, other: &Self) -> PyResult<Self> {
-        py.detach(|| Self::from_result(self.inner.add(&other.inner)))
+    fn __add__(&self, py: Python<'_>, other: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+        if let Ok(matrix) = other.cast::<Self>() {
+            let other_inner = matrix.borrow().inner.clone();
+            let sum = py.detach(move || Self::from_result(self.inner.add(&other_inner)))?;
+            return Ok(Py::new(py, sum)?.into_any());
+        }
+        if is_zero_int(other) {
+            return Ok(Py::new(
+                py,
+                Self {
+                    inner: self.inner.clone(),
+                },
+            )?
+            .into_any());
+        }
+        Ok(py.NotImplemented())
+    }
+
+    fn __radd__(&self, py: Python<'_>, other: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+        if is_zero_int(other) {
+            return Ok(Py::new(
+                py,
+                Self {
+                    inner: self.inner.clone(),
+                },
+            )?
+            .into_any());
+        }
+        Ok(py.NotImplemented())
     }
 
     fn __sub__(&self, py: Python<'_>, other: &Self) -> PyResult<Self> {
@@ -161,6 +216,16 @@ impl PyMatrix {
             return Ok(py.NotImplemented());
         };
         let scaled = py.detach(move || Self::from_result(self.scale(value)))?;
+        Ok(Py::new(py, scaled)?.into_any())
+    }
+
+    fn __truediv__(&self, scalar: &Bound<'_, PyAny>) -> PyResult<Py<PyAny>> {
+        let py = scalar.py();
+        let Some(value) = PyExpr::try_coerce_expr(scalar)? else {
+            return Ok(py.NotImplemented());
+        };
+        let reciprocal = Expr::pow(value, -1).map_err(symrs_error)?;
+        let scaled = py.detach(move || Self::from_result(self.scale(reciprocal)))?;
         Ok(Py::new(py, scaled)?.into_any())
     }
 
@@ -398,4 +463,48 @@ fn normalize_index(index: isize, len: usize) -> PyResult<usize> {
             "matrix index {index} out of range for length {len}"
         ))
     })
+}
+
+fn is_zero_int(value: &Bound<'_, PyAny>) -> bool {
+    value.is_instance_of::<PyInt>()
+        && !value.is_instance_of::<PyBool>()
+        && value.extract::<i64>().is_ok_and(|n| n == 0)
+}
+
+fn slice_indices(slice: &Bound<'_, PySlice>, len: usize) -> PyResult<Vec<usize>> {
+    let indices = slice.indices(len as isize)?;
+    let mut result = Vec::with_capacity(indices.slicelength);
+    let mut current = indices.start;
+    for _ in 0..indices.slicelength {
+        result.push(current as usize);
+        current += indices.step;
+    }
+    Ok(result)
+}
+
+fn extract_axis_indices(key: &Bound<'_, PyAny>, len: usize) -> PyResult<Vec<usize>> {
+    if let Ok(slice) = key.cast::<PySlice>() {
+        return slice_indices(slice, len);
+    }
+    Ok(vec![normalize_index(key.extract()?, len)?])
+}
+
+fn slice_matrix(
+    matrix: &SymbolicExprMatrix,
+    row_indices: &[usize],
+    col_indices: &[usize],
+) -> PyResult<SymbolicExprMatrix> {
+    if row_indices.is_empty() || col_indices.is_empty() {
+        return SymbolicExprMatrix::zeros(row_indices.len(), col_indices.len())
+            .map_err(symrs_error);
+    }
+    let mut rows = Vec::with_capacity(row_indices.len());
+    for &r in row_indices {
+        let mut row = Vec::with_capacity(col_indices.len());
+        for &c in col_indices {
+            row.push(matrix.entry(r, c).map_err(symrs_error)?);
+        }
+        rows.push(row);
+    }
+    SymbolicExprMatrix::from_rows(rows).map_err(symrs_error)
 }

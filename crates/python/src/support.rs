@@ -82,7 +82,8 @@ pub(crate) fn simplify_expression(expression: &Expr, assumptions: &Assumptions) 
         Err(_) => combined,
     };
     let powers = symrs::combine_fractional_powers(&rational, Some(assumptions));
-    symrs::logcombine(&powers, Some(assumptions))
+    let combined_logs = symrs::logcombine(&powers, Some(assumptions));
+    symrs::math::simplify_reciprocal_logs(&combined_logs, assumptions)
 }
 
 /// Builds exact fixed-point bindings keyed by symbol name.

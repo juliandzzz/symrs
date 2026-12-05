@@ -17,3 +17,4 @@ rayon = "1"
 symrs-algebra = { path = "../algebra" }
 symrs-core = { path = "../core" }
 thiserror = "2"
+tracing = "0.1"

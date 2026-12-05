@@ -9,7 +9,7 @@ use symrs::{Assumptions, Expr};
 use crate::core::PyExpr;
 use crate::core::assumptions::{
     PyAssumptions, bridge_complex_heads, canonical_complex_heads, kernel_assumptions,
-    simplify_conditions,
+    simplify_conditions_with_assumptions,
 };
 
 use crate::special::{preserve_source_conditions, project_complex_expression};
@@ -20,6 +20,7 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(radsimp, module)?)?;
     module.add_function(wrap_pyfunction!(sqrtdenest, module)?)?;
     module.add_function(wrap_pyfunction!(logcombine, module)?)?;
+    module.add_function(wrap_pyfunction!(expand_log, module)?)?;
     module.add_function(wrap_pyfunction!(simplify_full, module)?)?;
     module.add_function(wrap_pyfunction!(complex_expand, module)?)?;
     module.add_function(wrap_pyfunction!(apart_multivariate, module)?)?;
@@ -48,8 +49,9 @@ fn simplified(
     let normalized = canonical_complex_heads(&source)?;
     let result = transform(&normalized, Some(&facts));
     let result = bridge_complex_heads(&result)?;
-    Ok(PyExpr::from_expr(simplify_conditions(
+    Ok(PyExpr::from_expr(simplify_conditions_with_assumptions(
         preserve_source_conditions(&source, result),
+        Some(&facts),
     )))
 }
 
@@ -80,10 +82,17 @@ fn sqrtdenest(expr: &Bound<'_, PyAny>) -> PyResult<PyExpr> {
 fn logcombine(expr: &Bound<'_, PyAny>, assumptions: Option<&PyAssumptions>) -> PyResult<PyExpr> {
     let source = PyExpr::coerce_expr(expr)?;
     let facts = kernel_assumptions(assumptions, [&source])?;
-    Ok(PyExpr::from_expr(preserve_source_conditions(
-        &source,
-        symrs::logcombine(&source, Some(&facts)),
+    Ok(PyExpr::from_expr(simplify_conditions_with_assumptions(
+        preserve_source_conditions(&source, symrs::logcombine(&source, Some(&facts))),
+        Some(&facts),
     )))
+}
+
+/// Expands logarithms of positive products and exact rational powers.
+#[pyfunction]
+#[pyo3(signature = (expr, assumptions = None))]
+fn expand_log(expr: &Bound<'_, PyAny>, assumptions: Option<&PyAssumptions>) -> PyResult<PyExpr> {
+    simplified(expr, assumptions, symrs::expand_log)
 }
 
 /// Runs bounded cost-guided rational, real, and complex simplification.

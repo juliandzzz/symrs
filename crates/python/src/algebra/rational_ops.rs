@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use num_bigint::BigInt;
+use num_traits::Signed;
 use pyo3::prelude::*;
 use symrs::{
     Expr, ExprView, RationalFunction, Symbol, partial_fraction_decomposition,
@@ -116,6 +117,98 @@ pub(crate) fn cancel(expression: &Expr) -> PyResult<Expr> {
     let cancelled = rational_form(&protected)?.to_expr().map_err(symrs_error)?;
     let restored = protector.restore(&cancelled)?;
     Ok(symrs::combine_fractional_powers(&restored, None))
+}
+
+/// Splits an expression into `(numerator, denominator)` over a common denominator.
+///
+/// Negative rational powers such as `(1 + x^2)^(-3/2)` are placed in the denominator
+/// with positive exponent so FOC numerator extraction works directly on radical derivatives.
+pub(crate) fn as_numer_denom(expression: &Expr) -> PyResult<(Expr, Expr)> {
+    let normalized = symrs::combine_fractional_powers(expression, None);
+    let reserved: HashSet<Symbol> = normalized.free_symbols_iter().cloned().collect();
+    let mut fresh_symbols = (0usize..)
+        .map(|index| Symbol::new(format!("__cas_atom_{index}")))
+        .filter(|symbol| !reserved.contains(symbol));
+    let mut atoms: Vec<(Symbol, Expr)> = Vec::new();
+    let protected = protect_for_fraction(&normalized, &mut atoms, &mut fresh_symbols)?;
+    let rational = rational_form(&protected)?;
+    let protector = AtomProtector { atoms };
+    let num_raw = protector.restore(&rational.numerator().to_expr())?;
+    let den_raw = protector.restore(&rational.denominator().to_expr())?;
+    let conds = expression.domain_conditions().iter().cloned();
+    Ok((
+        symrs::combine_fractional_powers(&num_raw, None).with_conditions(conds.clone()),
+        symrs::combine_fractional_powers(&den_raw, None).with_conditions(conds),
+    ))
+}
+
+fn protect_for_fraction(
+    expression: &Expr,
+    atoms: &mut Vec<(Symbol, Expr)>,
+    fresh_symbols: &mut impl Iterator<Item = Symbol>,
+) -> PyResult<Expr> {
+    match expression.view() {
+        ExprView::RationalPow { base, exponent } if exponent.is_negative() => {
+            let positive =
+                Expr::pow_rational(base.clone(), -exponent.clone()).map_err(symrs_error)?;
+            let atom = intern_atom(&positive, atoms, fresh_symbols);
+            Expr::pow(atom, -1).map_err(symrs_error)
+        }
+        ExprView::Function {
+            function,
+            args: [base, exponent],
+        } if matches!(function.name(), "real_power" | "principal_power")
+            && exponent.as_rational().is_some_and(Signed::is_negative) =>
+        {
+            let exp = exponent.as_rational().unwrap();
+            let positive = Expr::apply(
+                function.name(),
+                [base.clone(), Expr::from_normalized_rational(-exp.clone())],
+            );
+            let atom = intern_atom(&positive, atoms, fresh_symbols);
+            Expr::pow(atom, -1).map_err(symrs_error)
+        }
+        ExprView::Function { .. } | ExprView::RationalPow { .. } => {
+            Ok(intern_atom(expression, atoms, fresh_symbols))
+        }
+        ExprView::Add(terms) => Ok(Expr::add(
+            terms
+                .iter()
+                .map(|term| protect_for_fraction(term, atoms, fresh_symbols))
+                .collect::<PyResult<Vec<_>>>()?,
+        )),
+        ExprView::Mul(factors) => Ok(Expr::mul(
+            factors
+                .iter()
+                .map(|factor| protect_for_fraction(factor, atoms, fresh_symbols))
+                .collect::<PyResult<Vec<_>>>()?,
+        )),
+        ExprView::Pow { base, exponent } => Expr::pow(
+            protect_for_fraction(base, atoms, fresh_symbols)?,
+            exponent.clone(),
+        )
+        .map_err(symrs_error),
+        _ => Ok(expression.clone()),
+    }
+}
+
+fn intern_atom(
+    expression: &Expr,
+    atoms: &mut Vec<(Symbol, Expr)>,
+    fresh_symbols: &mut impl Iterator<Item = Symbol>,
+) -> Expr {
+    let key = expression.without_conditions();
+    if let Some((existing, _)) = atoms
+        .iter()
+        .find(|(_, value)| value.without_conditions() == key)
+    {
+        return Expr::symbol(existing.name());
+    }
+    let symbol = fresh_symbols
+        .next()
+        .expect("fresh symbol stream is unbounded");
+    atoms.push((symbol.clone(), expression.clone()));
+    Expr::symbol(symbol.name())
 }
 
 fn fraction_piece(numerator: &Expr, denominator: &Expr, multiplicity: u32) -> PyResult<Expr> {

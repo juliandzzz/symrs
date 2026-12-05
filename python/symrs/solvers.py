@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal, overload
 
 from ._symrs import (
     CenterManifoldJet,
@@ -150,12 +150,33 @@ def linsolve(
     return _linsolve(expressions, vars)
 
 
+@overload
 def solve(
     equations: ExprLike | Eq | Sequence[ExprLike | Eq],
     vars: SymbolLike | Sequence[SymbolLike] | None = None,
     *,
     domain: SolveDomain = None,
-) -> SolveResult:
+    dict: Literal[True] = True,
+) -> SolveResult: ...
+
+
+@overload
+def solve(
+    equations: ExprLike | Eq | Sequence[ExprLike | Eq],
+    vars: SymbolLike | Sequence[SymbolLike] | None = None,
+    *,
+    domain: SolveDomain = None,
+    dict: Literal[False],
+) -> list[Expr | RealRoot] | list[tuple[Expr | RealRoot, ...]]: ...
+
+
+def solve(
+    equations: ExprLike | Eq | Sequence[ExprLike | Eq],
+    vars: SymbolLike | Sequence[SymbolLike] | None = None,
+    *,
+    domain: SolveDomain = None,
+    dict: bool = True,
+) -> SolveResult | list[Expr | RealRoot] | list[tuple[Expr | RealRoot, ...]]:
     """Find exact solutions to supported equations or systems.
 
     Parameters
@@ -168,19 +189,24 @@ def solve(
     domain : SolveDomain, optional
         Pass ``Reals`` to restrict solutions to real values, or omit to use
         the default domain.
+    dict : bool, default=True
+        When ``True`` (default), return a list of ``{var: value}`` mappings.
+        When ``False``, return a list of values for one variable or a list
+        of tuples in variable order for multiple variables.
 
     Returns
     -------
-    list of dict
-        One mapping per solution, from each solved-for symbol to an ``Expr``
-        or a certified ``RealRoot``. An empty list means no solutions were
-        found. Use `solveset` for univariate infinite real solution sets.
+    list of dict or list of values/tuples
+        One entry per solution. An empty list means no solutions were found.
+        Use `solveset` for univariate infinite real solution sets.
 
     Examples
     --------
     >>> from symrs import solve, symbols
     >>> x, y = symbols("x", "y")
     >>> solve(["x + y - 3", "x - y - 1"]) == [{x: 2, y: 1}]
+    True
+    >>> solve(x**2 - 4, x, dict=False) == [-2, 2]
     True
     """
     items = (
@@ -191,7 +217,7 @@ def solve(
     expressions = [eq.as_expr() if isinstance(eq, Eq) else E(eq) for eq in items]
     if vars is None:
         vars = sorted({symbol for expr in expressions for symbol in expr.free_symbols()}, key=str)
-    return Expr.solve(expressions, vars, domain)
+    return Expr.solve(expressions, vars, domain, dict=dict)
 
 
 def solveset(equation_or_inequality: ExprLike | Relational, var: SymbolLike) -> SymbolicSet:

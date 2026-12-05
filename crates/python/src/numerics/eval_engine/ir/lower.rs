@@ -225,6 +225,36 @@ impl<'a> Builder<'a> {
             let else_value = self.lower(&args[2], env, depth + 1)?;
             return self.push(Op::If(condition, then_value, else_value));
         }
+        if matches!(name, "Min" | "Max") {
+            if args.is_empty() {
+                return Err(format!("{name} requires at least one argument"));
+            }
+            let is_max = name == "Max";
+            let half = self.constant(
+                ExactConstant::Rational(BigRational::new(1.into(), 2.into())),
+                0.5,
+            )?;
+            let neg_one = self.constant(
+                ExactConstant::Rational(BigRational::from_integer((-1).into())),
+                -1.0,
+            )?;
+            let mut acc = self.lower(&args[0], env, depth + 1)?;
+            for arg in &args[1..] {
+                let next = self.lower(arg, env, depth + 1)?;
+                let sum = self.push(Op::Add(acc, next))?;
+                let neg_next = self.push(Op::Mul(neg_one, next))?;
+                let diff = self.push(Op::Add(acc, neg_next))?;
+                let mag = self.push(Op::Func(Func::Abs, diff))?;
+                let combined = if is_max {
+                    self.push(Op::Add(sum, mag))?
+                } else {
+                    let neg_mag = self.push(Op::Mul(neg_one, mag))?;
+                    self.push(Op::Add(sum, neg_mag))?
+                };
+                acc = self.push(Op::Mul(half, combined))?;
+            }
+            return Ok(acc);
+        }
         if args.is_empty() {
             match name {
                 "Pi" | "pi" => return self.constant(ExactConstant::Pi, std::f64::consts::PI),

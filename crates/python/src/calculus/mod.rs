@@ -122,11 +122,12 @@ fn derivative_series(
         }
         let value = evaluate_at_zero(&current, variable)?;
         if !value.as_rational().is_some_and(BigRational::is_zero) {
-            terms.push(Expr::mul([
+            let term = Expr::mul([
                 value,
                 Expr::from_normalized_rational(BigRational::new(BigInt::one(), factorial.clone())),
                 power.clone(),
-            ]));
+            ]);
+            terms.push(symrs::combine_fractional_powers(&term, None));
         }
         power *= &shift;
     }

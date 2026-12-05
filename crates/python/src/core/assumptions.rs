@@ -709,21 +709,23 @@ pub(crate) fn simplify_with_assumptions(
 }
 
 pub(crate) fn simplify_conditions(expression: Expr) -> Expr {
+    simplify_conditions_with_assumptions(expression, None)
+}
+
+pub(crate) fn simplify_conditions_with_assumptions(
+    expression: Expr,
+    extra_facts: Option<&Assumptions>,
+) -> Expr {
     let conditions = expression.domain_conditions();
-    let positive_symbols: BTreeSet<_> = conditions
-        .iter()
-        .filter_map(|condition| {
-            let (value, "positive", true) = declaration_parts(condition)? else {
-                return None;
-            };
-            value.as_symbol()
-        })
-        .collect();
+    if conditions.is_empty() {
+        return expression;
+    }
+    let facts = assumptions_from_conditions(conditions, extra_facts);
     let retained = conditions
         .iter()
         .filter(|condition| {
             !constant_declaration_holds(condition)
-                && !subsumed_by_positive_declaration(condition, &positive_symbols)
+                && !condition_subsumed_by_facts(condition, &facts)
         })
         .cloned()
         .collect::<Vec<_>>();
@@ -731,8 +733,33 @@ pub(crate) fn simplify_conditions(expression: Expr) -> Expr {
     if reduced == conditions {
         expression
     } else {
+        tracing::debug!(target: "symrs::conditions", before = conditions.len(), after = reduced.len(), "pruned_conditions");
         expression.without_conditions().with_conditions(reduced)
     }
+}
+
+fn assumptions_from_conditions(
+    conditions: &[DomainCondition],
+    extra_facts: Option<&Assumptions>,
+) -> Assumptions {
+    let mut facts = extra_facts.cloned().unwrap_or_default();
+    if let Ok(declarations) = symbol_declarations([conditions]) {
+        for (symbol, flags) in declarations {
+            let value = Expr::symbol(&symbol);
+            if declared_real(&flags) == Some(true) {
+                let _ = facts.assume(
+                    Predicate::equal(value.clone(), Expr::apply("Re", [value.clone()])),
+                    true,
+                );
+            }
+            for (name, truth) in flags {
+                if let Some(predicate) = sign_predicate(&name, value.clone()) {
+                    let _ = facts.assume(predicate, truth);
+                }
+            }
+        }
+    }
+    facts
 }
 
 fn constant_declaration_holds(condition: &DomainCondition) -> bool {
@@ -757,31 +784,69 @@ fn constant_declaration_holds(condition: &DomainCondition) -> bool {
     actual == truth
 }
 
-fn subsumed_by_positive_declaration(
-    condition: &DomainCondition,
-    positive_symbols: &BTreeSet<&Symbol>,
+fn decides_with_fallback(
+    facts: &Assumptions,
+    operand: &Expr,
+    build: impl Fn(Expr) -> Predicate,
 ) -> bool {
-    let operand = match condition {
-        DomainCondition::NonZero(operand) => Some(operand),
-        DomainCondition::Predicate { name, args }
-            if matches!(
-                name.as_ref(),
-                "real.positive"
-                    | "real.nonnegative"
-                    | symrs::REAL_POSITIVE_DOMAIN_PREDICATE
-                    | symrs::math::RATIONAL_POWER_NONNEGATIVE_DOMAIN_PREDICATE
-            ) =>
-        {
-            let [operand] = args.as_ref() else {
-                return false;
-            };
-            Some(operand)
+    let clean = operand.without_conditions();
+    if facts.decide(&build(clean.clone())) == PredicateDecision::True {
+        return true;
+    }
+    if clean.node_count() <= 160 {
+        let simplified = symrs::simplify_full(&clean, Some(facts)).without_conditions();
+        if simplified != clean && facts.decide(&build(simplified)) == PredicateDecision::True {
+            return true;
         }
-        _ => None,
-    };
-    operand
-        .and_then(Expr::as_symbol)
-        .is_some_and(|symbol| positive_symbols.contains(symbol))
+    }
+    false
+}
+
+fn condition_subsumed_by_facts(condition: &DomainCondition, facts: &Assumptions) -> bool {
+    if is_declaration(condition) {
+        return false;
+    }
+    match condition {
+        DomainCondition::NonZero(operand) => decides_with_fallback(facts, operand, |value| {
+            Predicate::not_equal(value, Expr::integer(0))
+        }),
+        DomainCondition::Predicate { name, args } => match (name.as_ref(), args.as_ref()) {
+            ("real.positive" | symrs::REAL_POSITIVE_DOMAIN_PREDICATE, [operand]) => {
+                decides_with_fallback(facts, operand, Predicate::positive)
+            }
+            (
+                symrs::REAL_NONNEGATIVE_DOMAIN_PREDICATE
+                | symrs::math::RATIONAL_POWER_NONNEGATIVE_DOMAIN_PREDICATE,
+                [operand],
+            ) => decides_with_fallback(facts, operand, Predicate::nonnegative),
+            (symrs::REAL_RATIONAL_POWER_DOMAIN_PREDICATE, [base, exponent]) => {
+                if decides_with_fallback(facts, base, Predicate::positive) {
+                    return true;
+                }
+                exponent
+                    .as_rational()
+                    .is_some_and(num_traits::Signed::is_positive)
+                    && decides_with_fallback(facts, base, Predicate::nonnegative)
+            }
+            (symrs::math::REAL_POWER_DOMAIN_PREDICATE, [base, exponent]) => {
+                let real_exp = exponent.as_rational().is_some()
+                    || symrs::complex_im(&exponent.without_conditions(), Some(facts))
+                        .as_rational()
+                        .is_some_and(num_traits::Zero::is_zero);
+                if !real_exp {
+                    return false;
+                }
+                if decides_with_fallback(facts, base, Predicate::positive) {
+                    return true;
+                }
+                exponent
+                    .as_rational()
+                    .is_some_and(num_traits::Signed::is_positive)
+                    && decides_with_fallback(facts, base, Predicate::nonnegative)
+            }
+            _ => false,
+        },
+    }
 }
 
 pub(crate) struct SolveAssumptions {
@@ -824,7 +889,11 @@ impl SolveAssumptions {
             matches!(condition, DomainCondition::Predicate { args, .. }
                 if args.first().and_then(Expr::as_symbol).is_some_and(|symbol| symbols.contains(symbol)))
         });
-        Ok(Some(simplified.with_conditions(declarations.cloned())))
+        let with_decls = simplified.with_conditions(declarations.cloned());
+        Ok(Some(simplify_conditions_with_assumptions(
+            with_decls,
+            Some(&self.environment.inner),
+        )))
     }
 
     fn candidate_property(&self, property: &str, value: &Expr) -> PyResult<PredicateDecision> {

@@ -152,6 +152,7 @@ pub(super) fn decompose(
     describing_depth: usize,
     work: &mut Work,
 ) -> Result<CadTree, GeometryError> {
+    let _span = tracing::debug_span!(target: "symrs::real_geometry", "cad_decompose", input_polys = input.len(), vars = order.len()).entered();
     work.validate_variables(order.len())?;
     let variables = distinct_variables(order.iter().cloned())?;
     for polynomial in input {
@@ -161,6 +162,12 @@ pub(super) fn decompose(
         }
     }
     let projection = project(input, order, describing_depth, work)?;
+    tracing::debug!(
+        target: "symrs::real_geometry",
+        projection_levels = projection.len(),
+        projection_polys = projection.iter().map(|level| level.basis().len()).sum::<usize>(),
+        "projection complete"
+    );
     let input_levels = input
         .iter()
         .map(|polynomial| {
@@ -185,6 +192,8 @@ pub(super) fn decompose(
         &vec![None; input.len()],
         work,
     )?;
+    let (cells, nullifications) = work.cad_counts();
+    tracing::debug!(target: "symrs::real_geometry", cells, nullifications, "lifting complete");
     Ok(CadTree {
         order: order.to_vec(),
         projection,

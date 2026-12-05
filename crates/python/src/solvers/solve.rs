@@ -55,6 +55,7 @@ pub(crate) fn solve_python(
     vars: Option<&Bound<'_, PyAny>>,
     domain: Option<&Bound<'_, PyAny>>,
     variables: Option<&Bound<'_, PyAny>>,
+    as_dict: bool,
 ) -> PyResult<Py<PyAny>> {
     let vars = match (vars, variables) {
         (Some(vars), None) | (None, Some(vars)) => vars,
@@ -79,31 +80,54 @@ pub(crate) fn solve_python(
     let domain = SolveDomain::from_python(domain)?;
     let assumptions = SolveAssumptions::new(expressions.iter().chain(&variables))?;
     let rows = solve_candidates(py, &expressions, &declared, domain)?;
+    tracing::debug!(target: "symrs::solve", equations = expressions.len(), vars = declared.len(), candidates = rows.len(), "solve_candidates");
     let list = PyList::empty(py);
     for row in rows {
         let Some(row) = restrict_assumptions(row, &assumptions)? else {
             continue;
         };
-        let entry = PyDict::new(py);
-        for (variable, value) in row {
-            let value: Py<PyAny> = match value {
-                SolutionValue::Expression(expression) => {
-                    Py::new(py, PyExpr::from_expr(expression))?.into_any()
+        if as_dict {
+            let entry = PyDict::new(py);
+            for (variable, value) in row {
+                let value = solution_value_to_py(py, value)?;
+                entry.set_item(&keys[&variable], value)?;
+            }
+            list.append(entry)?;
+        } else if declared.len() == 1 {
+            if let Some((_, value)) = row.into_iter().next() {
+                list.append(solution_value_to_py(py, value)?)?;
+            }
+        } else {
+            let mut map: HashMap<Symbol, Py<PyAny>> = HashMap::with_capacity(row.len());
+            for (variable, value) in row {
+                map.insert(variable, solution_value_to_py(py, value)?);
+            }
+            let mut ordered = Vec::with_capacity(declared.len());
+            for variable in &declared {
+                if let Some(value) = map.remove(variable) {
+                    ordered.push(value);
                 }
-                SolutionValue::Real(root) => Py::new(
-                    py,
-                    RealRoot {
-                        value: root,
-                        multiplicity: None,
-                    },
-                )?
-                .into_any(),
-            };
-            entry.set_item(&keys[&variable], value)?;
+            }
+            list.append(pyo3::types::PyTuple::new(py, ordered)?)?;
         }
-        list.append(entry)?;
     }
     Ok(list.into_any().unbind())
+}
+
+fn solution_value_to_py(py: Python<'_>, value: SolutionValue) -> PyResult<Py<PyAny>> {
+    match value {
+        SolutionValue::Expression(expression) => {
+            Ok(Py::new(py, PyExpr::from_expr(expression))?.into_any())
+        }
+        SolutionValue::Real(root) => Ok(Py::new(
+            py,
+            RealRoot {
+                value: root,
+                multiplicity: None,
+            },
+        )?
+        .into_any()),
+    }
 }
 
 fn collect_solve_keys<'py>(value: &Bound<'py, PyAny>) -> PyResult<Vec<Bound<'py, PyAny>>> {

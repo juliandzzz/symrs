@@ -24,6 +24,7 @@ else:
     SmtFormula = _verify.SmtFormula
 
 __all__ = [
+    "And",
     "Eq",
     "Formula",
     "Ge",
@@ -31,14 +32,18 @@ __all__ = [
     "Le",
     "Lt",
     "Ne",
+    "Not",
+    "Or",
     "Relational",
+    "between",
     "exists",
     "forall",
+    "iff",
     "implies",
 ]
 
-_FormulaOperand = Union["Formula", RealFormula, SmtFormula]
-_RealOperand = Union["Formula", RealFormula]
+_FormulaOperand = Union["Formula", RealFormula, SmtFormula, bool]
+_RealOperand = Union["Formula", RealFormula, bool]
 _RelationOp = Literal["==", "!=", "<", "<=", ">", ">="]
 _Variables = Union[Expr, str, Iterable[Union[Expr, str]]]
 _SIGN_COMPARE = {"==": eq, "!=": ne, "<": lt, "<=": le, ">": gt, ">=": ge}
@@ -77,26 +82,26 @@ class Formula(ABC):
 
     def __and__(self, other: _FormulaOperand) -> Formula:
         """Construct the conjunction of this formula and `other`."""
-        if isinstance(other, (Formula, RealFormula, SmtFormula)):
-            return _Binary("and", self, other)
+        if isinstance(other, (Formula, RealFormula, SmtFormula, bool)):
+            return _Binary("and", self, _require_operand(other))
         return NotImplemented
 
     def __rand__(self, other: _FormulaOperand) -> Formula:
         """Construct the conjunction of `other` and this formula."""
-        if isinstance(other, (Formula, RealFormula, SmtFormula)):
-            return _Binary("and", other, self)
+        if isinstance(other, (Formula, RealFormula, SmtFormula, bool)):
+            return _Binary("and", _require_operand(other), self)
         return NotImplemented
 
     def __or__(self, other: _FormulaOperand) -> Formula:
         """Construct the disjunction of this formula and `other`."""
-        if isinstance(other, (Formula, RealFormula, SmtFormula)):
-            return _Binary("or", self, other)
+        if isinstance(other, (Formula, RealFormula, SmtFormula, bool)):
+            return _Binary("or", self, _require_operand(other))
         return NotImplemented
 
     def __ror__(self, other: _FormulaOperand) -> Formula:
         """Construct the disjunction of `other` and this formula."""
-        if isinstance(other, (Formula, RealFormula, SmtFormula)):
-            return _Binary("or", other, self)
+        if isinstance(other, (Formula, RealFormula, SmtFormula, bool)):
+            return _Binary("or", _require_operand(other), self)
         return NotImplemented
 
     def __invert__(self) -> Formula:
@@ -109,10 +114,7 @@ class Formula(ABC):
 
     def iff(self, other: _FormulaOperand) -> Formula:
         """Return a formula asserting logical equivalence to `other`."""
-        other = _require_operand(other)
-        both = _Binary("and", self, other)
-        either = _Binary("or", self, other)
-        return both | ~either
+        return iff(self, other)
 
     @abstractmethod
     def to_real_formula(self) -> RealFormula:
@@ -337,9 +339,56 @@ def Ge(lhs: ExprLike, rhs: ExprLike = 0) -> Relational:
     return Relational(lhs, rhs, ">=")
 
 
+def And(*formulas: _FormulaOperand) -> Formula:
+    """Construct the conjunction of zero or more symbolic formulas."""
+    if not formulas:
+        return _BoolConst(True)
+    result = _as_formula(formulas[0])
+    for item in formulas[1:]:
+        result = _Binary("and", result, _require_operand(item))
+    return result
+
+
+def Or(*formulas: _FormulaOperand) -> Formula:
+    """Construct the disjunction of zero or more symbolic formulas."""
+    if not formulas:
+        return _BoolConst(False)
+    result = _as_formula(formulas[0])
+    for item in formulas[1:]:
+        result = _Binary("or", result, _require_operand(item))
+    return result
+
+
+def Not(formula: _FormulaOperand) -> Formula:
+    """Construct the logical negation of `formula`."""
+    return _Negated(_require_operand(formula))
+
+
 def implies(antecedent: _FormulaOperand, consequent: _FormulaOperand) -> Formula:
     """Construct an implication from `antecedent` to `consequent`."""
     return _Binary("or", _Negated(_require_operand(antecedent)), _require_operand(consequent))
+
+
+def iff(left: _FormulaOperand, right: _FormulaOperand) -> Formula:
+    """Construct the biconditional ``left <=> right``."""
+    return _Iff(_require_operand(left), _require_operand(right))
+
+
+def between(
+    expr: ExprLike,
+    lo: ExprLike,
+    hi: ExprLike,
+    *,
+    closed: bool = True,
+    closed_left: bool | None = None,
+    closed_right: bool | None = None,
+) -> Formula:
+    """Construct the interval membership formula ``lo <= expr <= hi`` (or strict bounds)."""
+    left_closed = closed if closed_left is None else closed_left
+    right_closed = closed if closed_right is None else closed_right
+    lower = Ge(expr, lo) if left_closed else Gt(expr, lo)
+    upper = Le(expr, hi) if right_closed else Lt(expr, hi)
+    return _Binary("and", lower, upper)
 
 
 def exists(var: _Variables, body: _RealOperand) -> Formula:
@@ -392,17 +441,28 @@ def forall(var: _Variables, body: _RealOperand) -> Formula:
     return _quantify("forall", var, body)
 
 
-def _require_operand(other: object) -> _FormulaOperand:
+def _require_operand(other: object) -> Formula | RealFormula | SmtFormula:
+    if isinstance(other, bool):
+        return _BoolConst(other)
     if isinstance(other, (Formula, RealFormula, SmtFormula)):
         return other
-    raise TypeError("expected a Formula, RealFormula, or SmtFormula")
+    raise TypeError("expected a Formula, RealFormula, SmtFormula, or bool")
+
+
+def _as_formula(other: object) -> Formula:
+    operand = _require_operand(other)
+    if isinstance(operand, Formula):
+        return operand
+    return _Wrapped(operand)
 
 
 def _quantify(kind: Literal["exists", "forall"], var: _Variables, body: object) -> Formula:
     if isinstance(body, SmtFormula):
         raise ValueError("a native SmtFormula cannot be quantified over the reals")
+    if isinstance(body, bool):
+        body = _BoolConst(body)
     if not isinstance(body, (Formula, RealFormula)):
-        raise TypeError("quantifier body must be a Formula or RealFormula")
+        raise TypeError("quantifier body must be a Formula, RealFormula, or bool")
     variables = (var,) if isinstance(var, (Expr, str)) else tuple(var)
     if not variables:
         raise ValueError("quantifier requires at least one variable")
@@ -478,7 +538,58 @@ class _Quantified(Formula):
         raise ValueError("SMT solving does not support quantified formulas")
 
 
+@dataclass(frozen=True)
+class _BoolConst(Formula):
+    __slots__ = ("value",)
+
+    value: bool
+
+    def __bool__(self) -> bool:
+        return self.value
+
+    def to_real_formula(self) -> RealFormula:
+        """Convert a Boolean constant to a real formula."""
+        return RealFormula.and_() if self.value else RealFormula.or_()
+
+    def to_smt_formula(self) -> SmtFormula:
+        """Convert a Boolean constant to an SMT formula."""
+        return SmtFormula.all([]) if self.value else SmtFormula.any([])
+
+
+@dataclass(frozen=True)
+class _Wrapped(Formula):
+    __slots__ = ("inner",)
+
+    inner: RealFormula | SmtFormula
+
+    def to_real_formula(self) -> RealFormula:
+        """Convert the wrapped formula to a real formula."""
+        return _as_real(self.inner)
+
+    def to_smt_formula(self) -> SmtFormula:
+        """Convert the wrapped formula to an SMT formula."""
+        return _as_smt(self.inner)
+
+
+@dataclass(frozen=True)
+class _Iff(Formula):
+    __slots__ = ("left", "right")
+
+    left: Formula | RealFormula | SmtFormula
+    right: Formula | RealFormula | SmtFormula
+
+    def to_real_formula(self) -> RealFormula:
+        """Convert the biconditional to a real formula."""
+        return _as_real(self.left).iff(_as_real(self.right))
+
+    def to_smt_formula(self) -> SmtFormula:
+        """Convert the biconditional to an SMT formula."""
+        return _as_smt(self.left).iff(_as_smt(self.right))
+
+
 def _as_real(formula: _FormulaOperand) -> RealFormula:
+    if isinstance(formula, bool):
+        return RealFormula.and_() if formula else RealFormula.or_()
     if isinstance(formula, Formula):
         return formula.to_real_formula()
     if isinstance(formula, RealFormula):
@@ -487,6 +598,8 @@ def _as_real(formula: _FormulaOperand) -> RealFormula:
 
 
 def _as_smt(formula: _FormulaOperand) -> SmtFormula:
+    if isinstance(formula, bool):
+        return SmtFormula.all([]) if formula else SmtFormula.any([])
     if isinstance(formula, Formula):
         return formula.to_smt_formula()
     if isinstance(formula, SmtFormula):

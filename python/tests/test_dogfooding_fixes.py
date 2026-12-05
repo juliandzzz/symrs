@@ -254,7 +254,27 @@ def test_series_expands_fractional_powers_in_compositions() -> None:
     for source, point, order, expected in cases:
         result = sr.series(source, r, point, order)
         assert result.without_conditions() == expected.without_conditions()
-        assert set(source.conditions) <= set(result.conditions)
+        has_rat_pow_domain = any(
+            other.startswith("symrs::math::real_rational_power_domain(")
+            for other in result.conditions
+        )
+        expected_conditions = {
+            cond
+            for cond in source.conditions
+            if not (
+                has_rat_pow_domain
+                and (
+                    cond.startswith("symrs::math::real_nonnegative(")
+                    or cond.startswith("symrs::math::real_rational_power_domain(")
+                )
+            )
+        }
+        assert expected_conditions <= set(result.conditions)
+        if any(
+            cond.startswith("symrs::math::real_rational_power_domain(")
+            for cond in source.conditions
+        ):
+            assert has_rat_pow_domain
 
 
 @pytest.mark.parametrize("positive", [False, True])

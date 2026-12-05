@@ -2,14 +2,18 @@
 
 use std::collections::BTreeMap;
 
+use num_bigint::BigInt;
 use num_rational::BigRational;
-use num_traits::{One, Signed, Zero};
+use num_traits::{One, Signed, ToPrimitive, Zero};
 
 use crate::math::{REAL_POSITIVE_DOMAIN_PREDICATE, REAL_POWER_DOMAIN_PREDICATE, real_power};
-use crate::{Assumptions, DomainCondition, Expr, ExprView, Predicate, PredicateDecision};
+use crate::{
+    Assumptions, DomainCondition, Expr, ExprView, Predicate, PredicateDecision, RationalFunction,
+    substitute,
+};
 
 use super::complex_simplification::complex_im;
-use super::rewrite_bottom_up;
+use super::{factor_monomial_content, protect_nonrational_atoms, rewrite_bottom_up};
 
 pub(super) fn normalize_powers(expression: &Expr, assumptions: &Assumptions, force: bool) -> Expr {
     let domain = PowerDomain {
@@ -31,6 +35,17 @@ pub(super) fn merge_equal_exponents(
         force,
     };
     rewrite_bottom_up(expression, |node| domain.merge_equal_exponents(node))
+}
+
+/// Normalizes radicands inside fractional powers into canonical rational
+/// fractions and extracts provably positive integral factors.
+pub(super) fn normalize_radicands(expression: &Expr, assumptions: &Assumptions) -> Expr {
+    let domain = PowerDomain {
+        assumptions,
+        conditions: expression.domain_conditions(),
+        force: false,
+    };
+    rewrite_bottom_up(expression, |node| domain.normalize_radicand_node(node))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -101,6 +116,31 @@ impl PowerDomain<'_> {
         if let ExprView::Mul(factors) = node.view() {
             return self.merge_same_base(factors);
         }
+        if let ExprView::Pow { base, exponent } = node.view()
+            && exponent.is_negative()
+            && let ExprView::Mul(factors) = base.view()
+        {
+            let mut constant = BigRational::one();
+            let mut symbolic = Vec::with_capacity(factors.len());
+            for factor in factors {
+                if let Some(value) = factor.as_rational() {
+                    constant *= value;
+                } else {
+                    symbolic.push(factor.clone());
+                }
+            }
+            if constant != BigRational::one()
+                && !constant.is_zero()
+                && !symbolic.is_empty()
+                && let Ok(const_pow) =
+                    Expr::pow(Expr::from_normalized_rational(constant), exponent.clone())
+                && let Ok(sym_pow) = Expr::pow(Expr::mul(symbolic), exponent.clone())
+            {
+                let product = Expr::mul([const_pow, sym_pow]);
+                let normalized = rewrite_bottom_up(&product, |inner| self.normalize_node(inner));
+                return Some(normalized);
+            }
+        }
         let power = Power::view(node)?;
         if let Some(result) = self.collapse_nested(&power) {
             return Some(result);
@@ -168,30 +208,85 @@ impl PowerDomain<'_> {
         Some(build_real_power(inner.base.clone(), combined)?.with_conditions(guard))
     }
 
-    fn extract_integral_powers(&self, base: &Expr, exponent: &BigRational) -> Option<Expr> {
-        let ExprView::Mul(factors) = base.view() else {
+    fn normalize_radicand_node(&self, node: &Expr) -> Option<Expr> {
+        let power = Power::view(node)?;
+        let exponent = power.exponent.as_rational()?;
+        if exponent.is_integer() || power.base.node_count() > 256 {
             return None;
+        }
+        let combined = canonical_radicand_product(power.base)?;
+        let rebuilt = if power.branch == Branch::Principal && !self.proves_sign(power.base, false) {
+            if *exponent == BigRational::new(1.into(), 2.into()) {
+                Expr::apply("sqrt", [combined])
+            } else {
+                Expr::apply("principal_power", [combined, power.exponent.clone()])
+            }
+        } else {
+            Expr::pow_rational(combined, exponent.clone()).ok()?
         };
+        let mut current = rebuilt;
+        for _ in 0..2 {
+            let next = rewrite_bottom_up(&current, |inner| self.normalize_node(inner));
+            if next == current {
+                break;
+            }
+            current = next;
+        }
+        (current != *node).then_some(current)
+    }
+
+    fn extract_integral_powers(&self, base: &Expr, exponent: &BigRational) -> Option<Expr> {
+        if exponent.is_integer() {
+            return None;
+        }
+        let factors_slice: Vec<Expr> = match base.view() {
+            ExprView::Mul(factors) => factors.to_vec(),
+            ExprView::Pow { .. } => vec![base.clone()],
+            _ => return None,
+        };
+        let denom = exponent.denom();
+        let numer = exponent.numer();
         let mut outside = Vec::new();
         let mut inside = Vec::new();
-        for factor in factors {
+        for factor in &factors_slice {
             if let ExprView::Pow {
                 base: factor_base,
                 exponent: inner,
             } = factor.view()
                 && self.proves_sign(factor_base, false)
-                && let combined = exponent * BigRational::from_integer(inner.clone())
-                && combined.is_integer()
             {
-                outside.push(Expr::pow(factor_base.clone(), combined.to_integer()).ok()?);
-            } else {
-                inside.push(factor.clone());
+                let quotient = inner / denom;
+                let remainder = inner % denom;
+                if !quotient.is_zero() {
+                    let out_exp = &quotient * numer;
+                    outside.push(Expr::pow(factor_base.clone(), out_exp).ok()?);
+                    if !remainder.is_zero() {
+                        inside.push(Expr::pow(factor_base.clone(), remainder).ok()?);
+                    }
+                    continue;
+                }
             }
+            if let ExprView::Rational(value) = factor.view()
+                && value.is_positive()
+                && let Some((out_rat, in_rat)) = extract_rational_root_factors(value, exponent)
+            {
+                outside.push(Expr::from_normalized_rational(out_rat));
+                if !in_rat.is_one() {
+                    inside.push(Expr::from_normalized_rational(in_rat));
+                }
+                continue;
+            }
+            inside.push(factor.clone());
         }
         if outside.is_empty() {
             return None;
         }
-        outside.push(Expr::pow_rational(Expr::mul(inside), exponent.clone()).ok()?);
+        if !inside.is_empty() {
+            let inner = Expr::mul(inside);
+            let tail = Expr::pow_rational(inner, exponent.clone()).ok()?;
+            let tail = self.normalize_node(&tail).unwrap_or(tail);
+            outside.push(tail);
+        }
         Some(Expr::mul(outside))
     }
 
@@ -354,6 +449,78 @@ fn build_real_power(base: Expr, exponent: Expr) -> Option<Expr> {
         );
     }
     Some(real_power(base, exponent))
+}
+
+fn extract_rational_root_factors(
+    value: &BigRational,
+    exponent: &BigRational,
+) -> Option<(BigRational, BigRational)> {
+    let q = exponent.denom().to_u32()?;
+    let p = exponent.numer().to_i32()?;
+    if q < 2 {
+        return None;
+    }
+    let (out_n, in_n) = extract_bigint_qth_power(value.numer(), q);
+    let (out_d, in_d) = extract_bigint_qth_power(value.denom(), q);
+    if out_n.is_one() && out_d.is_one() {
+        return None;
+    }
+    let extracted = BigRational::new(out_n, out_d);
+    let outside = if p >= 0 {
+        extracted.pow(p)
+    } else {
+        extracted.recip().pow(-p)
+    };
+    Some((outside, BigRational::new(in_n, in_d)))
+}
+
+fn extract_bigint_qth_power(value: &BigInt, q: u32) -> (BigInt, BigInt) {
+    if value.is_one() || value.is_zero() {
+        return (BigInt::one(), value.clone());
+    }
+    let root = value.nth_root(q);
+    if root.pow(q) == *value {
+        return (root, BigInt::one());
+    }
+    (BigInt::one(), value.clone())
+}
+
+fn canonical_radicand_product(base: &Expr) -> Option<Expr> {
+    let (protected, restore) = protect_nonrational_atoms(base);
+    let rational = RationalFunction::from_expr_algebraic(&protected).ok()?;
+    if rational.numerator().is_zero() {
+        return Some(Expr::integer(0));
+    }
+    let (num_c, num_mon, num_prim) = factor_monomial_content(rational.numerator());
+    let (den_c, den_mon, den_prim) = factor_monomial_content(rational.denominator());
+    let scalar = num_c / den_c;
+    let mut factors = Vec::new();
+    if !scalar.is_one() {
+        factors.push(Expr::from_normalized_rational(scalar));
+    }
+    for (sym, exp) in num_mon {
+        factors.push(Expr::pow(Expr::symbol(sym.name()), BigInt::from(exp)).ok()?);
+    }
+    if !num_prim.as_rational().is_some_and(One::is_one) {
+        factors.push(num_prim);
+    }
+    for (sym, exp) in den_mon {
+        factors.push(Expr::pow(Expr::symbol(sym.name()), -BigInt::from(exp)).ok()?);
+    }
+    if !den_prim.as_rational().is_some_and(One::is_one) {
+        factors.push(Expr::pow(den_prim, -1).ok()?);
+    }
+    let product = if factors.is_empty() {
+        Expr::integer(1)
+    } else {
+        Expr::mul(factors)
+    };
+    let restored = if restore.is_empty() {
+        product
+    } else {
+        substitute(&product, &restore).ok()?
+    };
+    Some(restored)
 }
 
 #[cfg(test)]

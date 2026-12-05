@@ -4,10 +4,11 @@ use num_traits::Signed;
 
 use super::branch_aware_simplify::simplify_real_branches;
 use super::complex_simplification::{complex_conjugate, complex_expand, complex_im, complex_re};
-use super::log_simplification::logcombine;
+use super::log_simplification::{logcombine, simplify_reciprocal_logs};
+use super::power_normalization::normalize_radicands;
 use super::radical_simplification::{combine_fractional_powers, radsimp, sqrtdenest, square_root};
-use super::rewrite_bottom_up;
 use super::trig_identity::trigsimp;
+use super::{rational_combine_atoms, rewrite_bottom_up};
 use crate::math::remove_redundant_conditions;
 use crate::transform::{TransformLimits, rational_cancellation_with_limits};
 use crate::{Assumptions, Expr, ExprView};
@@ -22,32 +23,56 @@ const MAX_CANCELLATIONS_PER_PASS: usize = 32;
 /// their real-domain premises hold; this facade does not use formal log identities.
 #[must_use]
 pub fn simplify_full(expr: &Expr, assumptions: Option<&Assumptions>) -> Expr {
+    let _span =
+        tracing::debug_span!(target: "symrs::simplify", "simplify_full", nodes = expr.node_count())
+            .entered();
     if expr.node_count() > MAX_NODES {
+        tracing::debug!(target: "symrs::simplify", skipped = "max_nodes", nodes = expr.node_count());
         return expr.clone();
     }
     let empty = Assumptions::new();
     let assumptions = assumptions.unwrap_or(&empty);
     let mut best = expr.clone();
     let mut score = cost(expr);
-    for _ in 0..MAX_PASSES {
+    for pass in 0..MAX_PASSES {
         let previous = score;
-        accept(&mut best, &mut score, |value| {
-            combine_fractional_powers(value, Some(assumptions))
+        accept(
+            "combine_fractional_powers",
+            &mut best,
+            &mut score,
+            |value| combine_fractional_powers(value, Some(assumptions)),
+        );
+        accept("normalize_radicands", &mut best, &mut score, |value| {
+            let normalized = normalize_radicands(value, assumptions);
+            if normalized == *value {
+                return normalized;
+            }
+            let combined = combine_fractional_powers(&normalized, Some(assumptions));
+            cancel_rational_subexpressions(&combined)
         });
-        accept(&mut best, &mut score, cancel_rational_subexpressions);
-        accept(&mut best, &mut score, |value| {
+        accept(
+            "cancel_rational",
+            &mut best,
+            &mut score,
+            cancel_rational_subexpressions,
+        );
+        accept("simplify_real_branches", &mut best, &mut score, |value| {
             simplify_real_branches(value, assumptions)
         });
-        accept(&mut best, &mut score, trigsimp);
-        accept(&mut best, &mut score, sqrtdenest);
-        accept(&mut best, &mut score, radsimp);
-        accept(&mut best, &mut score, |value| {
+        accept("trigsimp", &mut best, &mut score, trigsimp);
+        accept("sqrtdenest", &mut best, &mut score, sqrtdenest);
+        accept("radsimp", &mut best, &mut score, radsimp);
+        accept("simplify_reciprocal_logs", &mut best, &mut score, |value| {
+            simplify_reciprocal_logs(value, assumptions)
+        });
+        accept("logcombine", &mut best, &mut score, |value| {
             logcombine(value, Some(assumptions))
         });
-        accept(&mut best, &mut score, |value| {
+        accept("simplify_complex", &mut best, &mut score, |value| {
             simplify_complex_subexpressions(value, assumptions)
         });
         if score == previous {
+            tracing::debug!(target: "symrs::simplify", pass, final_cost = score, final_nodes = best.node_count(), "converged");
             break;
         }
     }
@@ -59,11 +84,20 @@ pub fn simplify_full(expr: &Expr, assumptions: Option<&Assumptions>) -> Expr {
     }
 }
 
-fn accept(best: &mut Expr, score: &mut usize, stage: impl FnOnce(&Expr) -> Expr) {
+fn accept(stage_name: &str, best: &mut Expr, score: &mut usize, stage: impl FnOnce(&Expr) -> Expr) {
     let candidate = stage(best).with_conditions(best.domain_conditions().iter().cloned());
     if candidate != *best && candidate.node_count() <= MAX_NODES {
         let next = cost(&candidate);
-        if next < *score {
+        let accepted = next < *score;
+        tracing::debug!(
+            target: "symrs::simplify",
+            stage = stage_name,
+            accepted,
+            before_cost = *score,
+            after_cost = next,
+            after_nodes = candidate.node_count()
+        );
+        if accepted {
             *best = candidate;
             *score = next;
         }
@@ -83,8 +117,13 @@ fn cancel_rational_subexpressions(expr: &Expr) -> Expr {
             return None;
         }
         remaining -= 1;
-        let candidate = rational_cancellation_with_limits(node, TransformLimits::default()).ok()?;
-        (cost(candidate.target()) < cost(node)).then(|| candidate.target().clone())
+        if let Ok(candidate) = rational_cancellation_with_limits(node, TransformLimits::default())
+            && cost(candidate.target()) < cost(node)
+        {
+            return Some(candidate.target().clone());
+        }
+        let combined = rational_combine_atoms(node)?;
+        (cost(&combined) < cost(node)).then_some(combined)
     })
 }
 
@@ -120,7 +159,17 @@ fn cost(expression: &Expr) -> usize {
                     function,
                     args: [arg],
                 } => match function.name() {
-                    "Sin" | "sin" | "Cos" | "cos" | "Tan" | "tan" | "Log" | "log" => 4,
+                    "Sin" | "sin" | "Cos" | "cos" | "Tan" | "tan" => 4,
+                    "Log" | "log" => {
+                        let reciprocal_penalty = matches!(
+                            arg.view(),
+                            ExprView::Pow { exponent, .. } if exponent.is_negative()
+                        ) || matches!(
+                            arg.view(),
+                            ExprView::RationalPow { exponent, .. } if exponent.is_negative()
+                        );
+                        4 + 4 * usize::from(reciprocal_penalty)
+                    }
                     "Abs" | "abs" | "Re" | "re" | "Im" | "im" | "Conjugate" | "conjugate" => 4,
                     "Exp" | "exp" if value_nodes(arg).any(imaginary_unit) => 16,
                     _ => 0,
@@ -221,5 +270,114 @@ mod tests {
     fn oversized_inputs_are_returned_without_expansion() {
         let expr = Expr::apply("Re", (0..MAX_NODES).map(Expr::integer));
         assert_eq!(simplify_full(&expr, None), expr);
+    }
+
+    #[test]
+    fn simplifies_radical_differences_and_positive_factors_to_zero() {
+        let d = Expr::symbol("D");
+        let k = Expr::symbol("K");
+        let lam = Expr::symbol("lam");
+        let alpha = Expr::symbol("alpha");
+        let s = Expr::symbol("s");
+        let y = Expr::symbol("y");
+        let mut facts = Assumptions::new();
+        for sym in [&d, &k, &lam, &alpha, &s, &y] {
+            facts
+                .assume(Predicate::positive(sym.clone()), true)
+                .unwrap();
+        }
+        let half = num_rational::BigRational::new(1.into(), 2.into());
+        let sqrt_of = |e: Expr| Expr::pow_rational(e, half.clone()).unwrap();
+
+        // sqrt(D / (6*K)) - sqrt((1/6)*D/K) == 0
+        let lhs1 = sqrt_of(Expr::mul([
+            d.clone(),
+            Expr::pow(Expr::mul([Expr::integer(6), k.clone()]), -1).unwrap(),
+        ]));
+        let rhs1 = sqrt_of(Expr::mul([
+            Expr::rational(1, 6).unwrap(),
+            d.clone(),
+            Expr::pow(k.clone(), -1).unwrap(),
+        ]));
+        let diff1 = Expr::add([lhs1, Expr::mul([Expr::integer(-1), rhs1])]);
+        assert_eq!(
+            simplify_full(&diff1, Some(&facts)).without_conditions(),
+            Expr::integer(0)
+        );
+
+        // sqrt(D^2*lam^2 + alpha^2*s^2) - D*lam*sqrt(1 + alpha^2*s^2/(D^2*lam^2)) == 0
+        let d2 = Expr::pow(d.clone(), 2).unwrap();
+        let lam2 = Expr::pow(lam.clone(), 2).unwrap();
+        let a2 = Expr::pow(alpha.clone(), 2).unwrap();
+        let s2 = Expr::pow(s.clone(), 2).unwrap();
+        let lhs2 = sqrt_of(Expr::add([
+            Expr::mul([d2.clone(), lam2.clone()]),
+            Expr::mul([a2.clone(), s2.clone()]),
+        ]));
+        let rhs2 = Expr::mul([
+            d.clone(),
+            lam.clone(),
+            sqrt_of(Expr::add([
+                Expr::integer(1),
+                Expr::mul([
+                    a2,
+                    s2,
+                    Expr::pow(Expr::mul([d2.clone(), lam2]), -1).unwrap(),
+                ]),
+            ])),
+        ]);
+        let diff2 = Expr::add([lhs2, Expr::mul([Expr::integer(-1), rhs2])]);
+        assert_eq!(
+            simplify_full(&diff2, Some(&facts)).without_conditions(),
+            Expr::integer(0)
+        );
+
+        // sqrt(1 - y^2 / (D^2 * (1 + y^2/D^2))) - 1 / sqrt(1 + y^2/D^2) == 0
+        let y2 = Expr::pow(y, 2).unwrap();
+        let one_plus = Expr::add([
+            Expr::integer(1),
+            Expr::mul([y2.clone(), Expr::pow(d2.clone(), -1).unwrap()]),
+        ]);
+        let lhs3 = sqrt_of(Expr::add([
+            Expr::integer(1),
+            Expr::mul([
+                Expr::integer(-1),
+                y2,
+                Expr::pow(Expr::mul([d2, one_plus.clone()]), -1).unwrap(),
+            ]),
+        ]));
+        let rhs3 = Expr::pow(sqrt_of(one_plus), -1).unwrap();
+        let diff3 = Expr::add([lhs3, Expr::mul([Expr::integer(-1), rhs3])]);
+        assert_eq!(
+            simplify_full(&diff3, Some(&facts)).without_conditions(),
+            Expr::integer(0)
+        );
+    }
+
+    #[test]
+    fn merges_rational_coefficients_of_same_base_real_power() {
+        let u = Expr::symbol("u");
+        let a = Expr::symbol("a");
+        let mut facts = Assumptions::new();
+        facts.assume(Predicate::positive(u.clone()), true).unwrap();
+        facts.assume(Predicate::positive(a.clone()), true).unwrap();
+        let u_a = Expr::apply("real_power", [u, a.clone()]);
+        let a_minus_1 = Expr::add([a.clone(), Expr::integer(-1)]);
+        let one_minus_a = Expr::add([Expr::integer(1), Expr::mul([Expr::integer(-1), a.clone()])]);
+        // -a/(a-1)*u^a + u^a - u^a/(1-a) == 0
+        let expr = Expr::add([
+            Expr::mul([
+                Expr::integer(-1),
+                a,
+                Expr::pow(a_minus_1, -1).unwrap(),
+                u_a.clone(),
+            ]),
+            u_a.clone(),
+            Expr::mul([Expr::integer(-1), Expr::pow(one_minus_a, -1).unwrap(), u_a]),
+        ]);
+        assert_eq!(
+            simplify_full(&expr, Some(&facts)).without_conditions(),
+            Expr::integer(0)
+        );
     }
 }

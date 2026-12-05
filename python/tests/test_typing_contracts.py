@@ -409,3 +409,47 @@ def test_coding_and_positive_geometry_types() -> None:
     minor: Fraction | None = point.plucker_minor([0, 2])
     assert isinstance(minor, Fraction) and minor == 2
     assert point.plucker_minor([0, 3]) is None
+
+
+def test_round5_dx_and_cad_typing_contracts() -> None:
+    x, y = sr.symbols("x y", positive=True)
+    q = sr.Q(3, 5)
+    num_q: int = q.numerator
+    den_q: int = q.denominator
+    assert (num_q, den_q) == (3, 5)
+    assert float(q) == 0.6 and abs(-q) == q
+
+    f = (x**2 + 1) / (y + 1)
+    n, d = sr.fraction(f)
+    assert n == sr.numer(f) and d == sr.denom(f)
+    assert f.as_numer_denom() == (n, d)
+    assert f.subs(x, 2).subs(y=1) == sr.Q(5, 2)
+    assert sr.subs(x + y, x, 1) == 1 + y
+    assert sr.diff(x**2 * y**3, x, y) == 6 * x * y**2
+    assert (x**2 * y**3).diff(x, 2, y, 1) == 6 * y**2
+    assert sr.expand_log(sr.log(1 / x)).equals(-sr.log(x))
+    assert (x + 1).simplify_full().equals(1 + x)
+
+    sols_dict: list[dict[Expr, Expr | sr.RealRoot]] = sr.solve(x**2 - 4, x, dict=True)
+    sols_flat = sr.solve(x**2 - 4, x, dict=False)
+    assert len(sols_dict) == 1 and sols_flat == [sr.E(2)]
+
+    formula: sr.Formula = sr.And(sr.between(x, 0, 2), sr.Or(x > 0, sr.Not(x < 0)))
+    eqv: sr.Formula = sr.iff(x > 0, y > 0)
+    decision = sr.exists(x, sr.And(x > 0, sr.Min(x, 2) <= sr.Max(x, 1))).decide()
+    witness: dict[str, sr.real_geometry.RealAlgebraic] | None = decision.witness
+    cex: dict[str, sr.real_geometry.RealAlgebraic] | None = decision.counterexample
+    assert decision.is_true and witness is not None and cex is None
+    assert isinstance(float(witness["x"]), float)
+    assert isinstance(formula, sr.Formula) and isinstance(eqv, sr.Formula)
+
+    m = sr.Matrix([[1, x], [x, x**2]])
+    col0: sr.Matrix = m[:, 0]
+    row0: sr.Matrix = m[0, :]
+    scaled: sr.Matrix = m / (1 + x)
+    total = sum([m, sr.Matrix.ones(2, 2)])
+    mapped: sr.Matrix = m.applyfunc(lambda entry: entry + 1)
+    assert col0.shape == (2, 1) and row0.shape == (1, 2)
+    assert isinstance(total, sr.Matrix) and total.shape == (2, 2)
+    assert scaled.shape == (2, 2) and mapped.shape == (2, 2)
+    assert isinstance(m.norm(), Expr) and isinstance(col0.dot(col0), Expr)

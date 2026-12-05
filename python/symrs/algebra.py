@@ -106,10 +106,12 @@ __all__ = [
     "coeff",
     "collect",
     "curl",
+    "denom",
     "divergence",
     "expand",
     "factor",
     "factor_with_extensions",
+    "fraction",
     "gcd",
     "gradient",
     "groebner",
@@ -118,6 +120,7 @@ __all__ = [
     "jacobian",
     "jordan_normal_form",
     "laplacian",
+    "numer",
     "polynomial",
     "projective_curve_intersection",
     "projective_plane_genus",
@@ -334,3 +337,18 @@ def gcd(a: ExprLike, b: ExprLike) -> Expr:
     True
     """
     return E(a).gcd(E(b))
+
+
+def fraction(expr: ExprLike) -> tuple[Expr, Expr]:
+    """Return ``(numerator, denominator)`` of an expression over a common denominator."""
+    return E(expr).as_numer_denom()
+
+
+def numer(expr: ExprLike) -> Expr:
+    """Return the numerator of an expression over a common denominator."""
+    return E(expr).as_numer_denom()[0]
+
+
+def denom(expr: ExprLike) -> Expr:
+    """Return the denominator of an expression over a common denominator."""
+    return E(expr).as_numer_denom()[1]

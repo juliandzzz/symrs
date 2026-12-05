@@ -115,6 +115,7 @@ fn decide_prenex(
     matrix: &Matrix,
     work: &mut Work,
 ) -> Result<RealDecision, GeometryError> {
+    let _span = tracing::debug_span!(target: "symrs::real_geometry", "decide_prenex", quantifiers = prefix.len()).entered();
     if prefix.len() >= 2 {
         let mut reduced_prefix = prefix.clone();
         let mut reduced_matrix = matrix.clone();
@@ -158,6 +159,7 @@ fn decide_via_cad(
     matrix: &Matrix,
     work: &mut Work,
 ) -> Result<RealDecision, GeometryError> {
+    let _span = tracing::debug_span!(target: "symrs::real_geometry", "decide_via_cad", quantifiers = prefix.len()).entered();
     let prefix_order: Vec<_> = prefix.iter().map(|q| q.variable().clone()).collect();
     let atoms = Atoms::new(matrix);
     let tree = atoms.build_tree(Vec::new(), &mut prefix, work)?;

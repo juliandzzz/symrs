@@ -3,8 +3,9 @@
 use num_bigint::BigInt;
 use num_rational::BigRational;
 use num_traits::{Signed, Zero};
+use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::PyModule;
+use pyo3::types::{PyModule, PyTuple};
 use symrs::math::{self, SpecialFunctionRequest};
 use symrs::{
     Assumptions, ExactConstant, Expr, ExprView, Symbol, complex_conjugate, complex_im, complex_re,
@@ -24,6 +25,8 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(im, module)?)?;
     module.add_function(wrap_pyfunction!(conjugate, module)?)?;
     module.add_function(wrap_pyfunction!(abs, module)?)?;
+    module.add_function(wrap_pyfunction!(min_expr, module)?)?;
+    module.add_function(wrap_pyfunction!(max_expr, module)?)?;
     module.add_function(wrap_pyfunction!(gamma, module)?)?;
     module.add_function(wrap_pyfunction!(log_gamma, module)?)?;
     module.add_function(wrap_pyfunction!(upper_gamma, module)?)?;
@@ -136,6 +139,76 @@ fn abs(argument: &Bound<'_, PyAny>) -> PyResult<PyExpr> {
     Ok(PyExpr::from_expr(result.with_conditions(
         argument.domain_conditions().iter().cloned(),
     )))
+}
+
+/// Exact real minimum of one or more expressions.
+#[pyfunction(name = "Min")]
+#[pyo3(signature = (*args))]
+fn min_expr(args: &Bound<'_, PyTuple>) -> PyResult<PyExpr> {
+    extremum_expr("Min", args, false)
+}
+
+/// Exact real maximum of one or more expressions.
+#[pyfunction(name = "Max")]
+#[pyo3(signature = (*args))]
+fn max_expr(args: &Bound<'_, PyTuple>) -> PyResult<PyExpr> {
+    extremum_expr("Max", args, true)
+}
+
+fn extremum_expr(head: &str, args: &Bound<'_, PyTuple>, is_max: bool) -> PyResult<PyExpr> {
+    if args.is_empty() {
+        return Err(PyValueError::new_err(format!(
+            "{head} requires at least one argument"
+        )));
+    }
+    let mut flattened = Vec::with_capacity(args.len());
+    let mut conditions = Vec::new();
+    for item in args.iter() {
+        let expr = PyExpr::coerce_expr(&item)?;
+        conditions.extend(expr.domain_conditions().iter().cloned());
+        let bare = expr.without_conditions();
+        if let ExprView::Function {
+            function,
+            args: inner,
+        } = bare.view()
+            && function.name() == head
+        {
+            for child in inner {
+                if !flattened.contains(child) {
+                    flattened.push(child.clone());
+                }
+            }
+        } else if !flattened.contains(&bare) {
+            flattened.push(bare);
+        }
+    }
+    let mut best_rational: Option<BigRational> = None;
+    let mut symbolic = Vec::new();
+    for item in flattened {
+        if let Some(value) = item.as_rational() {
+            best_rational = Some(match best_rational {
+                None => value.clone(),
+                Some(current) => {
+                    if is_max {
+                        current.max(value.clone())
+                    } else {
+                        current.min(value.clone())
+                    }
+                }
+            });
+        } else {
+            symbolic.push(item);
+        }
+    }
+    if let Some(value) = best_rational {
+        symbolic.insert(0, Expr::from_normalized_rational(value));
+    }
+    let result = if symbolic.len() == 1 {
+        symbolic.pop().expect("checked non-empty")
+    } else {
+        Expr::apply(head, symbolic)
+    };
+    Ok(PyExpr::from_expr(result.with_conditions(conditions)))
 }
 
 /// Construct real Gamma, normalizing supported integers and half-integers exactly.

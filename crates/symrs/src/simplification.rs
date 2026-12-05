@@ -16,7 +16,7 @@ use crate::math::{
 };
 pub use crate::math::{
     combine_fractional_powers, complex_conjugate, complex_expand, complex_im, complex_re,
-    logcombine, radsimp, simplify_full, sqrtdenest, trigsimp,
+    expand_log, logcombine, radsimp, simplify_full, sqrtdenest, trigsimp,
 };
 use crate::transform::{
     CheckedEvidence, CheckedTransformation, ResourceLimit, TransformCandidate, TransformError,
