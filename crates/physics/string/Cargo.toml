@@ -1,0 +1,21 @@
+[package]
+name = "symrs-string"
+version = "0.1.0"
+edition = "2024"
+description = "String theory symbolic computation: 2D CFT/VOA OPE & BRST, 10D/11D SUGRA Clifford/Fierz & dualities, string amplitudes (KLT, MZV, modular/MGF), toric Calabi-Yau geometry, Green-Schwarz anomalies, and conformal bootstrap/holography"
+license = "MIT"
+
+[dependencies]
+num-bigint = "0.4"
+num-rational = "0.4"
+num-traits = "0.2"
+rayon = "1"
+symrs = { path = "../../symrs" }
+symrs-algebra = { path = "../../algebra" }
+symrs-core = { path = "../../core" }
+symrs-diffgeom = { path = "../../math/diffgeom" }
+symrs-tensor = { path = "../../math/tensor" }
+thiserror = "2"
+
+[dev-dependencies]
+symrs-hep = { path = "../hep" }

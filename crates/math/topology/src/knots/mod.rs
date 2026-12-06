@@ -1,0 +1,86 @@
+//! Exact invariants of oriented links in planar diagrams or braid closure.
+
+mod braid;
+mod diagram;
+mod khovanov;
+mod polynomial;
+mod skein;
+
+pub use braid::BraidWord;
+pub use diagram::{CrossingSign, LinkDiagram, PdCrossing};
+pub use khovanov::KhovanovComplex;
+pub use polynomial::LaurentPolynomial;
+
+use crate::{Result, TopologyError};
+
+/// Bounds the explicit search and matrix storage used by exact link invariants.
+#[derive(Clone, Copy, Debug)]
+pub struct KnotsLimits {
+    max_crossings: usize,
+    max_skein_nodes: usize,
+    max_polynomial_terms: usize,
+    max_khovanov_generators: usize,
+    max_matrix_entries: usize,
+    max_artin_letters: usize,
+}
+
+impl Default for KnotsLimits {
+    fn default() -> Self {
+        Self {
+            max_crossings: 16,
+            max_skein_nodes: 100_000,
+            max_polynomial_terms: 100_000,
+            max_khovanov_generators: 100_000,
+            max_matrix_entries: 2_000_000,
+            max_artin_letters: 1_000_000,
+        }
+    }
+}
+
+impl KnotsLimits {
+    #[must_use]
+    pub const fn with_max_crossings(mut self, count: usize) -> Self {
+        self.max_crossings = count;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_max_skein_nodes(mut self, count: usize) -> Self {
+        self.max_skein_nodes = count;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_max_polynomial_terms(mut self, count: usize) -> Self {
+        self.max_polynomial_terms = count;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_max_khovanov_generators(mut self, count: usize) -> Self {
+        self.max_khovanov_generators = count;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_max_matrix_entries(mut self, count: usize) -> Self {
+        self.max_matrix_entries = count;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_max_artin_letters(mut self, count: usize) -> Self {
+        self.max_artin_letters = count;
+        self
+    }
+}
+
+fn check_limit(resource: &'static str, count: usize, limit: usize) -> Result<()> {
+    if count > limit {
+        return Err(TopologyError::KnotLimit { resource, limit });
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

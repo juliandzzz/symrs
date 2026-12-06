@@ -1,0 +1,28 @@
+[package]
+name = "symrs-examples"
+version = "0.1.0"
+edition = "2024"
+description = "Standalone Rust examples for the SymRS workspace"
+license = "MIT"
+publish = false
+autoexamples = false
+
+[features]
+default = []
+mpi = ["dep:mpi", "symrs-distributed/mpi"]
+
+[[example]]
+name = "mpi_smoke"
+path = "mpi_smoke.rs"
+required-features = ["mpi"]
+
+[[example]]
+name = "schwarzschild"
+path = "schwarzschild.rs"
+
+[dependencies]
+mpi = { version = "0.8", default-features = false, optional = true }
+rayon = "1"
+symrs-core = { path = "../crates/core" }
+symrs-distributed = { path = "../crates/compute/distributed" }
+symrs-gravity = { path = "../crates/physics/gravity" }

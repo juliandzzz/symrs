@@ -1,0 +1,74 @@
+[package]
+name = "symrs-benches"
+version = "0.1.0"
+edition = "2024"
+description = "Standalone Rust kernel benchmarks for the SymRS workspace"
+license = "MIT"
+publish = false
+autobenches = false
+
+[[bench]]
+harness = false
+name = "compact_poly"
+path = "compact_poly.rs"
+test = false
+
+[[bench]]
+harness = false
+name = "eval_streaming"
+path = "eval_streaming.rs"
+test = false
+
+[[bench]]
+harness = false
+name = "factor_groebner"
+path = "factor_groebner.rs"
+test = false
+
+[[bench]]
+harness = false
+name = "graph_ibp"
+path = "graph_ibp.rs"
+test = false
+
+[[bench]]
+harness = false
+name = "ibp_reduction"
+path = "ibp_reduction.rs"
+test = false
+
+[[bench]]
+harness = false
+name = "lattice_lll"
+path = "lattice_lll.rs"
+test = false
+
+[[bench]]
+harness = false
+name = "rubi_dispatch"
+path = "rubi_dispatch.rs"
+test = false
+
+[[bench]]
+harness = false
+name = "sparse_modular"
+path = "sparse_modular.rs"
+test = false
+
+[[bench]]
+harness = false
+name = "throughput"
+path = "throughput.rs"
+test = false
+
+[dependencies]
+num-bigint = "0.4"
+num-rational = "0.4"
+num-traits = "0.2"
+rayon = "1"
+symrs = { path = "../crates/symrs" }
+symrs-algebra = { path = "../crates/algebra" }
+symrs-core = { path = "../crates/core" }
+symrs-crypto = { path = "../crates/cs/crypto" }
+symrs-hep = { path = "../crates/physics/hep" }
+symrs-integrate = { path = "../crates/integrate" }

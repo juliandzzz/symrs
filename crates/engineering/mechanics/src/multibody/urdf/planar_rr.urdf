@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<robot name="planar_rr">
+  <link name="tool"/>
+  <link name="link2">
+    <inertial>
+      <origin xyz="1 0 0"/>
+      <mass value="5"/>
+      <inertia ixx="1" ixy="0" ixz="0" iyy="7" iyz="0" izz="7"/>
+    </inertial>
+  </link>
+  <link name="base"/>
+  <link name="link1">
+    <inertial>
+      <origin xyz="1 0 0"/>
+      <mass value="3"/>
+      <inertia ixx="1" ixy="0" ixz="0" iyy="2" iyz="0" izz="2"/>
+    </inertial>
+  </link>
+  <joint name="elbow" type="revolute">
+    <parent link="link1"/><child link="link2"/>
+    <origin xyz="2e0 0 0"/><axis xyz="0 0 1"/>
+    <limit lower="-5/2" upper="2.50" effort="4e1" velocity=".6E1"/>
+  </joint>
+  <joint name="tool_mount" type="fixed">
+    <parent link="link2"/><child link="tool"/><origin xyz="3 0 0"/>
+  </joint>
+  <joint name="shoulder" type="revolute">
+    <parent link="base"/><child link="link1"/><axis xyz="0 0 2"/>
+    <limit lower="-3" upper="3" effort="40" velocity="6"/>
+  </joint>
+</robot>

@@ -1,0 +1,132 @@
+/// Estimates the discounted payoff and, when provided by the kernel, its weighted counterpart.
+/// Returns `None` for invalid inputs or non-finite intermediate results.
+pub fn symrs_feynman_kac(
+    initial: &[f64],
+    parameters: &[f64],
+    start: f64,
+    end: f64,
+    steps: usize,
+    paths: usize,
+    seed: u64,
+) -> Option<(f64, Option<f64>)> {
+    if initial.len() != SDE_DIMENSIONS
+        || parameters.len() != SDE_PARAMETERS
+        || steps == 0
+        || paths == 0
+        || !start.is_finite()
+        || !end.is_finite()
+        || initial.iter().chain(parameters).any(|x| !x.is_finite())
+    {
+        return None;
+    }
+    let elapsed = end - start;
+    let dt = elapsed / steps as f64;
+    if !dt.is_finite() || dt <= 0.0 {
+        return None;
+    }
+    let sqrt_dt = dt.sqrt();
+    let mut values = [0.0; SDE_STEP_LEN];
+    values[SDE_DIMENSIONS + 1..SDE_PREFIX].copy_from_slice(parameters);
+    values[SDE_PREFIX] = dt;
+
+    let mut rng = seed;
+    let mut mean = 0.0;
+@weighted
+    let mut weighted_mean = 0.0;
+@end
+    for path in 0..paths {
+        values[..SDE_DIMENSIONS].copy_from_slice(initial);
+        values[SDE_DIMENSIONS] = start;
+        let mut old_rate = sde_rate(&values[..SDE_PREFIX]);
+        if !old_rate.is_finite() {
+            return None;
+        }
+        let mut integral = 0.0;
+@weighted
+        const TOTALS: usize = SDE_PREFIX + SDE_DIMENSIONS + 1;
+        let mut weight_values = [0.0; TOTALS + SDE_DRIVERS];
+@end
+        for step in 0..steps {
+@weighted
+            for (increment, total) in values[SDE_PREFIX + 1..]
+                .iter_mut()
+                .zip(&mut weight_values[TOTALS..])
+            {
+                *increment = sqrt_dt * sde_normal(&mut rng);
+                *total += *increment;
+            }
+@unweighted
+            for increment in &mut values[SDE_PREFIX + 1..] {
+                *increment = sqrt_dt * sde_normal(&mut rng);
+            }
+@end
+            let next = [
+@next_states
+            ];
+            if next.iter().any(|x| !x.is_finite()) {
+                return None;
+            }
+            values[..SDE_DIMENSIONS].copy_from_slice(&next);
+            let time = if step + 1 == steps {
+                end
+            } else {
+                start + dt * (step + 1) as f64
+            };
+            if !time.is_finite() {
+                return None;
+            }
+            values[SDE_DIMENSIONS] = time;
+            let new_rate = sde_rate(&values[..SDE_PREFIX]);
+            if !new_rate.is_finite() {
+                return None;
+            }
+            integral += 0.5 * dt * (old_rate + new_rate);
+            if !integral.is_finite() {
+                return None;
+            }
+            old_rate = new_rate;
+        }
+        let sample = (-integral).exp() * sde_payoff(&values[..SDE_PREFIX]);
+        if !sample.is_finite() {
+            return None;
+        }
+        let count = (path + 1) as f64;
+        mean += (sample - mean) / count;
+        if !mean.is_finite() {
+            return None;
+        }
+@weighted
+        weight_values[..SDE_PREFIX].copy_from_slice(&values[..SDE_PREFIX]);
+        weight_values[SDE_PREFIX..TOTALS - 1].copy_from_slice(initial);
+        weight_values[TOTALS - 1] = elapsed;
+        let weighted_sample = sample * sde_weight(&weight_values);
+        if !weighted_sample.is_finite() {
+            return None;
+        }
+        weighted_mean += (weighted_sample - weighted_mean) / count;
+        if !weighted_mean.is_finite() {
+            return None;
+        }
+@end
+    }
+@weighted
+    Some((mean, Some(weighted_mean)))
+@unweighted
+    Some((mean, None))
+@end
+}
+
+fn sde_normal(rng: &mut u64) -> f64 {
+    let u1 = sde_uniform(rng);
+    let u2 = sde_uniform(rng);
+    (-2.0 * u1.ln()).sqrt() * (std::f64::consts::TAU * u2).cos()
+}
+
+fn sde_uniform(rng: &mut u64) -> f64 {
+    *rng = rng.wrapping_add(0x9e3779b97f4a7c15);
+    let mut bits = *rng;
+    bits = (bits ^ (bits >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+    bits = (bits ^ (bits >> 27)).wrapping_mul(0x94d049bb133111eb);
+    bits ^= bits >> 31;
+    ((bits >> 12) as f64 + 0.5) * (1.0 / (1_u64 << 52) as f64)
+}

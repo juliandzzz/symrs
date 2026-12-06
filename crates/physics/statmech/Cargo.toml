@@ -1,0 +1,16 @@
+[package]
+name = "symrs-statmech"
+version = "0.1.0"
+edition = "2024"
+description = "Statistical mechanics, integrable lattice models (Yang-Baxter, Bethe Ansatz, Onsager 2D Ising), perturbative RG & epsilon-expansion, Landau-Ginzburg, and non-equilibrium fluctuation/large-deviation theory"
+license = "MIT"
+
+[dependencies]
+num-bigint = "0.4"
+num-rational = "0.4"
+num-traits = "0.2"
+symrs = { path = "../../symrs" }
+symrs-algebra = { path = "../../algebra" }
+symrs-core = { path = "../../core" }
+symrs-sde = { path = "../../math/sde" }
+thiserror = "2"

@@ -1,0 +1,13 @@
+[package]
+name = "symrs-core"
+version = "0.1.0"
+edition = "2024"
+description = "Core expression representation, traversal, pattern matching, and rewriting"
+license = "MIT"
+
+[dependencies]
+num-bigint = "0.4"
+num-rational = "0.4"
+num-traits = "0.2"
+rayon = "1"
+thiserror = "2"

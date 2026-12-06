@@ -1,0 +1,17 @@
+/target/
+/crates/python/target/
+.lake/
+.ruff_cache/
+.agents/
+.pytest_cache/
+python/.pytest_cache/
+__pycache__/
+*.so
+*.dylib
+.venv/
+/site/
+/.cache/
+/docs/reference/
+/docs/docs-index.md
+*.egg-info/
+/python/symrs/_api_index.json*
