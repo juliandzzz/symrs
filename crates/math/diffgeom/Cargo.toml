@@ -1,0 +1,13 @@
+[package]
+name = "symrs-diffgeom"
+version = "0.1.0"
+edition = "2024"
+description = "Symbolic differential geometry, general relativity curvature tensors, and exterior calculus"
+license = "MIT"
+
+[dependencies]
+num-rational = "0.4"
+num-traits = "0.2"
+rayon = "1"
+symrs = { path = "../../symrs" }
+thiserror = "2"

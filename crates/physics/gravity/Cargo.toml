@@ -1,0 +1,15 @@
+[package]
+name = "symrs-gravity"
+version = "0.1.0"
+edition = "2024"
+description = "Gravitational waves, black hole perturbation theory (RWZ, Kerr Teukolsky, QNM, MST/Love), Cartesian STF PN/EOB/Worldline EFT, and cosmological perturbations/bootstrap/EFTofLSS"
+license = "MIT"
+
+[dependencies]
+num-bigint = "0.4"
+num-rational = "0.4"
+num-traits = "0.2"
+symrs = { path = "../../symrs" }
+symrs-algebra = { path = "../../algebra" }
+symrs-core = { path = "../../core" }
+thiserror = "2"

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- pretend <event> and </LesHouchesEvents> -->
+<LesHouchesEvents version='3.0' producer="sample">
+  <header>
+    <initrwgt><weightgroup name="QQ &amp; EW > QCD"><weight id="1001">scale up</weight></weightgroup></initrwgt>
+    <details><![CDATA[header text can contain < or &]]></details>
+  </header>
+  <init>
+    2212 -2212 6.5D3 4.0e3 1 -1 260000 260001 -4 2
+    2.5 0.125 3 7 # inline comment
+    <!-- process 8 follows -->
+    -0.5 1d-3 2 8
+    <generator name="reference" version="1.0"/>
+  </init>
+  <event>
+    3 7 -1.25 50 0.0075 0.125
+    5 -1 0 0 501 0 0 0 25 25 0 0 9
+    23 2 1 0 0 0 0 0 25 25 0 0 9
+    -5 1 2 0 0 501 1 -2 3 13.0 4.5 0.25 -0.5
+    # nominal and alternate weights
+    <rwgt><wgt id="1001">-1.5</wgt></rwgt>
+    <scales muf="50.0" mur="75.0" />
+  </event>
+  <example-note present="yes">discard only this metadata</example-note>
+  <event>
+    1 8 0.5 -1 -1 -1
+    22 1 0 0 0 0 2 3 6 7 0 0 9
+  </event>
+</LesHouchesEvents>
+<!-- trailing comment -->

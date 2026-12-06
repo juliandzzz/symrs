@@ -1,0 +1,193 @@
+[project]
+site_name = "SymRS"
+site_url = "https://juliandzzz.github.io/symrs/"
+site_description = "Exact symbolic mathematics and compiled numerical evaluation in Python."
+repo_name = "juliandzzz/symrs"
+repo_url = "https://github.com/juliandzzz/symrs"
+exclude_docs = "/README.md"
+extra_css = ["stylesheets/extra.css"]
+extra_javascript = [
+  "javascripts/mathjax.js",
+  "https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js",
+]
+nav = [
+  { Home = "index.md" },
+  { Tutorial = [
+    { Overview = "tutorial/index.md" },
+    { "Introduction & Gotchas" = "tutorial/intro.md" },
+    { "Basic Operations" = "tutorial/basic_ops.md" },
+    { Calculus = "tutorial/calculus.md" },
+    { "Solving Equations & Formulas" = "tutorial/solvers.md" },
+    { "Matrices & Numerics" = "tutorial/matrices_numerics.md" },
+    { "Jupyter & Interactive Use" = "tutorial/jupyter.md" },
+  ] },
+  { Mathematics = [
+    { Algebra = [
+      { "Symbolic Core" = "math/symbolic_core.md" },
+      { Polynomials = "math/polynomials.md" },
+      { "Linear Algebra" = "math/linear_algebra.md" },
+      { "Gröbner Bases" = "math/groebner.md" },
+      { "Real Algebraic Geometry" = "math/real_geometry.md" },
+      { "Algebraic Number Theory" = "math/ant.md" },
+    ] },
+    { Geometry = [
+      { "Tensor Algebra" = "math/tensor_algebra.md" },
+      { "Differential Geometry" = "math/differential_geometry.md" },
+      { "Lie Algebras" = "math/lie_algebras.md" },
+      { "Clifford Algebras" = "math/clifford_algebras.md" },
+      { "Algebraic Topology" = "math/topology.md" },
+    ] },
+    { Analysis = [
+      { Calculus = "math/calculus.md" },
+      { "Special Functions" = "math/special_functions.md" },
+      { "Ordinary Differential Equations" = "math/ode.md" },
+      { "Holonomic Functions" = "math/holonomic.md" },
+      { "Partial Differential Equations" = "math/pde.md" },
+    ] },
+    { Stochastics = [
+      { Probability = "math/probability.md" },
+      { "Stochastic Calculus" = "math/stochastic_calculus.md" },
+    ] },
+  ] },
+  { Computing = [
+    { "Compiled Evaluation" = "compute/compiled_evaluation.md" },
+    { "Sparse Automatic Differentiation" = "compute/sparse_ad.md" },
+    { Interoperability = "compute/interoperability.md" },
+    { "Distributed HPC" = "compute/distributed_hpc.md" },
+  ] },
+  { Physics = [
+    { "General Relativity" = "physics/general_relativity.md" },
+    { "High-Energy Physics" = "physics/hep.md" },
+    { "Quantum Physics" = "physics/quantum.md" },
+    { "String Theory & CFT" = "physics/string.md" },
+    { "Condensed Matter" = "physics/condmat.md" },
+    { "Gravity & Cosmology" = "physics/gravity.md" },
+    { "QFT, SUSY & Lattice" = "physics/qft.md" },
+    { "Statistical Mechanics" = "physics/statmech.md" },
+    { "Continuum & Plasma" = "physics/continuum.md" },
+    { "AMO & Optics" = "physics/amo_optics.md" },
+  ] },
+  { "CS, Logic & AI" = [
+    { "Theoretical Computer Science & Spectral Geometry" = "cs/tcs.md" },
+    { "Mathematical Logic & Automata" = "cs/logic.md" },
+    { "Program Verification" = "cs/verification.md" },
+    { Cryptography = "cs/cryptography.md" },
+    { "Machine Learning, Matrix Calculus & RL" = "cs/ml.md" },
+  ] },
+  { "Engineering & Bio" = [
+    { "Multibody Mechanics" = "engineering/mechanics.md" },
+    { "Control Theory" = "engineering/control.md" },
+    { "Signal Processing" = "engineering/signal_processing.md" },
+    { "Analog Circuits" = "engineering/circuits.md" },
+    { "Reaction Networks" = "bioscience/reaction_networks.md" },
+    { "Computational Biology" = "bioscience/bio.md" },
+  ] },
+  { "API Reference" = "reference/" },
+  { Benchmarks = [
+    { "Benchmarks & Soundness" = "BENCHMARKS.md" },
+    { "Docs Index" = "docs-index.md" },
+    { Architecture = [
+      { "Kernel Design" = "architecture/KERNEL_DESIGN.md" },
+      { "Semantics Boundary" = "architecture/SEMANTICS_BOUNDARY.md" },
+    ] },
+    { Semantics = [
+      { "Domains & Rewriting" = "semantics/DOMAIN_AND_REWRITING.md" },
+      { Radicals = "semantics/RADICAL_SEMANTICS.md" },
+    ] },
+  ] },
+]
+
+[project.theme]
+variant = "classic"
+features = [
+  "navigation.tabs",
+  "navigation.sections",
+  "navigation.indexes",
+  "navigation.prune",
+  "navigation.top",
+  "search.highlight",
+  "content.code.copy",
+  "toc.follow",
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "indigo"
+accent = "teal"
+toggle.icon = "material/brightness-7"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "indigo"
+accent = "teal"
+toggle.icon = "material/brightness-4"
+toggle.name = "Switch to light mode"
+
+[project.plugins.search]
+
+[project.plugins.autorefs]
+link_titles = false
+
+[project.plugins.literate-nav]
+nav_file = "SUMMARY.md"
+
+[project.plugins.llmstxt]
+markdown_description = "SymRS is a fast, MIT-licensed Rust Computer Algebra System with Python bindings: exact symbolic algebra, 7,426 compiled RUBI integration rules, algebraic number theory, algebraic topology, ODE/PDE, compiled numerics, HEP, physics, CS/logic/verification, engineering, and bioscience."
+full_output = "llms-full.txt"
+
+[project.plugins.llmstxt.sections]
+Overview = ["index.md", "docs-index.md", "BENCHMARKS.md"]
+Tutorial = ["tutorial/*.md"]
+Mathematics = ["math/*.md"]
+Computing = ["compute/*.md"]
+Physics = ["physics/*.md"]
+"CS, Logic & AI" = ["cs/*.md"]
+"Engineering & Bioscience" = ["engineering/*.md", "bioscience/*.md"]
+"API Reference" = ["reference/index.md", "reference/*/index.md"]
+"Architecture & Semantics" = ["architecture/*.md", "semantics/*.md"]
+
+[project.plugins.mkdocstrings]
+default_handler = "python"
+
+[project.plugins.mkdocstrings.handlers.python]
+paths = ["python"]
+
+[project.plugins.mkdocstrings.handlers.python.options]
+allow_inspection = false
+docstring_style = "numpy"
+show_root_heading = true
+show_root_full_path = true
+show_source = false
+show_if_no_docstring = true
+show_signature_annotations = true
+show_bases = false
+show_category_heading = true
+filters = ["!^_"]
+docstring_section_style = "spacy"
+annotations_path = "brief"
+separate_signature = true
+line_length = 84
+signature_crossrefs = true
+overloads_only = true
+show_symbol_type_heading = true
+show_symbol_type_toc = true
+members_order = "source"
+inherited_members = false
+merge_init_into_class = true
+extensions = ["docs/scripts/griffe_pyo3_docs.py:PyO3DocstringExtension"]
+
+[project.markdown_extensions]
+rewrite_repo_links = {}
+admonition = {}
+attr_list = {}
+md_in_html = {}
+"pymdownx.arithmatex" = { generic = true }
+"pymdownx.details" = {}
+"pymdownx.highlight" = { anchor_linenums = true }
+"pymdownx.inlinehilite" = {}
+"pymdownx.superfences" = {}
+tables = {}
+toc = { permalink = true }

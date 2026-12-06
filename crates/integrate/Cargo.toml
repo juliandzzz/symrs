@@ -1,0 +1,14 @@
+[package]
+name = "symrs-integrate"
+version = "0.1.0"
+edition = "2024"
+description = "Compile-time rule tables for elementary and special-function integration"
+license = "MIT"
+
+[dependencies]
+num-rational = "0.4"
+num-traits = "0.2"
+rayon = "1"
+symrs = { path = "../symrs" }
+symrs-core = { path = "../core" }
+thiserror = "2"

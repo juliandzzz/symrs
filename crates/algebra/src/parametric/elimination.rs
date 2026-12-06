@@ -1,0 +1,947 @@
+//! Exact univariate resultants and discriminants over sparse rational polynomials.
+//!
+//! The selected elimination variable is explicit. Inputs are plain sparse
+//! polynomials over Q; all other variables are retained as polynomial
+//! parameters in the result.
+
+use std::collections::BTreeMap;
+
+use num_bigint::BigInt;
+use num_rational::BigRational;
+use thiserror::Error;
+
+use crate::polynomial::Monomial;
+use crate::rational_function::exact_quotient;
+use crate::{Polynomial, PolynomialError, RationalFunction, RationalFunctionError, Symbol};
+
+/// Deterministic size limits for exact elimination.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct EliminationLimits {
+    /// Maximum dimension when constructing a Sylvester matrix.
+    pub max_sylvester_dimension: usize,
+    /// Maximum number of sparse terms in either input polynomial.
+    pub max_input_terms: usize,
+    /// Maximum conservative term-count bound before intermediate addition or
+    /// multiplication, and maximum terms in a stored intermediate polynomial.
+    pub max_intermediate_terms: usize,
+}
+
+impl Default for EliminationLimits {
+    fn default() -> Self {
+        Self {
+            max_sylvester_dimension: 16,
+            max_input_terms: 512,
+            max_intermediate_terms: 8_192,
+        }
+    }
+}
+
+/// A finite resource bound that can stop an exact elimination.
+#[derive(Clone, Copy, Debug, Error, Eq, PartialEq)]
+pub enum EliminationResource {
+    /// The selected-variable degree sum exceeds the configured bound.
+    #[error("Sylvester matrix dimension")]
+    SylvesterDimension,
+    /// An input polynomial has too many sparse terms.
+    #[error("input polynomial term count")]
+    InputTerms,
+    /// Sparse intermediate arithmetic exceeds its configured term bound.
+    #[error("intermediate polynomial term count")]
+    IntermediateTerms,
+    /// A sparse power or homogeneous evaluation produced an oversized coefficient.
+    #[error("intermediate polynomial coefficient bits")]
+    IntermediateCoefficientBits,
+}
+
+/// Errors from exact resultant and discriminant computations.
+#[derive(Clone, Debug, Error, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum EliminationError {
+    /// An exact-polynomial arithmetic invariant or exponent bound failed.
+    #[error(transparent)]
+    Polynomial(#[from] PolynomialError),
+    /// Existing exact polynomial GCD/normalization could not complete.
+    #[error(transparent)]
+    RationalFunction(#[from] RationalFunctionError),
+    /// The computation exceeded one of its explicit sparse work bounds.
+    #[error("exact elimination exceeded {resource} limit {limit}")]
+    ResourceLimit {
+        /// The exhausted resource.
+        resource: EliminationResource,
+        /// The configured maximum.
+        limit: usize,
+    },
+    /// The fraction-free determinant encountered a violated algebraic invariant.
+    #[error("resultant determinant invariant failed: {0}")]
+    Invariant(&'static str),
+}
+
+/// Computes the resultant of left and right with respect to the named variable.
+///
+/// The result is a sparse polynomial over Q using input variables other than
+/// variable (possibly none if they cancel). A symbol absent from the inputs is
+/// treated as a constant coefficient variable. The resultant uses the Sylvester determinant
+/// convention: nonzero constants c and d have resultant 1, a nonzero constant
+/// c and degree-n polynomial have resultant c^n, and if either input is zero
+/// the result is zero.
+///
+/// For nonzero positive-degree inputs, over the fraction field of the other
+/// variables the result is zero exactly when the polynomials have a common
+/// factor over its algebraic closure. The polynomial-parameter result is the
+/// generic-degree resultant: a later specialization that lowers an input
+/// degree need not equal the resultant recomputed after that degree drop.
+///
+/// Default limits bound the Sylvester dimension to 16, either input to 512
+/// terms, and each intermediate term-count bound to 8,192. Constants and
+/// linear inputs use sparse powering or homogeneous evaluation instead of a
+/// matrix; these operations limit intermediate coefficient sizes to 65,536 bits.
+///
+/// # Errors
+/// Returns EliminationError::ResourceLimit when a configured bound is
+/// exceeded, or an exact arithmetic error if an internal sparse operation
+/// cannot be represented.
+pub fn resultant(
+    left: &Polynomial,
+    right: &Polynomial,
+    variable: &Symbol,
+) -> Result<Polynomial, EliminationError> {
+    resultant_with_limits(left, right, variable, &EliminationLimits::default())
+}
+
+/// Computes a resultant using caller-supplied finite work limits.
+pub fn resultant_with_limits(
+    left: &Polynomial,
+    right: &Polynomial,
+    variable: &Symbol,
+    limits: &EliminationLimits,
+) -> Result<Polynomial, EliminationError> {
+    check_input_terms(left, limits)?;
+    check_input_terms(right, limits)?;
+    if left.is_zero() || right.is_zero() {
+        return Ok(Polynomial::zero());
+    }
+
+    let left_coefficients = coefficients_in(left, variable);
+    let right_coefficients = coefficients_in(right, variable);
+    let left_degree = degree(&left_coefficients).ok_or(EliminationError::Invariant(
+        "nonzero left input has no coefficient",
+    ))?;
+    let right_degree = degree(&right_coefficients).ok_or(EliminationError::Invariant(
+        "nonzero right input has no coefficient",
+    ))?;
+    let result = if left_degree == 0 && right_degree == 0 {
+        Polynomial::one()
+    } else if left_degree == 0 {
+        polynomial_power(coefficient(&left_coefficients, 0), right_degree, limits)?
+    } else if right_degree == 0 {
+        polynomial_power(coefficient(&right_coefficients, 0), left_degree, limits)?
+    } else if left_degree == 1 {
+        linear_resultant(&left_coefficients, &right_coefficients, limits)?
+    } else if right_degree == 1 {
+        let result = linear_resultant(&right_coefficients, &left_coefficients, limits)?;
+        if left_degree % 2 == 0 {
+            result
+        } else {
+            negate_polynomial(&result)
+        }
+    } else {
+        let dimension = u64::from(left_degree) + u64::from(right_degree);
+        if dimension > limits.max_sylvester_dimension as u64 {
+            return Err(EliminationError::ResourceLimit {
+                resource: EliminationResource::SylvesterDimension,
+                limit: limits.max_sylvester_dimension,
+            });
+        }
+        let matrix = sylvester_matrix(
+            &left_coefficients,
+            left_degree,
+            &right_coefficients,
+            right_degree,
+        )?;
+        bareiss_determinant(matrix, limits)?
+    };
+    Ok(compact_support(result))
+}
+
+fn linear_resultant(
+    linear: &BTreeMap<u32, Polynomial>,
+    other: &BTreeMap<u32, Polynomial>,
+    limits: &EliminationLimits,
+) -> Result<Polynomial, EliminationError> {
+    let leading = coefficient(linear, 1);
+    let root_numerator = negate_polynomial(&coefficient(linear, 0));
+    if root_numerator.is_zero() && !other.contains_key(&0) {
+        return Ok(Polynomial::zero());
+    }
+    // Homogeneous sparse Horner evaluation of a^n f(-b/a) for ax + b.
+    let (&degree, leading_term) = other.last_key_value().expect("nonzero polynomial");
+    let mut result = leading_term.clone();
+    let mut previous = degree;
+    for (&power, term) in other.iter().rev().skip(1) {
+        let root_power = polynomial_power(root_numerator.clone(), previous - power, limits)?;
+        let leading_power = polynomial_power(leading.clone(), degree - power, limits)?;
+        result = checked_add(
+            &checked_multiply(&result, &root_power, limits)?,
+            &checked_multiply(term, &leading_power, limits)?,
+            limits,
+        )?;
+        check_power_coefficient_bits(&result)?;
+        previous = power;
+    }
+    let root_power = polynomial_power(root_numerator, previous, limits)?;
+    let result = checked_multiply(&result, &root_power, limits)?;
+    check_power_coefficient_bits(&result)?;
+    Ok(result)
+}
+
+/// Computes the discriminant of polynomial with respect to the named variable.
+///
+/// For degree n >= 1, this uses the formula
+/// (-1)^(n(n-1)/2) Res(f, f') / leading_coefficient(f) over the fraction
+/// field of the remaining variables, then cancels the exact common polynomial
+/// content. A linear polynomial has discriminant 1; zero and nonzero constants
+/// have discriminant 0. The returned value is a sparse Q-polynomial in the
+/// parameters, interpreted at the generic degree of the input. As with
+/// resultants, specializing parameters so the degree drops and then recomputing
+/// the lower-degree discriminant can give a different value.
+///
+/// The default limits bound the degree sum used for the derivative resultant
+/// to 16, the input to 512 terms, and intermediate addition term sums,
+/// multiplication term products, and stored results to 8,192 terms.
+/// Coefficient bit lengths are not independently bounded.
+/// Existing polynomial-GCD normalization uses its own exact fallback path and
+/// is not independently constrained by these elimination limits.
+///
+/// # Errors
+/// Returns EliminationError::ResourceLimit when a configured bound is
+/// exceeded, or an exact arithmetic error if an internal sparse operation
+/// cannot be represented.
+pub fn discriminant(
+    polynomial: &Polynomial,
+    variable: &Symbol,
+) -> Result<Polynomial, EliminationError> {
+    discriminant_with_limits(polynomial, variable, &EliminationLimits::default())
+}
+
+/// Computes a discriminant using caller-supplied finite work limits.
+pub fn discriminant_with_limits(
+    polynomial: &Polynomial,
+    variable: &Symbol,
+    limits: &EliminationLimits,
+) -> Result<Polynomial, EliminationError> {
+    check_input_terms(polynomial, limits)?;
+    if polynomial.is_zero() {
+        return Ok(Polynomial::zero());
+    }
+    let coefficients = coefficients_in(polynomial, variable);
+    let Some(polynomial_degree) = degree(&coefficients) else {
+        return Err(EliminationError::Invariant(
+            "nonzero polynomial has no coefficient",
+        ));
+    };
+    if polynomial_degree == 0 {
+        return Ok(Polynomial::zero());
+    }
+    if polynomial_degree == 1 {
+        return Ok(Polynomial::one());
+    }
+
+    let leading_coefficient = coefficient(&coefficients, polynomial_degree);
+    let derivative = derivative(polynomial, variable);
+    let resultant = resultant_with_limits(polynomial, &derivative, variable, limits)?;
+    let quotient = RationalFunction::new(resultant, leading_coefficient)?.to_polynomial()?;
+    let discriminant = if polynomial_degree % 4 >= 2 {
+        RationalFunction::from_polynomial(quotient)
+            .neg()
+            .to_polynomial()?
+    } else {
+        quotient
+    };
+    check_intermediate_terms(&discriminant, limits)?;
+    Ok(discriminant)
+}
+
+fn check_input_terms(
+    polynomial: &Polynomial,
+    limits: &EliminationLimits,
+) -> Result<(), EliminationError> {
+    if polynomial.term_count() > limits.max_input_terms {
+        return Err(EliminationError::ResourceLimit {
+            resource: EliminationResource::InputTerms,
+            limit: limits.max_input_terms,
+        });
+    }
+    Ok(())
+}
+
+fn check_intermediate_terms(
+    polynomial: &Polynomial,
+    limits: &EliminationLimits,
+) -> Result<(), EliminationError> {
+    if polynomial.term_count() > limits.max_intermediate_terms {
+        return Err(EliminationError::ResourceLimit {
+            resource: EliminationResource::IntermediateTerms,
+            limit: limits.max_intermediate_terms,
+        });
+    }
+    Ok(())
+}
+
+fn checked_add(
+    left: &Polynomial,
+    right: &Polynomial,
+    limits: &EliminationLimits,
+) -> Result<Polynomial, EliminationError> {
+    if left.term_count().saturating_add(right.term_count()) > limits.max_intermediate_terms {
+        return Err(EliminationError::ResourceLimit {
+            resource: EliminationResource::IntermediateTerms,
+            limit: limits.max_intermediate_terms,
+        });
+    }
+    let result = left + right;
+    check_intermediate_terms(&result, limits)?;
+    Ok(result)
+}
+
+fn checked_multiply(
+    left: &Polynomial,
+    right: &Polynomial,
+    limits: &EliminationLimits,
+) -> Result<Polynomial, EliminationError> {
+    if left.term_count().saturating_mul(right.term_count()) > limits.max_intermediate_terms {
+        return Err(EliminationError::ResourceLimit {
+            resource: EliminationResource::IntermediateTerms,
+            limit: limits.max_intermediate_terms,
+        });
+    }
+    let result = left.mul(right)?;
+    check_intermediate_terms(&result, limits)?;
+    Ok(result)
+}
+
+fn polynomial_power(
+    base: Polynomial,
+    exponent: u32,
+    limits: &EliminationLimits,
+) -> Result<Polynomial, EliminationError> {
+    let mut exponent = exponent;
+    let mut result = Polynomial::one();
+    let mut power = base;
+    while exponent > 0 {
+        if exponent & 1 == 1 {
+            result = checked_multiply(&result, &power, limits)?;
+            check_power_coefficient_bits(&result)?;
+        }
+        exponent >>= 1;
+        if exponent > 0 {
+            power = checked_multiply(&power, &power, limits)?;
+            check_power_coefficient_bits(&power)?;
+        }
+    }
+    Ok(result)
+}
+
+fn check_power_coefficient_bits(polynomial: &Polynomial) -> Result<(), EliminationError> {
+    const MAX_POWER_COEFFICIENT_BITS: usize = 65_536;
+    if polynomial.terms().any(|(_, coefficient)| {
+        coefficient.numer().bits().max(coefficient.denom().bits())
+            > MAX_POWER_COEFFICIENT_BITS as u64
+    }) {
+        return Err(EliminationError::ResourceLimit {
+            resource: EliminationResource::IntermediateCoefficientBits,
+            limit: MAX_POWER_COEFFICIENT_BITS,
+        });
+    }
+    Ok(())
+}
+
+fn coefficients_in(polynomial: &Polynomial, variable: &Symbol) -> BTreeMap<u32, Polynomial> {
+    let variable_index = polynomial
+        .variables
+        .iter()
+        .position(|candidate| candidate == variable);
+    let coefficient_positions = (0..polynomial.variables.len())
+        .filter(|index| Some(*index) != variable_index)
+        .collect::<Vec<_>>();
+    let coefficient_variables = coefficient_positions
+        .iter()
+        .map(|index| polynomial.variables[*index].clone())
+        .collect::<Vec<_>>();
+    let mut grouped = BTreeMap::<u32, BTreeMap<Monomial, BigRational>>::new();
+    for (monomial, scalar) in &polynomial.terms {
+        let selected_degree = variable_index.map_or(0, |index| monomial.0[index]);
+        let parameter_exponents = coefficient_positions
+            .iter()
+            .map(|index| monomial.0[*index])
+            .collect::<Vec<_>>();
+        grouped.entry(selected_degree).or_default().insert(
+            Monomial(parameter_exponents.into_boxed_slice()),
+            scalar.clone(),
+        );
+    }
+    grouped
+        .into_iter()
+        .map(|(selected_degree, terms)| {
+            (
+                selected_degree,
+                Polynomial {
+                    variables: coefficient_variables.clone(),
+                    terms,
+                },
+            )
+        })
+        .collect()
+}
+
+fn degree(coefficients: &BTreeMap<u32, Polynomial>) -> Option<u32> {
+    coefficients.last_key_value().map(|(degree, _)| *degree)
+}
+
+fn coefficient(coefficients: &BTreeMap<u32, Polynomial>, degree: u32) -> Polynomial {
+    coefficients
+        .get(&degree)
+        .cloned()
+        .unwrap_or_else(Polynomial::zero)
+}
+
+fn sylvester_matrix(
+    left: &BTreeMap<u32, Polynomial>,
+    left_degree: u32,
+    right: &BTreeMap<u32, Polynomial>,
+    right_degree: u32,
+) -> Result<Vec<Vec<Polynomial>>, EliminationError> {
+    let left_rows = usize::try_from(right_degree).map_err(|_| {
+        EliminationError::Invariant("right degree does not fit the Sylvester matrix")
+    })?;
+    let right_rows = usize::try_from(left_degree).map_err(|_| {
+        EliminationError::Invariant("left degree does not fit the Sylvester matrix")
+    })?;
+    let dimension = left_rows
+        .checked_add(right_rows)
+        .ok_or(EliminationError::Invariant(
+            "Sylvester matrix dimension overflow",
+        ))?;
+    let mut matrix = vec![vec![Polynomial::zero(); dimension]; dimension];
+    for row in 0..left_rows {
+        for coefficient_index in 0..=left_degree {
+            let offset = usize::try_from(coefficient_index)
+                .map_err(|_| EliminationError::Invariant("coefficient index overflow"))?;
+            matrix[row][row + offset] = coefficient(left, left_degree - coefficient_index);
+        }
+    }
+    for row in 0..right_rows {
+        for coefficient_index in 0..=right_degree {
+            let offset = usize::try_from(coefficient_index)
+                .map_err(|_| EliminationError::Invariant("coefficient index overflow"))?;
+            matrix[left_rows + row][row + offset] =
+                coefficient(right, right_degree - coefficient_index);
+        }
+    }
+    Ok(matrix)
+}
+
+fn bareiss_determinant(
+    mut matrix: Vec<Vec<Polynomial>>,
+    limits: &EliminationLimits,
+) -> Result<Polynomial, EliminationError> {
+    let size = matrix.len();
+    if matrix.iter().any(|row| row.len() != size) {
+        return Err(EliminationError::Invariant(
+            "determinant matrix is not square",
+        ));
+    }
+    if size == 0 {
+        return Ok(Polynomial::one());
+    }
+
+    let mut previous_pivot = Polynomial::one();
+    let mut negative = false;
+    for pivot_index in 0..size - 1 {
+        let Some(pivot_row) = (pivot_index..size).find(|row| !matrix[*row][pivot_index].is_zero())
+        else {
+            return Ok(Polynomial::zero());
+        };
+        if pivot_row != pivot_index {
+            matrix.swap(pivot_row, pivot_index);
+            negative = !negative;
+        }
+
+        let pivot = matrix[pivot_index][pivot_index].clone();
+        for row in pivot_index + 1..size {
+            let lower = matrix[row][pivot_index].clone();
+            for column in pivot_index + 1..size {
+                let diagonal_product = checked_multiply(&pivot, &matrix[row][column], limits)?;
+                let cross_product = checked_multiply(&lower, &matrix[pivot_index][column], limits)?;
+                let numerator = checked_add(
+                    &diagonal_product,
+                    &negate_polynomial(&cross_product),
+                    limits,
+                )?;
+                matrix[row][column] = if pivot_index == 0 {
+                    numerator
+                } else {
+                    let quotient = exact_quotient(&numerator, &previous_pivot)?;
+                    check_intermediate_terms(&quotient, limits)?;
+                    quotient
+                };
+            }
+            matrix[row][pivot_index] = Polynomial::zero();
+        }
+        previous_pivot = pivot;
+    }
+
+    let determinant = matrix[size - 1][size - 1].clone();
+    Ok(if negative {
+        negate_polynomial(&determinant)
+    } else {
+        determinant
+    })
+}
+
+fn derivative(polynomial: &Polynomial, variable: &Symbol) -> Polynomial {
+    let Some(variable_index) = polynomial
+        .variables
+        .iter()
+        .position(|candidate| candidate == variable)
+    else {
+        return Polynomial::zero();
+    };
+    let mut terms = BTreeMap::new();
+    for (monomial, coefficient) in &polynomial.terms {
+        let exponent = monomial.0[variable_index];
+        if exponent == 0 {
+            continue;
+        }
+        let mut exponents = monomial.0.to_vec();
+        exponents[variable_index] -= 1;
+        let scalar = coefficient * BigRational::from_integer(BigInt::from(exponent));
+        terms.insert(Monomial(exponents.into_boxed_slice()), scalar);
+    }
+    Polynomial {
+        variables: polynomial.variables.clone(),
+        terms,
+    }
+}
+
+fn negate_polynomial(polynomial: &Polynomial) -> Polynomial {
+    Polynomial {
+        variables: polynomial.variables.clone(),
+        terms: polynomial
+            .terms
+            .iter()
+            .map(|(monomial, coefficient)| (monomial.clone(), -coefficient))
+            .collect(),
+    }
+}
+
+fn compact_support(polynomial: Polynomial) -> Polynomial {
+    if polynomial.is_zero() {
+        return Polynomial::zero();
+    }
+    let used = (0..polynomial.variables.len())
+        .filter(|index| {
+            polynomial
+                .terms
+                .keys()
+                .any(|monomial| monomial.0[*index] != 0)
+        })
+        .collect::<Vec<_>>();
+    if used.len() == polynomial.variables.len() {
+        return polynomial;
+    }
+    let variables = used
+        .iter()
+        .map(|index| polynomial.variables[*index].clone())
+        .collect();
+    let terms = polynomial
+        .terms
+        .into_iter()
+        .map(|(monomial, coefficient)| {
+            let exponents = used.iter().map(|index| monomial.0[*index]).collect();
+            (Monomial(exponents), coefficient)
+        })
+        .collect();
+    Polynomial { variables, terms }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use num_bigint::BigInt;
+    use num_rational::BigRational;
+
+    use super::{
+        EliminationError, EliminationLimits, EliminationResource, bareiss_determinant,
+        discriminant, discriminant_with_limits, resultant, resultant_with_limits,
+    };
+    use crate::{Expr, Polynomial, Symbol};
+
+    fn polynomial(expression: Expr) -> Polynomial {
+        Polynomial::from_expr(&expression).expect("test expression is a plain Q-polynomial")
+    }
+
+    fn x_power(variable: &Symbol, exponent: u32) -> Expr {
+        Expr::pow(Expr::symbol(variable.name()), exponent).expect("nonnegative symbol power")
+    }
+
+    fn rational_integer(value: i64) -> BigRational {
+        BigRational::from_integer(BigInt::from(value))
+    }
+
+    #[test]
+    fn resultant_matches_exact_numeric_and_symbolic_examples() {
+        let x = Symbol::new("x");
+        let y = Expr::symbol("y");
+        let left = polynomial(Expr::add([
+            Expr::mul([Expr::integer(2), x_power(&x, 2)]),
+            Expr::mul([Expr::integer(3), Expr::symbol("x")]),
+            Expr::integer(1),
+        ]));
+        let right = polynomial(Expr::add([
+            Expr::mul([Expr::integer(5), Expr::symbol("x")]),
+            Expr::integer(7),
+        ]));
+        assert_eq!(
+            resultant(&left, &right, &x).expect("resultant"),
+            polynomial(Expr::integer(18))
+        );
+
+        let left = polynomial(Expr::add([x_power(&x, 2), y.clone()]));
+        let right = polynomial(Expr::add([Expr::symbol("x"), y.clone()]));
+        let y_symbol = Symbol::new("y");
+        let expected = polynomial(Expr::add([x_power(&y_symbol, 2), Expr::symbol("y")]));
+        assert_eq!(
+            resultant(&left, &right, &x).expect("symbolic resultant"),
+            expected
+        );
+
+        let left = polynomial(Expr::add([
+            Expr::mul([Expr::integer(2), x_power(&x, 3)]),
+            Expr::mul([
+                Expr::add([Expr::symbol("y"), Expr::integer(-1)]),
+                Expr::symbol("x"),
+            ]),
+            Expr::integer(1),
+        ]));
+        let right = polynomial(Expr::add([x_power(&x, 2), Expr::symbol("y")]));
+        let expected = polynomial(Expr::add([
+            x_power(&y_symbol, 3),
+            Expr::mul([Expr::integer(2), x_power(&y_symbol, 2)]),
+            Expr::symbol("y"),
+            Expr::integer(1),
+        ]));
+        assert_eq!(
+            resultant(&left, &right, &x).expect("nontrivial symbolic resultant"),
+            expected
+        );
+    }
+
+    #[test]
+    fn resultant_detects_common_roots_over_tested_specializations() {
+        let x = Symbol::new("x");
+        let parameter = Symbol::new("a");
+        let left = polynomial(Expr::add([x_power(&x, 2), Expr::symbol("a")]));
+        let right = polynomial(Expr::add([Expr::symbol("x"), Expr::symbol("a")]));
+        let result = resultant(&left, &right, &x).expect("symbolic resultant");
+        let expected = polynomial(Expr::add([x_power(&parameter, 2), Expr::symbol("a")]));
+        assert_eq!(result, expected);
+        assert_eq!(
+            result
+                .evaluate(&HashMap::from([(parameter.clone(), BigInt::from(0))]))
+                .expect("specialize a=0"),
+            rational_integer(0)
+        );
+        assert_eq!(
+            result
+                .evaluate(&HashMap::from([(parameter.clone(), BigInt::from(1))]))
+                .expect("specialize a=1"),
+            rational_integer(2)
+        );
+
+        // At a=0 the pair is x^2 and x, which share the root 0; at a=1 the
+        // pair is x^2+1 and x+1, which have no common root even over C.
+        let common = polynomial(Expr::mul([
+            Expr::add([Expr::symbol("x"), Expr::integer(-1)]),
+            Expr::add([Expr::symbol("x"), Expr::integer(2)]),
+        ]));
+        let also_common = polynomial(Expr::mul([
+            Expr::add([Expr::symbol("x"), Expr::integer(-1)]),
+            Expr::add([x_power(&x, 2), Expr::integer(1)]),
+        ]));
+        assert!(
+            resultant(&common, &also_common, &x)
+                .expect("common factor resultant")
+                .is_zero()
+        );
+        let coprime = polynomial(Expr::add([x_power(&x, 2), Expr::integer(1)]));
+        let linear = polynomial(Expr::add([Expr::symbol("x"), Expr::integer(1)]));
+        assert_eq!(
+            resultant(&coprime, &linear, &x).expect("coprime resultant"),
+            polynomial(Expr::integer(2))
+        );
+    }
+
+    #[test]
+    fn resultant_handles_zero_constants_and_generic_degree_drops() {
+        let x = Symbol::new("x");
+        let zero = Polynomial::zero();
+        let one = Polynomial::one();
+        let constant = polynomial(Expr::integer(3));
+        let quadratic = polynomial(Expr::add([x_power(&x, 2), Expr::integer(1)]));
+        assert!(
+            resultant(&zero, &quadratic, &x)
+                .expect("zero polynomial resultant")
+                .is_zero()
+        );
+        assert!(
+            resultant(&quadratic, &zero, &x)
+                .expect("right-zero polynomial resultant")
+                .is_zero()
+        );
+        assert!(
+            resultant(&zero, &zero, &x)
+                .expect("two-zero polynomial resultant")
+                .is_zero()
+        );
+        assert_eq!(
+            resultant(&constant, &quadratic, &x).expect("constant resultant"),
+            polynomial(Expr::integer(9))
+        );
+        assert_eq!(
+            resultant(&constant, &polynomial(Expr::integer(5)), &x)
+                .expect("constant-constant resultant"),
+            one
+        );
+
+        let parameter = Symbol::new("a");
+        let generic_linear = polynomial(Expr::add([
+            Expr::mul([Expr::symbol("a"), Expr::symbol("x")]),
+            Expr::integer(1),
+        ]));
+        let x_minus_one = polynomial(Expr::add([Expr::symbol("x"), Expr::integer(-1)]));
+        let generic_result =
+            resultant(&generic_linear, &x_minus_one, &x).expect("generic degree-one resultant");
+        assert_eq!(
+            generic_result,
+            polynomial(Expr::mul([
+                Expr::integer(-1),
+                Expr::add([Expr::symbol("a"), Expr::integer(1)]),
+            ]))
+        );
+        assert_eq!(
+            generic_result
+                .evaluate(&HashMap::from([(parameter.clone(), BigInt::from(0))]))
+                .expect("evaluate generic resultant at degree drop"),
+            rational_integer(-1)
+        );
+        let x_polynomial = polynomial(Expr::symbol("x"));
+        assert_eq!(
+            resultant(&generic_linear, &x_polynomial, &x).expect("parameter cancellation"),
+            polynomial(Expr::integer(-1))
+        );
+        assert_eq!(
+            resultant(&polynomial(Expr::integer(1)), &x_minus_one, &x)
+                .expect("resultant after degree drop"),
+            one
+        );
+
+        // Both leading coefficients vanish at a=0, so the generic resultant
+        // specializes to 0 while recomputing after the drop gives 1.
+        let first = generic_linear;
+        let second = polynomial(Expr::add([
+            Expr::mul([Expr::symbol("a"), Expr::symbol("x")]),
+            Expr::integer(2),
+        ]));
+        assert_eq!(
+            resultant(&first, &second, &x).expect("generic resultant"),
+            polynomial(Expr::symbol("a"))
+        );
+    }
+
+    #[test]
+    fn discriminant_matches_exact_conventions_and_repeated_root_tests() {
+        let x = Symbol::new("x");
+        let a = Symbol::new("a");
+        let b = Symbol::new("b");
+        let c = Symbol::new("c");
+        let quadratic = polynomial(Expr::add([
+            Expr::mul([Expr::symbol("a"), x_power(&x, 2)]),
+            Expr::mul([Expr::symbol("b"), Expr::symbol("x")]),
+            Expr::symbol("c"),
+        ]));
+        let quadratic_discriminant = discriminant(&quadratic, &x).expect("quadratic discriminant");
+        let expected_quadratic = polynomial(Expr::add([
+            x_power(&b, 2),
+            Expr::mul([Expr::integer(-4), Expr::symbol("a"), Expr::symbol("c")]),
+        ]));
+        assert_eq!(quadratic_discriminant, expected_quadratic);
+        assert_eq!(
+            quadratic_discriminant
+                .evaluate(&HashMap::from([
+                    (a.clone(), BigInt::from(0)),
+                    (b.clone(), BigInt::from(3)),
+                    (c.clone(), BigInt::from(5)),
+                ]))
+                .expect("specialize quadratic discriminant at degree drop"),
+            rational_integer(9)
+        );
+        let specialized_linear = polynomial(Expr::add([
+            Expr::mul([Expr::integer(3), Expr::symbol("x")]),
+            Expr::integer(5),
+        ]));
+        assert_eq!(
+            discriminant(&specialized_linear, &x).expect("discriminant after degree drop"),
+            Polynomial::one()
+        );
+
+        let cubic = polynomial(Expr::add([
+            Expr::mul([Expr::symbol("a"), x_power(&x, 3)]),
+            Expr::mul([Expr::symbol("b"), Expr::symbol("x")]),
+            Expr::symbol("c"),
+        ]));
+        let expected_cubic = polynomial(Expr::add([
+            Expr::mul([Expr::integer(-4), Expr::symbol("a"), x_power(&b, 3)]),
+            Expr::mul([Expr::integer(-27), x_power(&a, 2), x_power(&c, 2)]),
+        ]));
+        assert_eq!(
+            discriminant(&cubic, &x).expect("cubic discriminant"),
+            expected_cubic
+        );
+
+        let repeated = polynomial(Expr::add([
+            x_power(&x, 3),
+            Expr::mul([Expr::integer(-3), Expr::symbol("x")]),
+            Expr::integer(2),
+        ]));
+        assert!(
+            discriminant(&repeated, &x)
+                .expect("repeated-root discriminant")
+                .is_zero()
+        );
+        let simple = polynomial(Expr::add([x_power(&x, 3), Expr::integer(1)]));
+        assert_eq!(
+            discriminant(&simple, &x).expect("simple-root discriminant"),
+            polynomial(Expr::integer(-27))
+        );
+        assert_eq!(
+            discriminant(
+                &polynomial(Expr::add([
+                    Expr::mul([Expr::integer(3), Expr::symbol("x")]),
+                    Expr::integer(2),
+                ])),
+                &x,
+            )
+            .expect("linear discriminant"),
+            Polynomial::one()
+        );
+        assert!(
+            discriminant(&polynomial(Expr::integer(5)), &x)
+                .expect("constant discriminant")
+                .is_zero()
+        );
+        assert!(
+            discriminant(&Polynomial::zero(), &x)
+                .expect("zero discriminant")
+                .is_zero()
+        );
+    }
+
+    #[test]
+    fn linear_resultant_avoids_sylvester_and_preserves_degree_drop_and_sign() {
+        let x = Symbol::new("x");
+        let y = Expr::symbol("y");
+        let z = Expr::symbol("z");
+        let f = polynomial(Expr::add([
+            x_power(&x, 16),
+            Expr::mul([Expr::integer(-1), y.clone()]),
+        ]));
+        let g = polynomial(Expr::add([
+            x_power(&x, 1),
+            Expr::mul([Expr::integer(-1), z.clone()]),
+        ]));
+        let expected = polynomial(Expr::add([
+            Expr::pow(z.clone(), 16).unwrap(),
+            Expr::mul([Expr::integer(-1), y.clone()]),
+        ]));
+        assert_eq!(resultant(&f, &g, &x).unwrap(), expected);
+        assert_eq!(resultant(&g, &f, &x).unwrap(), expected);
+
+        let f = polynomial(Expr::add([x_power(&x, 3), z.clone()]));
+        let h = polynomial(Expr::add([
+            Expr::mul([y.clone(), x_power(&x, 1)]),
+            z.clone(),
+        ]));
+        let expected = polynomial(Expr::add([
+            Expr::mul([z.clone(), Expr::pow(y, 3).unwrap()]),
+            Expr::mul([Expr::integer(-1), Expr::pow(z, 3).unwrap()]),
+        ]));
+        assert_eq!(resultant(&h, &f, &x).unwrap(), expected);
+        assert_eq!(resultant(&f, &h, &x).unwrap(), -expected);
+    }
+
+    #[test]
+    fn linear_resultant_bounds_large_exact_powers() {
+        let x = Symbol::new("x");
+        let high_power = polynomial(x_power(&x, 100_000));
+        let linear = polynomial(Expr::add([Expr::symbol("x"), Expr::integer(-2)]));
+        assert!(matches!(
+            resultant(&high_power, &linear, &x),
+            Err(EliminationError::ResourceLimit {
+                resource: EliminationResource::IntermediateCoefficientBits,
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn resource_limits_fail_explicitly_and_bareiss_pivots_exactly() {
+        let x = Symbol::new("x");
+        let quadratic = polynomial(Expr::add([x_power(&x, 2), Expr::integer(1)]));
+        let linear = polynomial(Expr::add([Expr::symbol("x"), Expr::integer(1)]));
+        let limits = EliminationLimits {
+            max_sylvester_dimension: 2,
+            ..EliminationLimits::default()
+        };
+        assert_eq!(
+            resultant_with_limits(&quadratic, &quadratic, &x, &limits),
+            Err(EliminationError::ResourceLimit {
+                resource: EliminationResource::SylvesterDimension,
+                limit: 2,
+            })
+        );
+
+        let limits = EliminationLimits {
+            max_input_terms: 1,
+            ..EliminationLimits::default()
+        };
+        assert!(matches!(
+            resultant_with_limits(&quadratic, &linear, &x, &limits),
+            Err(EliminationError::ResourceLimit {
+                resource: EliminationResource::InputTerms,
+                limit: 1,
+            })
+        ));
+
+        let limits = EliminationLimits {
+            max_intermediate_terms: 0,
+            ..EliminationLimits::default()
+        };
+        assert!(matches!(
+            discriminant_with_limits(&quadratic, &x, &limits),
+            Err(EliminationError::ResourceLimit {
+                resource: EliminationResource::IntermediateTerms,
+                limit: 0,
+            })
+        ));
+
+        let matrix = vec![
+            vec![Polynomial::zero(), Polynomial::one()],
+            vec![Polynomial::one(), Polynomial::zero()],
+        ];
+        assert_eq!(
+            bareiss_determinant(matrix, &EliminationLimits::default()).expect("row pivot"),
+            polynomial(Expr::integer(-1))
+        );
+    }
+}
