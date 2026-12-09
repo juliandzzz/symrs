@@ -1092,6 +1092,7 @@ def fig_string() -> None:
 
 
 def fig_condmat() -> None:
+    from symrs.condmat import topological_order as topo
     from symrs.condmat import topology
 
     kx, ky = sr.E("kx"), sr.E("ky")
@@ -1117,7 +1118,21 @@ def fig_condmat() -> None:
     winding = round(centers[-1] - centers[0])
     assert (chern, winding) == (1, -1)
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.2, 4.0), constrained_layout=True)
+    # Exact Levin-Wen string-net Drinfeld centers computed live via Ocneanu tube algebra
+    fib_cat = topo.fibonacci_category()
+    rep_s3_cat = topo.rep_s3_category()
+    torus = topo.TrivalentGraph.torus_minimal()
+    fib_gsd = topo.StringNetModel(fib_cat, torus).ground_state_degeneracy()
+    s3_gsd = topo.StringNetModel(rep_s3_cat, torus).ground_state_degeneracy()
+    fib_center = topo.TubeAlgebra(fib_cat).drinfeld_center()
+    s3_center = topo.TubeAlgebra(rep_s3_cat).drinfeld_center()
+    assert fib_gsd == fib_center.rank == 4
+    assert s3_gsd == s3_center.rank == 8
+
+    def _eval_complex(expr: sr.Expr) -> complex:
+        return complex(sympy.N(to_sympy(expr), 20))
+
+    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(13.6, 4.0), constrained_layout=True)
     image = _diverging_map(ax1, curvature, np.pi, np.abs(curvature).max())
     fig.colorbar(image, ax=ax1, label=r"Berry curvature $\Omega_{xy}$", shrink=0.87)
     ticks = [-np.pi, 0, np.pi]
@@ -1131,6 +1146,52 @@ def fig_condmat() -> None:
     ax2.set_xticks(ticks, labels)
     ax2.set(xlabel=r"$k_y$", ylabel="Unwrapped center (turns)", title=f"$x$-directed Wilson loop (winding {winding:+d})")
     style_axes(ax2)
+
+    # Panel 3: Emergent anyon spins theta_a on concentric rings (inner: Z(Fib), outer: D(S3))
+    angles = np.linspace(0, 2 * np.pi, 240)
+    for rad, col in ((0.72, TEAL), (1.08, ROSE)):
+        ax3.plot(rad * np.cos(angles), rad * np.sin(angles), color=col, lw=1.0, ls="--", alpha=0.45)
+    ax3.axhline(0, color=GRID, lw=0.8, zorder=1)
+    ax3.axvline(0, color=GRID, lw=0.8, zorder=1)
+
+    def _plot_center(center: topo.DrinfeldCenter, radius: float, color: str, label: str) -> None:
+        buckets: dict[tuple[int, int], list[float]] = {}
+        for anyon in center.anyons:
+            spin = _eval_complex(anyon.topological_spin)
+            dim = float(sympy.N(to_sympy(anyon.quantum_dimension), 20))
+            key = (round(spin.real * 1000), round(spin.imag * 1000))
+            buckets.setdefault(key, []).append(dim)
+        first = True
+        for (rx, ry), dims in sorted(buckets.items()):
+            theta = math.atan2(ry, rx)
+            n = len(dims)
+            for idx, dim in enumerate(sorted(dims)):
+                radial_offset = (idx - (n - 1) / 2) * 0.085
+                r = radius + radial_offset
+                ax3.scatter(
+                    [r * math.cos(theta)],
+                    [r * math.sin(theta)],
+                    s=46 + 42 * dim,
+                    color=color,
+                    edgecolors="#ffffff",
+                    linewidths=1.0,
+                    alpha=0.92,
+                    zorder=4,
+                    label=label if first else None,
+                )
+                first = False
+
+    _plot_center(fib_center, 0.72, TEAL, rf"$\mathcal{{Z}}(\mathrm{{Fib}})$ ($\mathrm{{GSD}}={fib_gsd}$)")
+    _plot_center(s3_center, 1.08, ROSE, rf"$\mathcal{{D}}(S_3)$ ($\mathrm{{GSD}}={s3_gsd}$)")
+    ax3.text(0.0, 0.0, r"size $\propto d_\alpha$", ha="center", va="center", fontsize=8.5, color=MUTED)
+    ax3.set_aspect("equal")
+    ax3.set_xlim(-1.42, 1.42)
+    ax3.set_ylim(-1.42, 1.42)
+    ax3.set_xticks([-1, 0, 1])
+    ax3.set_yticks([-1, 0, 1])
+    ax3.set(xlabel=r"$\mathrm{Re}\,\theta_\alpha$", ylabel=r"$\mathrm{Im}\,\theta_\alpha$", title="String-net emergent anyon spins")
+    ax3.legend(loc="lower left", fontsize=8.0, framealpha=0.95)
+    style_axes(ax3)
     save_fig(fig, "condmat")
 
 

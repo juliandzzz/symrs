@@ -2,7 +2,7 @@
 
 The namespaces cover crystalline symmetry (``symmetry``), effective
 Hamiltonians (``kp``), band invariants (``topology``), optical and Hall
-response (``response``), and interacting lattices (``lattice``).
+response (``response``), interacting lattices (``lattice``), and intrinsic topological orders (``topological_order``).
 
 Exact complex coefficients use real scalars or ``(real, imaginary)``
 pairs. Gaussian-rational results use pairs of ``fractions.Fraction``;
@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from ._condmat_stubs import _CondmatLattice as lattice
     from ._condmat_stubs import _CondmatResponse as response
     from ._condmat_stubs import _CondmatSymmetry as symmetry
+    from ._condmat_stubs import _CondmatTopologicalOrder as topological_order
     from ._condmat_stubs import _CondmatTopology as topology
 else:
     from sys import modules as _modules
@@ -31,9 +32,10 @@ else:
     lattice = _condmat.lattice
     response = _condmat.response
     symmetry = _condmat.symmetry
+    topological_order = _condmat.topological_order
     topology = _condmat.topology
 
-    for _domain in (kp, lattice, response, symmetry, topology):
+    for _domain in (kp, lattice, response, symmetry, topology, topological_order):
         _modules[_domain.__name__] = _domain
 
-__all__ = ["kp", "lattice", "response", "symmetry", "topology"]
+__all__ = ["kp", "lattice", "response", "symmetry", "topological_order", "topology"]

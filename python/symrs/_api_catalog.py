@@ -43,7 +43,7 @@ SECTIONS: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
         ("hep", "HEP (Dirac, Color, Graphs, BPHZ, IBP, HyperInt, Elliptic PF & Flow)"),
         ("quantum", "Quantum Many-Body, Circuits/ZX & QKD"),
         ("string", "String Theory, CFT, SUGRA, CY3 & Bootstrap"),
-        ("condmat", "Condensed Matter, k.p, Topology & Lattices"),
+        ("condmat", "Condensed Matter, k.p, Band Topology, Lattices & Topological Orders"),
         ("gravity", "Black Hole Perturbations, PN/EOB & Cosmology"),
         ("qft", "EFT Hilbert Series, SUSY, Instantons & Lattice QCD"),
         ("statmech", "Integrable Models, RG, Non-Equilibrium & Chemical Thermodynamics (EOS, Activity, TPD/SLE)"),

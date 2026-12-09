@@ -525,3 +525,49 @@ def test_round5_dx_and_cad_typing_contracts() -> None:
     assert isinstance(total, sr.Matrix) and total.shape == (2, 2)
     assert scaled.shape == (2, 2) and mapped.shape == (2, 2)
     assert isinstance(m.norm(), Expr) and isinstance(col0.dot(col0), Expr)
+
+
+def test_intrinsic_topological_order_types() -> None:
+    limits: sr.condmat.topological_order.TopologicalOrderLimits = (
+        sr.condmat.topological_order.TopologicalOrderLimits(max_rank=4)
+    )
+    ring: sr.condmat.topological_order.FusionRing = sr.condmat.topological_order.zn_fusion_ring(2)
+    f_symbols: dict[tuple[int, int, int, int, int, int], Fraction] = {
+        (1, 1, 1, 1, 0, 0): Fraction(1)
+    }
+    category = sr.condmat.topological_order.FusionCategory(ring, f_symbols, verify=True)
+    categories: list[sr.condmat.topological_order.FusionCategory] = (
+        sr.condmat.topological_order.solve_pentagon(ring, limits=limits)
+    )
+    block: tuple[list[int], list[int], list[list[Expr]]] = categories[0].f_matrix(1, 1, 1, 1)
+    same: sr.condmat.topological_order.GaugeEquivalenceResult = category.check_gauge_equivalence(
+        category
+    )
+    witness: dict[tuple[int, int, int], Expr] | None = same.gauge_factors
+    assert witness is not None and category.apply_gauge(witness).verify_pentagon().is_valid()
+    assert block[2][0][0] ** 2 == 1
+
+    k: sr.condmat.topological_order.KMatrix = sr.condmat.topological_order.laughlin_k_matrix(3)
+    inverse: list[list[Fraction]] = k.inverse()
+    charge: Fraction | None = k.anyon_charge([1])
+    assert charge == inverse[0][0] == Fraction(1, 3)
+
+    braided: sr.condmat.topological_order.BraidedCategory = (
+        sr.condmat.topological_order.semion_category()
+    )
+    data: sr.condmat.topological_order.ModularData = braided.modular_data()
+    central_charge: Fraction | None = data.chiral_central_charge_mod_8
+    twists: list[Expr] = data.t_diagonal
+    assert central_charge == Fraction(1) and len(twists) == 2
+
+    graph = sr.condmat.topological_order.TrivalentGraph.torus_minimal()
+    lattice = sr.condmat.topological_order.StringNetModel(categories[0], graph, limits=limits)
+    projector: sr.condmat.topological_order.ExactOperator = lattice.ground_state_projector()
+    entry: Expr | None = projector.entry(0, 0)
+    assert entry is not None
+
+    tube = sr.condmat.topological_order.TubeAlgebra(categories[0], limits=limits)
+    center: sr.condmat.topological_order.DrinfeldCenter = tube.drinfeld_center()
+    anyons: list[sr.condmat.topological_order.EmergentAnyon] = center.anyons
+    flux: list[tuple[int, int]] = anyons[0].flux_support
+    assert flux and center.rank == 4
