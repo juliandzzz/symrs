@@ -2,7 +2,7 @@
 name = "symrs-condmat"
 version = "0.1.0"
 edition = "2024"
-description = "Condensed matter and topological phases: space/magnetic groups, k.p Hamiltonians, Berry/Chern/Z2/Wilson topology, Kubo/nonlinear optics, BdG, strong-coupling lattice expansions, and symbolic MPS-MPO"
+description = "Condensed matter and topological phases: space/magnetic groups, k.p Hamiltonians, Berry/Chern/Z2/Wilson topology, Kubo/nonlinear optics, BdG, strong-coupling lattice expansions, symbolic MPS-MPO, intrinsic topological orders, K-matrix Chern-Simons, modular tensor categories, and Levin-Wen string-net models"
 license = "MIT"
 
 [dependencies]

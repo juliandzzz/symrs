@@ -27,7 +27,7 @@ symrs/ (MIT)
 │   │   ├── hep/                   # `symrs-hep`: Dirac gamma5, SU/SO/Sp color, spinor-helicity, UFO, RAMBO, PV/Baikov/Landau, modular Laporta IBP, hyperlog, AMFlow, sector
 │   │   ├── quantum/               # `symrs-quantum`: Wick/second quantization, Wigner, JW/BK, Schrieffer-Wolff, CCSD, circuits/ZX, Lindblad/QEC, QKD/NPA-SDP/Tsirelson
 │   │   ├── string/                # `symrs-string`: Worldsheet CFT/VOA OPE & BRST, KLT/CHY/MZV/MGF amplitudes, D=10/11 SUGRA, toric CY3/GV, anomalies, conformal bootstrap
-│   │   ├── condmat/               # `symrs-condmat`: Seitz space/magnetic groups, k.p Hamiltonians, Bloch geometry/Chern/Wilson loops, Kubo/shift optics, BdG/Hubbard/MPS
+│   │   ├── condmat/               # `symrs-condmat`: Seitz space/magnetic groups, k.p Hamiltonians, Bloch geometry/Chern/Wilson loops, Kubo/shift optics, BdG/Hubbard/MPS, intrinsic topological orders (fusion/K-matrix/MTC/Levin-Wen string-nets)
 │   │   ├── gravity/               # `symrs-gravity`: Schwarzschild RWZ, Kerr Teukolsky/QNM/Love, Cartesian STF multipoles, PN/PM/EOB dynamics, FLRW/cosmological bootstrap/EFTofLSS
 │   │   ├── qft/                   # `symrs-qft`: Molien-Weyl EFT Hilbert series & SMEFT, 4D N=1 superspace, N=2 Seiberg-Witten & Nekrasov instantons, Haar Weingarten & symbolic Lattice QCD
 │   │   ├── statmech/              # `symrs-statmech`: Yang-Baxter, XXX/XXZ Bethe Ansatz, 2D Ising Onsager, perturbative RG, Jarzynski/Crooks/MSRJD, cubic EOS/activity/TPD/SLE thermodynamics

@@ -13,6 +13,7 @@ mod kp;
 mod lattice;
 mod response;
 mod symmetry;
+mod topological_order;
 mod topology;
 
 pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -20,7 +21,12 @@ pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     register_submodule(module, "symrs.condmat.kp", kp::register)?;
     register_submodule(module, "symrs.condmat.topology", topology::register)?;
     register_submodule(module, "symrs.condmat.response", response::register)?;
-    register_submodule(module, "symrs.condmat.lattice", lattice::register)
+    register_submodule(module, "symrs.condmat.lattice", lattice::register)?;
+    register_submodule(
+        module,
+        "symrs.condmat.topological_order",
+        topological_order::register,
+    )
 }
 
 /// Exact real scalar or a (real, imaginary) tuple, with no floating-point coercion.
