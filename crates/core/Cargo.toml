@@ -3,7 +3,7 @@ name = "symrs-core"
 version = "0.1.0"
 edition = "2024"
 description = "Core expression representation, traversal, pattern matching, and rewriting"
-license = "MIT"
+license-file = "../../LICENSE"
 
 [dependencies]
 num-bigint = "0.4"

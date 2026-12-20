@@ -3,7 +3,7 @@ name = "symrs-crnt"
 version = "0.1.0"
 edition = "2024"
 description = "Exact chemical reaction network theory: mass-action ODEs, Feinberg deficiency, siphons, and stability"
-license = "MIT"
+license-file = "../../../LICENSE"
 
 [dependencies]
 num-rational = "0.4"

@@ -3,7 +3,7 @@ name = "symrs-crypto"
 version = "0.1.0"
 edition = "2024"
 description = "Symbolic cryptography, LLL/BKZ lattices, finite extension fields, Boolean/Fq Groebner, cyclotomic/NTT, ECC/isogenies, ZK constraints, and coding theory"
-license = "MIT"
+license-file = "../../../LICENSE"
 
 [dependencies]
 num-bigint = "0.4"

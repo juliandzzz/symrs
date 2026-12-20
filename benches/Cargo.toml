@@ -3,7 +3,7 @@ name = "symrs-benches"
 version = "0.1.0"
 edition = "2024"
 description = "Standalone Rust kernel benchmarks for the SymRS workspace"
-license = "MIT"
+license-file = "../LICENSE"
 publish = false
 autobenches = false
 

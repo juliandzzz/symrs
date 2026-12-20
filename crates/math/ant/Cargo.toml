@@ -3,7 +3,7 @@ name = "symrs-ant"
 version = "0.1.0"
 edition = "2024"
 description = "Computational algebraic number theory, p-adic fields, Galois theory, elliptic curves over Q, and modular forms"
-license = "MIT"
+license-file = "../../../LICENSE"
 
 [dependencies]
 num-bigint = "0.4"

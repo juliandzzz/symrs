@@ -3,7 +3,7 @@ name = "symrs-integrate"
 version = "0.1.0"
 edition = "2024"
 description = "Compile-time rule tables for elementary and special-function integration"
-license = "MIT"
+license-file = "../../LICENSE"
 
 [dependencies]
 num-rational = "0.4"

@@ -3,7 +3,7 @@ name = "symrs-tensor"
 version = "0.1.0"
 edition = "2024"
 description = "Exact abstract-index tensor algebra, symmetry canonicalization, and Bianchi/Schouten identities"
-license = "MIT"
+license-file = "../../../LICENSE"
 
 [dependencies]
 num-bigint = "0.4"

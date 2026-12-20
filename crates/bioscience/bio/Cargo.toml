@@ -3,7 +3,7 @@ name = "symrs-bio"
 version = "0.1.0"
 edition = "2024"
 description = "Exact symbolic computational biology: algebraic phylogenetics, population genetics & coalescent, King-Altman/CME/EFM/PK-PD systems biology, NGM epidemiology/ecology, and biophysics/neuroscience"
-license = "MIT"
+license-file = "../../../LICENSE"
 
 [dependencies]
 num-bigint = "0.4"

@@ -1,9 +1,9 @@
 [project]
 name = "symrs"
 version = "0.1.0"
-description = "Fast, MIT-licensed Rust alternative to SymPy with Python bindings — exact symbolic algebra, 7,426 compiled RUBI rules, streaming/codegen eval, HEP, and MPI+Rayon HPC"
+description = "Fast, MITNC-1.0-licensed Rust alternative to SymPy with Python bindings — exact symbolic algebra, 7,426 compiled RUBI rules, streaming/codegen eval, HEP, and MPI+Rayon HPC"
 requires-python = ">=3.9"
-license = "MIT"
+license = "LicenseRef-MITNC-1.0"
 dependencies = []
 
 [build-system]

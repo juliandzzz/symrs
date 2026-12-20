@@ -3,7 +3,7 @@ name = "symrs-dsp"
 version = "0.1.0"
 edition = "2024"
 description = "Symbolic unilateral/inverse Z-transform, Jury stability, and digital filter analysis"
-license = "MIT"
+license-file = "../../../LICENSE"
 
 [dependencies]
 num-bigint = "0.4"

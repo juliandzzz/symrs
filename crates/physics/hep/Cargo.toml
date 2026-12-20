@@ -3,7 +3,7 @@ name = "symrs-hep"
 version = "0.1.0"
 edition = "2024"
 description = "HEP vertical slice: tensors, d-dimensional Dirac/Lorentz algebra, kinematics, SU(N_c) color algebra, and Laporta IBP reduction"
-license = "MIT"
+license-file = "../../../LICENSE"
 
 [[test]]
 name = "ibp_reduction"

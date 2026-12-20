@@ -3,7 +3,7 @@ name = "symrs-examples"
 version = "0.1.0"
 edition = "2024"
 description = "Standalone Rust examples for the SymRS workspace"
-license = "MIT"
+license-file = "../LICENSE"
 publish = false
 autoexamples = false
 

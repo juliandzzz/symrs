@@ -3,7 +3,7 @@ name = "symrs-diffgeom"
 version = "0.1.0"
 edition = "2024"
 description = "Symbolic differential geometry, general relativity curvature tensors, and exterior calculus"
-license = "MIT"
+license-file = "../../../LICENSE"
 
 [dependencies]
 num-rational = "0.4"

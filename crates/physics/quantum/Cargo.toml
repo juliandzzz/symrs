@@ -3,7 +3,7 @@ name = "symrs-quantum"
 version = "0.1.0"
 edition = "2024"
 description = "Symbolic second quantization, Wick/BCH/angular momentum, Clifford/ZX quantum circuits, and QKD/NPA algebra"
-license = "MIT"
+license-file = "../../../LICENSE"
 
 [dependencies]
 num-bigint = "0.4"

@@ -3,7 +3,7 @@ name = "symrs-distributed"
 version = "0.1.0"
 edition = "2024"
 description = "Distributed and node-local parallel workloads for symbolic computation"
-license = "MIT"
+license-file = "../../../LICENSE"
 
 [features]
 default = []

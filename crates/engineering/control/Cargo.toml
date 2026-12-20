@@ -3,7 +3,7 @@ name = "symrs-control"
 version = "0.1.0"
 edition = "2024"
 description = "Symbolic multivariable state-space control, Routh-Hurwitz stability, Lyapunov, and LQR/Riccati"
-license = "MIT"
+license-file = "../../../LICENSE"
 
 [dependencies]
 num-rational = "0.4"

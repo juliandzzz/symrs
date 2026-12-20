@@ -3,7 +3,7 @@ name = "symrs-tcs"
 version = "0.1.0"
 edition = "2024"
 description = "Exact symbolic theoretical computer science and algorithms: Boolean Fourier/query complexity, algebraic complexity, proof complexity (PC/SoS/CP), algorithm asymptotics/PR-LP/LLL, and spectral graph theory/Tutte polynomials"
-license = "MIT"
+license-file = "../../../LICENSE"
 
 [dependencies]
 num-bigint = "0.4"

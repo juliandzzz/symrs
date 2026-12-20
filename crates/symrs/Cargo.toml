@@ -3,7 +3,7 @@ name = "symrs"
 version = "0.1.0"
 edition = "2024"
 description = "Exact symbolic algebra, calculus, solvers, special functions, and numerics"
-license = "MIT"
+license-file = "../../LICENSE"
 
 [dependencies]
 num-bigint = "0.4"

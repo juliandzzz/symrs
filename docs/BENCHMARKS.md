@@ -1,6 +1,6 @@
 # SymRS Cleanroom Benchmark Ledger
 
-All measurements below are reproducible from this MIT repository with zero proprietary dependencies. Benchmarks are organized into three parts:
+All measurements below are reproducible from this MITNC-1.0 repository with zero proprietary dependencies. Benchmarks are organized into three parts:
 
 1. **Part I — Python End-to-End Benchmarks (`symrs` vs SymPy & NumPy)**: `scripts/bench_sympy_vs_symrs.py` (4 categories) and `scripts/bench_native_evaluator.py`.
 2. **Part II — Core Rust Kernel Benchmarks (`cargo bench`)**: standalone `[[bench]]` targets centralized in top-level `benches/` (`symrs-benches`), completely separated from `cargo test`, grouped by subsystem.
