@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 514" width="960" height="514" role="img" aria-labelledby="bench-title bench-desc">
+  <title id="bench-title">SymRS vs SymPy Speedup Benchmarks</title>
+  <desc id="bench-desc">Log-scale comparison of SymPy divided by SymRS median wall-clock times across single-expression, Rayon batch, and per-point Python FFI loop workloads.</desc>
+  <rect x="0.5" y="0.5" width="959" height="513" rx="12" fill="#0d1117" stroke="#30363d"/>
+  <text x="28" y="38" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" font-weight="700" fill="#f0f6fc">SymRS vs. SymPy — Median Wall-Clock Speedup (log scale)</text>
+  <text x="28" y="60" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" fill="#8b949e">Higher is faster for symrs · 5 release runs, Python 3.12, SymPy 1.14 · scripts/bench_sympy_vs_symrs.py</text>
+  <rect x="610" y="22" width="104" height="24" rx="12" fill="#042f2e"/>
+  <circle cx="624" cy="34" r="4.5" fill="#2dd4bf"/>
+  <text x="635" y="38.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#99f6e4">Rayon batch</text>
+  <rect x="722" y="22" width="98" height="24" rx="12" fill="#1e1b4b"/>
+  <circle cx="736" cy="34" r="4.5" fill="#818cf8"/>
+  <text x="747" y="38.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#c7d2fe">Single expr</text>
+  <rect x="828" y="22" width="104" height="24" rx="12" fill="#4c0519"/>
+  <circle cx="842" cy="34" r="4.5" fill="#fb7185"/>
+  <text x="853" y="38.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#fecdd3">FFI caveat</text>
+  <text x="310.0" y="86" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#e6edf3">SymPy (1×)</text>
+  <text x="768" y="86" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="600" fill="#8b949e">SymPy → symrs</text>
+  <line x1="269.9" y1="94" x2="269.9" y2="446" stroke="#21262d" stroke-width="1" stroke-dasharray="3 3"/>
+  <text x="267.9" y="464" text-anchor="end" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="11" font-weight="500" fill="#8b949e">0.5×</text>
+  <line x1="310.0" y1="94" x2="310.0" y2="446" stroke="#8b949e" stroke-width="1.5"/>
+  <text x="310.0" y="464" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#e6edf3">1×</text>
+  <line x1="443.3" y1="94" x2="443.3" y2="446" stroke="#21262d" stroke-width="1" stroke-dasharray="3 3"/>
+  <text x="443.3" y="464" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="11" font-weight="500" fill="#8b949e">10×</text>
+  <line x1="576.7" y1="94" x2="576.7" y2="446" stroke="#21262d" stroke-width="1" stroke-dasharray="3 3"/>
+  <text x="576.7" y="464" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="11" font-weight="500" fill="#8b949e">100×</text>
+  <line x1="710.0" y1="94" x2="710.0" y2="446" stroke="#21262d" stroke-width="1" stroke-dasharray="3 3"/>
+  <text x="710.0" y="464" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="11" font-weight="500" fill="#8b949e">1000×</text>
+  <line x1="28" y1="405" x2="932" y2="405" stroke="#30363d" stroke-width="1" stroke-dasharray="4 4"/>
+  <rect x="24" y="101.0" width="912" height="32" rx="5" fill="#161b22" opacity="0.65"/>
+  <text x="236" y="121.0" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#e6edf3">Batch diff (96 exprs)</text>
+  <rect x="310.0" y="107.0" width="396.6" height="20" rx="4" fill="#2dd4bf"/>
+  <text x="714.6" y="121.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="700" fill="#2dd4bf">~943×</text>
+  <text x="768" y="121.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="11" fill="#8b949e">206 ms → 219 µs</text>
+  <text x="236" y="155.0" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#e6edf3">Batch integrate (64, core)</text>
+  <rect x="310.0" y="141.0" width="381.5" height="20" rx="4" fill="#2dd4bf"/>
+  <text x="699.5" y="155.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="700" fill="#2dd4bf">~727×</text>
+  <text x="768" y="155.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="11" fill="#8b949e">1.82 s → 2.50 ms</text>
+  <rect x="24" y="169.0" width="912" height="32" rx="5" fill="#161b22" opacity="0.65"/>
+  <text x="236" y="189.0" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#e6edf3">Symbolic Matrix.rref (4x)</text>
+  <rect x="310.0" y="175.0" width="307.0" height="20" rx="4" fill="#818cf8"/>
+  <text x="625.0" y="189.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="700" fill="#818cf8">~201×</text>
+  <text x="768" y="189.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="11" fill="#8b949e">28.8 ms → 143 µs</text>
+  <text x="236" y="223.0" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#e6edf3">Expansion (x+y+z+1)^9</text>
+  <rect x="310.0" y="209.0" width="297.9" height="20" rx="4" fill="#818cf8"/>
+  <text x="615.9" y="223.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="700" fill="#818cf8">~172×</text>
+  <text x="768" y="223.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="11" fill="#8b949e">17.4 ms → 102 µs</text>
+  <rect x="24" y="237.0" width="912" height="32" rx="5" fill="#161b22" opacity="0.65"/>
+  <text x="236" y="257.0" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#e6edf3">Polynomial GCD (Zp64)</text>
+  <rect x="310.0" y="243.0" width="288.9" height="20" rx="4" fill="#818cf8"/>
+  <text x="606.9" y="257.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="700" fill="#818cf8">~147×</text>
+  <text x="768" y="257.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="11" fill="#8b949e">6.47 ms → 44.1 µs</text>
+  <text x="236" y="291.0" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#e6edf3">Taylor series (order 20)</text>
+  <rect x="310.0" y="277.0" width="276.5" height="20" rx="4" fill="#818cf8"/>
+  <text x="594.5" y="291.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="700" fill="#818cf8">~118×</text>
+  <text x="768" y="291.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="11" fill="#8b949e">100 ms → 845 µs</text>
+  <rect x="24" y="305.0" width="912" height="32" rx="5" fill="#161b22" opacity="0.65"/>
+  <text x="236" y="325.0" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#e6edf3">Compiled batch (20k pts)</text>
+  <rect x="310.0" y="311.0" width="221.1" height="20" rx="4" fill="#2dd4bf"/>
+  <text x="539.1" y="325.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="700" fill="#2dd4bf">~46×</text>
+  <text x="768" y="325.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="11" fill="#8b949e">36.6 ms → 804 µs</text>
+  <text x="236" y="359.0" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#e6edf3">Multivariate factor (3-var)</text>
+  <rect x="310.0" y="345.0" width="199.6" height="20" rx="4" fill="#818cf8"/>
+  <text x="517.6" y="359.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="700" fill="#818cf8">~31×</text>
+  <text x="768" y="359.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="11" fill="#8b949e">10.0 ms → 320 µs</text>
+  <rect x="24" y="373.0" width="912" height="32" rx="5" fill="#161b22" opacity="0.65"/>
+  <text x="236" y="393.0" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#e6edf3">Symbolic Matrix.inverse (4x)</text>
+  <rect x="310.0" y="379.0" width="173.3" height="20" rx="4" fill="#818cf8"/>
+  <text x="491.3" y="393.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="700" fill="#818cf8">~20×</text>
+  <text x="768" y="393.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="11" fill="#8b949e">3.59 ms → 180 µs</text>
+  <text x="236" y="427.0" text-anchor="end" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="500" fill="#e6edf3">Scalar eval_f64 loop (2k pts)</text>
+  <rect x="288.5" y="413.0" width="21.5" height="20" rx="4" fill="#fb7185"/>
+  <text x="320.0" y="427.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="12" font-weight="700" fill="#fb7185">0.69× (slower)</text>
+  <text x="768" y="427.0" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="11" fill="#8b949e">318 µs → 461 µs (FFI)</text>
+  <text x="28" y="498" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" fill="#8b949e">Use eval_batch / NativeEvaluator for numeric sweeps; per-point Python dict loops (eval_f64) pay PyO3 FFI overhead.</text>
+</svg>

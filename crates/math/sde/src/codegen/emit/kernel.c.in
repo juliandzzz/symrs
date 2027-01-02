@@ -1,0 +1,138 @@
+static double sde_normal(uint64_t *rng);
+static double sde_uniform(uint64_t *rng);
+
+/* Returns 0 on success; on failure the output arguments are unchanged.
+ * Pass arrays of SDE_DIMENSIONS and SDE_PARAMETERS elements respectively.
+ * With no parameters the parameters pointer may be null. A weighted kernel
+ * requires distinct output pointers; an unweighted kernel ignores weighted_value.
+ */
+int symrs_feynman_kac(const double *initial, const double *parameters,
+                     double start, double end, size_t steps, size_t paths,
+                     uint64_t seed, double *value, double *weighted_value) {
+    if (initial == NULL || value == NULL || steps == 0 || paths == 0 ||
+        !isfinite(start) || !isfinite(end)) {
+        return 1;
+    }
+@weighted
+    if (weighted_value == NULL || weighted_value == value) {
+        return 1;
+    }
+@unweighted
+    (void)weighted_value;
+@end
+    if (SDE_PARAMETERS > 0 && parameters == NULL) {
+        return 1;
+    }
+    for (size_t i = 0; i < SDE_DIMENSIONS; ++i) {
+        if (!isfinite(initial[i])) {
+            return 1;
+        }
+    }
+    const double elapsed = end - start;
+    const double dt = elapsed / (double)steps;
+    if (!isfinite(dt) || dt <= 0.0) {
+        return 1;
+    }
+    const double sqrt_dt = sqrt(dt);
+    double values[SDE_STEP_LEN];
+    for (size_t i = SDE_DIMENSIONS + 1; i < SDE_PREFIX; ++i) {
+        const double parameter = parameters[i - (SDE_DIMENSIONS + 1)];
+        if (!isfinite(parameter)) {
+            return 1;
+        }
+        values[i] = parameter;
+    }
+    values[SDE_PREFIX] = dt;
+
+    uint64_t rng = seed;
+    double mean = 0.0;
+@weighted
+    double weighted_mean = 0.0;
+@end
+    for (size_t path = 0; path < paths; ++path) {
+        memcpy(values, initial, sizeof(double) * SDE_DIMENSIONS);
+        values[SDE_DIMENSIONS] = start;
+        double old_rate = sde_rate(values);
+        if (!isfinite(old_rate)) {
+            return 1;
+        }
+        double integral = 0.0;
+@weighted
+        enum { TOTALS = SDE_PREFIX + SDE_DIMENSIONS + 1 };
+        double weight_values[TOTALS + SDE_DRIVERS] = {0.0};
+@end
+        for (size_t step = 0; step < steps; ++step) {
+            for (size_t i = SDE_PREFIX + 1; i < SDE_STEP_LEN; ++i) {
+                values[i] = sqrt_dt * sde_normal(&rng);
+@weighted
+                weight_values[TOTALS + i - (SDE_PREFIX + 1)] += values[i];
+@end
+            }
+            const double next[SDE_DIMENSIONS] = {
+@next_states
+            };
+            for (size_t i = 0; i < SDE_DIMENSIONS; ++i) {
+                if (!isfinite(next[i])) {
+                    return 1;
+                }
+                values[i] = next[i];
+            }
+            const double time = step + 1 == steps ? end : start + dt * (double)(step + 1);
+            if (!isfinite(time)) {
+                return 1;
+            }
+            values[SDE_DIMENSIONS] = time;
+            const double new_rate = sde_rate(values);
+            if (!isfinite(new_rate)) {
+                return 1;
+            }
+            integral += 0.5 * dt * (old_rate + new_rate);
+            if (!isfinite(integral)) {
+                return 1;
+            }
+            old_rate = new_rate;
+        }
+        const double sample = exp(-integral) * sde_payoff(values);
+        if (!isfinite(sample)) {
+            return 1;
+        }
+        const double count = (double)(path + 1);
+        mean += (sample - mean) / count;
+        if (!isfinite(mean)) {
+            return 1;
+        }
+@weighted
+        memcpy(weight_values, values, sizeof(double) * SDE_PREFIX);
+        memcpy(weight_values + SDE_PREFIX, initial, sizeof(double) * SDE_DIMENSIONS);
+        weight_values[TOTALS - 1] = elapsed;
+        const double weighted_sample = sample * sde_weight(weight_values);
+        if (!isfinite(weighted_sample)) {
+            return 1;
+        }
+        weighted_mean += (weighted_sample - weighted_mean) / count;
+        if (!isfinite(weighted_mean)) {
+            return 1;
+        }
+@end
+    }
+    *value = mean;
+@weighted
+    *weighted_value = weighted_mean;
+@end
+    return 0;
+}
+
+static double sde_normal(uint64_t *rng) {
+    const double u1 = sde_uniform(rng);
+    const double u2 = sde_uniform(rng);
+    return sqrt(-2.0 * log(u1)) * cos(0x1.921fb54442d18p+2 * u2);
+}
+
+static double sde_uniform(uint64_t *rng) {
+    *rng += UINT64_C(0x9e3779b97f4a7c15);
+    uint64_t bits = *rng;
+    bits = (bits ^ (bits >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
+    bits = (bits ^ (bits >> 27)) * UINT64_C(0x94d049bb133111eb);
+    bits ^= bits >> 31;
+    return ((double)(bits >> 12) + 0.5) * 0x1p-52;
+}

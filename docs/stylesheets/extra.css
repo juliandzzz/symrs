@@ -1,0 +1,78 @@
+.md-typeset {
+  line-height: 1.65;
+}
+
+.md-typeset h1 {
+  color: var(--md-default-fg-color);
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  overflow-wrap: anywhere;
+}
+
+.md-typeset h2 {
+  font-weight: 600;
+  margin-top: 1.7em;
+}
+
+.md-typeset .grid.cards > ul > li {
+  border-radius: 0.6rem;
+  padding: 0.85rem 1rem;
+}
+
+.md-typeset .grid.cards a {
+  text-decoration: underline;
+  text-decoration-color: var(--md-default-fg-color--lightest);
+  text-underline-offset: 0.2em;
+}
+
+.md-typeset table:not([class]) {
+  border-radius: 0.4rem;
+}
+
+.md-typeset table:not([class]) th {
+  background: var(--md-code-bg-color);
+  font-weight: 600;
+}
+
+.md-typeset .doc-signature {
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-inline-start: 0.15rem solid var(--md-accent-fg-color);
+  border-radius: 0.35rem;
+  margin: 0.75rem 0 1rem;
+}
+
+.md-typeset .doc-signature pre {
+  margin: 0;
+}
+
+.md-typeset .doc-heading {
+  overflow-wrap: anywhere;
+}
+
+/* Render display math immediately following a code block like a notebook math output */
+.md-typeset .highlight + .arithmatex {
+  margin-top: -0.65rem;
+  margin-bottom: 1.15rem;
+  padding: 0.45rem 1rem;
+  border-inline-start: 0.18rem solid var(--md-accent-fg-color);
+  background: color-mix(in srgb, var(--md-code-bg-color) 55%, transparent);
+  border-radius: 0 0 0.35rem 0.35rem;
+  overflow-x: auto;
+}
+
+.md-typeset .highlight + .arithmatex mjx-container[display="true"] {
+  margin: 0.35em 0 !important;
+}
+
+/* Domain guide SVG figures: crisp light canvas card readable in both light and dark themes */
+.md-typeset img.domain-figure {
+  display: block;
+  max-width: 100%;
+  width: 100%;
+  margin: 1.1rem auto 1.35rem;
+  padding: 0.6rem;
+  background: #ffffff;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 0.55rem;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+}

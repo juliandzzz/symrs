@@ -1,0 +1,28 @@
+[unstable]
+codegen-backend = true
+
+[profile.dev]
+codegen-backend = "cranelift"
+debug = 0
+
+[profile.dev.package."*"]
+codegen-backend = "llvm"
+opt-level = 2
+
+[profile.test]
+codegen-backend = "cranelift"
+opt-level = 0
+debug = 0
+
+[profile.test.package."*"]
+codegen-backend = "llvm"
+opt-level = 2
+
+[profile.test.package.symrs-core]
+opt-level = 1
+
+[profile.test.package.symrs-algebra]
+opt-level = 1
+
+[profile.test.package.symrs-integrate]
+opt-level = 1

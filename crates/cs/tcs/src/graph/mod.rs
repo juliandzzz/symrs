@@ -1,0 +1,14 @@
+//! Exact algorithms and verifiable certificates for structural graph theory.
+
+pub mod chordal;
+pub mod flow;
+pub mod isomorphism;
+pub mod matching;
+pub mod planarity;
+mod simple;
+pub mod treewidth;
+
+pub use simple::UndirectedGraph;
+
+#[cfg(test)]
+mod tests;
